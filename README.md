@@ -51,6 +51,12 @@ pwsh ./tests/McpSmoke.ps1
 
 See the [build and release guide](docs/BUILD.md), [plugin SDK guide](docs/PAINTCLONE-PLUGIN-SDK.md), [contribution guide](CONTRIBUTING.md), and [roadmap](ROADMAP.md).
 
+## Project history
+
+Development began privately in November 2026. The private development repository's first commit, on November 29, 2026, was a consolidated import of an existing 62-file, 18,002-line codebase that already included the editor, the Direct3D 11 acceleration paths, the local MCP bridge, and the .NET plugin SDK and starter. The private repository went on to record 27 commits and 22 published Windows build releases between November 29 and December 6, 2026, covering the PaintClone-to-GMPDT rename, the Denpa effect collection, palette and brush systems, live text and blend-mode work, large-canvas performance, and release preparation.
+
+This public repository opened on December 6, 2026 as a reviewed source snapshot rather than an import of the private commit history. Some historical commits and build artifacts contained material whose redistribution terms were not documented, so the snapshot retains the first-party source and properly licensed components only. Public development continues here; the historical development archive is not part of this distribution. See [Project history](docs/HISTORY.md) for the detailed timeline and [provenance and licensing](docs/LICENSING.md) for component boundaries.
+
 ## License
 
 GMPDT's first-party editor source is **GPL-3.0-or-later**. The standalone MCP bridge, plugin SDK, and starter code are **MIT**. See [provenance and licensing](docs/LICENSING.md), the [GPL text](LICENSE), and the [MIT text](Mcp/LICENSE).
