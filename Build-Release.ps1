@@ -10,7 +10,7 @@ try {
     $out = (New-Item -ItemType Directory -Force 'dist').FullName
     $options = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'false',
         '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:DebugType=None', '-p:DebugSymbols=false',
-        '-p:EnableMagickCodecs=false', '-p:RuntimeFrameworkVersion=10.0.15', '-p:EnableRuntimePackDownload=false', '-p:NuGetLockFilePath=packages.publish.lock.json')
+        '-p:EnableMagickCodecs=false', '-p:RuntimeFrameworkVersion=10.0.15', '-p:NuGetLockFilePath=packages.publish.lock.json')
 
     function Assert-MatchingPackages($projectFolder, $lockFile) {
         $expected = (Get-Content (Join-Path $projectFolder $lockFile) -Raw | ConvertFrom-Json -AsHashtable).dependencies
@@ -28,7 +28,7 @@ try {
     }
 
     foreach ($project in 'PaintClone.csproj','Mcp/PaintClone.Mcp.csproj') {
-        dotnet restore $project -r win-x64 --use-lock-file --force-evaluate -p:SelfContained=false -p:RuntimeFrameworkVersion=10.0.15 -p:EnableRuntimePackDownload=false -p:PublishSingleFile=true -p:EnableMagickCodecs=false -p:NuGetLockFilePath=packages.publish.lock.json
+        dotnet restore $project -r win-x64 --use-lock-file --force-evaluate -p:SelfContained=false -p:RuntimeFrameworkVersion=10.0.15 -p:PublishSingleFile=true -p:EnableMagickCodecs=false -p:NuGetLockFilePath=packages.publish.lock.json
         if ($LASTEXITCODE -ne 0) { throw "Restore failed for $project." }
     }
     Assert-MatchingPackages '.' 'packages.lock.json'
@@ -36,15 +36,17 @@ try {
     $assets = Get-Content obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
     if ($assets.libraries.Keys -like 'Magick.*') { throw 'The publication profile must not resolve Magick.NET packages.' }
 
-    $runtimePacks = @($assets.project.frameworks.Values |
-        ForEach-Object { $_.downloadDependencies } |
-        Where-Object { $_.name -in 'Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64' })
-    if ($runtimePacks.Count -gt 0) { throw 'The release uses the installed .NET Desktop Runtime.' }
-
     dotnet publish PaintClone.csproj @options --no-restore -o $editor
     if ($LASTEXITCODE -ne 0) { throw 'PaintClone publish failed.' }
     dotnet publish Mcp/PaintClone.Mcp.csproj @options --no-restore -o $bridge
     if ($LASTEXITCODE -ne 0) { throw 'MCP bridge publish failed.' }
+    foreach ($configPath in 'bin/Release/net10.0-windows/win-x64/GMPDT.runtimeconfig.json',
+        'Mcp/bin/Release/net10.0/win-x64/GMPDT.Mcp.runtimeconfig.json') {
+        $config = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json -AsHashtable).runtimeOptions
+        if ($config.ContainsKey('includedFrameworks') -or (!$config.framework -and !$config.frameworks)) {
+            throw "$configPath must declare the separately installed .NET runtime."
+        }
+    }
     ./tests/McpSmoke.ps1 -EditorPath (Join-Path $editor 'GMPDT.exe') -BridgePath (Join-Path $bridge 'GMPDT.Mcp.exe') -ExpectBasicCodecs
 
     $null = New-Item -ItemType Directory -Force $package
