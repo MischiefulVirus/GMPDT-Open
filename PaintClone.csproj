@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>GMPDT</AssemblyName>
+    <Product>GMPDT (Graphical Manipulation, Paint and Drawing tool)</Product>
+    <ApplicationIcon>GMPDT.ico</ApplicationIcon>
+    <RootNamespace>PaintClone</RootNamespace>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <EnableMagickCodecs Condition="'$(EnableMagickCodecs)' == ''">false</EnableMagickCodecs>
+    <DefineConstants Condition="'$(EnableMagickCodecs)' == 'true'">$(DefineConstants);MAGICK_CODECS</DefineConstants>
+    <NuGetLockFilePath Condition="'$(EnableMagickCodecs)' == 'true' and '$(NuGetLockFilePath)' == ''">packages.magick.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Mcp/**/*.cs" />
+    <Compile Include="Mcp/BoundedLineReader.cs" />
+    <Compile Remove="PluginSdk/**/*.cs;PluginStarter/**/*.cs" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" GeneratePathProperty="true"
+          Condition="'$(EnableMagickCodecs)' == 'true'" />
+    <None Include="$(PkgMagick_NET-Q8-x64)/Notice.txt" Link="Magick.NET-Notice.txt"
+          Condition="'$(EnableMagickCodecs)' == 'true' and '$(PkgMagick_NET-Q8-x64)' != ''"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
+    <ProjectReference Include="PluginSdk/PaintClone.PluginSdk.csproj" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="2.4.2" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="2.4.2" />
+    <EmbeddedResource Include="GMPDT.ico" LogicalName="GMPDT.ico" />
+    <EmbeddedResource Include="EffectShaders.hlsl" LogicalName="PaintClone.EffectShaders.hlsl" />
+  </ItemGroup>
+</Project>
+
+
+

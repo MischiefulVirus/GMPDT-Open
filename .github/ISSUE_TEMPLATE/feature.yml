@@ -1,0 +1,10 @@
+name: Feature or documentation request
+description: Propose a concrete improvement to GMPDT
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow and proposed improvement
+      description: Describe the editor, plugin, MCP, or release workflow and how to verify that it improves.
+    validations:
+      required: true

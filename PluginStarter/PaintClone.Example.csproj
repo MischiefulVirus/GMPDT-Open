@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PaintCloneSdk Condition="'$(PaintCloneSdk)' == ''">$(MSBuildThisFileDirectory)PaintClone.PluginSdk.dll</PaintCloneSdk>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(PaintCloneSdk)')">
+    <Reference Include="PaintClone.PluginSdk" HintPath="$(PaintCloneSdk)" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(PaintCloneSdk)') And Exists('../PluginSdk/PaintClone.PluginSdk.csproj')">
+    <ProjectReference Include="../PluginSdk/PaintClone.PluginSdk.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="plugin.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

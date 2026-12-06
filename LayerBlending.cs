@@ -1,0 +1,73 @@
+using System;
+using System.Drawing;
+using System.Numerics;
+
+namespace PaintClone
+{
+    internal sealed record LayerSettings(
+        bool AlphaLock = false,
+        bool Clipped = false,
+        string FolderId = null,
+        string FolderName = null,
+        LiveAdjustment Adjustment = null,
+        TextLayerData Text = null, ShapeLayerData Shape = null, LiveAdjustment LayerEffect = null);
+
+    internal sealed record ShapeLayerData(int Kind, int First, int Second, float Width, int Fill, int Dash,
+        bool Antialias, bool Curve, float X, float Y, float W, float H, float[] Geometry);
+
+    internal sealed record LiveAdjustment(string Effect, double[] Values)
+    {
+        internal Effect Resolve() => Fx.FindEffect(Effect);
+    }
+
+    internal static class LayerBlending
+    {
+        internal static int Composite(int background, int source, float opacity, BlendMode mode)
+        {
+            float sa = (source >>> 24) * (opacity / 255f);
+            if (sa <= 0) return background;
+            float da = (background >>> 24) / 255f;
+            if (da == 0) return (source & 0xFFFFFF) | (Channel(sa) << 24);
+            float alpha = sa + da * (1 - sa);
+            Vector3 b = Rgb(background), s = Rgb(source);
+            Vector3 blended = Blend(mode, b, s);
+            Vector3 color = ((1 - sa) * da * b + sa * (1 - da) * s + sa * da * blended) / alpha;
+            return (Channel(alpha) << 24) | (Channel(color.X) << 16) | (Channel(color.Y) << 8) | Channel(color.Z);
+        }
+
+        private static int Channel(float value) => (int)(Math.Clamp(value, 0, 1) * 255 + 0.5f);
+        private static Vector3 Rgb(int argb) => new Vector3((argb >> 16) & 255, (argb >> 8) & 255, argb & 255) / 255f;
+        private static float Lum(Vector3 c) => Vector3.Dot(c, new Vector3(.3f, .59f, .11f));
+        private static float Min(Vector3 c) => Math.Min(c.X, Math.Min(c.Y, c.Z));
+        private static float Max(Vector3 c) => Math.Max(c.X, Math.Max(c.Y, c.Z));
+        private static float Sat(Vector3 c) => Max(c) - Min(c);
+
+        private static Vector3 Blend(BlendMode mode, Vector3 b, Vector3 s) => mode switch
+        {
+            BlendMode.DarkerColor => Lum(b) <= Lum(s) ? b : s,
+            BlendMode.LighterColor => Lum(b) >= Lum(s) ? b : s,
+            BlendMode.Hue => SetLum(SetSat(s, Sat(b)), Lum(b)),
+            BlendMode.Saturation => SetLum(SetSat(b, Sat(s)), Lum(b)),
+            BlendMode.Color => SetLum(s, Lum(b)),
+            BlendMode.Luminosity => SetLum(b, Lum(s)),
+            _ => new Vector3(Document.BlendFn(mode, b.X, s.X), Document.BlendFn(mode, b.Y, s.Y),
+                Document.BlendFn(mode, b.Z, s.Z))
+        };
+
+        private static Vector3 SetSat(Vector3 c, float saturation)
+        {
+            float range = Sat(c);
+            return range > 0 ? (c - new Vector3(Min(c))) * (saturation / range) : Vector3.Zero;
+        }
+
+        private static Vector3 SetLum(Vector3 c, float luminance)
+        {
+            c += new Vector3(luminance - Lum(c));
+            float low = Min(c), high = Max(c);
+            var gray = new Vector3(luminance);
+            if (low < 0) c = gray + (c - gray) * (luminance / (luminance - low));
+            if (high > 1) c = gray + (c - gray) * ((1 - luminance) / (high - luminance));
+            return c;
+        }
+    }
+}

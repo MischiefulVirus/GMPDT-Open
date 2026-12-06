@@ -1,0 +1,38 @@
+name: Windows verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore the locked dependency graph
+        shell: pwsh
+        run: |
+          dotnet restore PaintClone.csproj --locked-mode
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet restore Mcp/PaintClone.Mcp.csproj --locked-mode
+      - name: Build and test editor and MCP bridge
+        shell: pwsh
+        run: |
+          dotnet build PaintClone.csproj -c Release --no-restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build Mcp/PaintClone.Mcp.csproj -c Release --no-restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/McpSmoke.ps1 -ExpectBasicCodecs
+      - name: Verify that the private extended codec profile compiles
+        shell: pwsh
+        run: |
+          dotnet restore PaintClone.csproj --locked-mode -p:EnableMagickCodecs=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build PaintClone.csproj -c Release --no-restore -p:EnableMagickCodecs=true

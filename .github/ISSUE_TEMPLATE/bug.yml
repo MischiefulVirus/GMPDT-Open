@@ -1,0 +1,16 @@
+name: Editor bug
+description: Report a reproducible issue in GMPDT
+body:
+  - type: input
+    id: build
+    attributes:
+      label: GMPDT build SHA and Windows version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps, expected and actual results
+      description: Include canvas size, layer type and tool. Attach a disposable reproduction only if you can share it publicly.
+    validations:
+      required: true

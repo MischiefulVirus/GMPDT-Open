@@ -1,0 +1,9 @@
+{
+  "id": "example.starter",
+  "name": "Example Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "assembly": "PaintClone.Example.dll",
+  "entryType": "PaintClone.Example.ExamplePlugin",
+  "description": "Two editable examples: a configurable tint and a checkerboard generator."
+}

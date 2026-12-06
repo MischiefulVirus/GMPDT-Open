@@ -1,0 +1,12 @@
+version = 1
+
+[[annotations]]
+path = ["*.cs", "*.csproj", "*.hlsl", "*.ps1", "*.md", "docs/**", ".github/**", "tests/**", "*.lock.json", "REUSE.toml", ".gitignore", "GMPDT.ico"]
+SPDX-FileCopyrightText = "2026 GMPDT contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["Mcp/**", "PluginSdk/**", "PluginStarter/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 GMPDT contributors"
+SPDX-License-Identifier = "MIT"
