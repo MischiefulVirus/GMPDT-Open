@@ -101,8 +101,9 @@ Additional manual/integration checks on the running window:
 
 ## Parity checklist
 
-The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, and `PixelOp` in
-[`App.cs`](../App.cs). The WinForms source and shared engine are unchanged by this milestone.
+The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `PixelOp`, and
+`Canvas.Ants` in [`App.cs`](../App.cs), plus `DrawSelectionOutline` in
+[`CanvasEditUi.cs`](../CanvasEditUi.cs).
 
 - [x] **Fill and erase pixels.** On Linux, the Edit menu exposes Erase Selection and Fill Selection
   (Backspace). Both menu actions and their shortcuts (Delete and Backspace) were exercised in
@@ -114,9 +115,14 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, a
   The tests also verified that undo restores the selection and that deselecting with no active
   selection leaves history unchanged. A pointer-drawn marquee and Ctrl+I were exercised in the
   running Linux app, with dirty state and history read back from the editor.
-- [ ] **Selection tools and rendering.** Compare marquee coverage, keyboard and pointer modifiers,
-  tool shortcuts, and the selection outline with WinForms. The Linux overlay currently draws a
-  static bounding rectangle, including for ellipse and inverted masks.
+- [x] **Selection outlines.** Avalonia draws the shared `Document.Outline()` mask boundary with a
+  one-pixel white stroke and a black 4-on/4-off dash that advances every 120 ms. The drag preview
+  uses the marquee shape. Headless rendered frames verified the ellipse preview and committed
+  contour, both boundaries after inversion, zoom alignment, and removal on deselect. The running
+  Linux X11 editor also showed the drag preview, the ellipse boundary, advancing dashes, and the
+  inner contour and canvas edge after Ctrl+I.
+- [ ] **Selection tool behavior.** Compare marquee coverage, keyboard and pointer modifiers, and
+  tool shortcuts with WinForms.
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
   `EnableWindowsTargeting=true`. A side-by-side runtime and screenshot comparison still requires
   a running Windows build.
@@ -130,8 +136,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, a
 - **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring; brush tips,
   spacing patterns, pressure/dynamics, text and shape tools, and the gradient tool are not exposed in
   the UI. MCP `paint_stroke` and a linear-only `draw_gradient` are available.
-- **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform, feather
-  or marching-ants animation (the dashed outline is static).
+- **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
   size; there is no system clipboard image interop or drag-and-drop.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,

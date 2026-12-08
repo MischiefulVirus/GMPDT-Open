@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using PointF = System.Drawing.PointF;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -8,6 +7,10 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using SkiaSharp;
+using GraphicsPath = System.Drawing.Drawing2D.GraphicsPath;
+using PointF = System.Drawing.PointF;
 
 namespace PaintClone
 {
@@ -18,8 +21,8 @@ namespace PaintClone
         private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#9a9a9a"));
         private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#707070"));
         private static readonly IPen Border = new Pen(new SolidColorBrush(Color.Parse("#555555")), 1);
-        private static readonly IPen AntsLight = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0));
-        private static readonly IPen AntsDark = new Pen(Brushes.Black, 1, new DashStyle(new double[] { 4, 4 }, 4));
+        private static readonly IPen AntsLight = new Pen(Brushes.White, 1);
+        private static readonly IPen[] AntsDark = CreateAntPens();
         private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1);
         private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1);
 
@@ -28,11 +31,22 @@ namespace PaintClone
         private bool fitPending = true;
         private Point pointer;
         private bool pointerInside;
+        private readonly DispatcherTimer antTimer;
+        private int antPhase;
+        private GraphicsPath cachedOutline;
+        private StreamGeometry selectionGeometry;
+        private Matrix selectionTransform;
 
         public DocumentView()
         {
             ClipToBounds = true;
             Focusable = true;
+            antTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            antTimer.Tick += (_, _) =>
+            {
+                antPhase = (antPhase + 1) % AntsDark.Length;
+                if (Document?.HasSel == true || SelectionPreview != null) InvalidateVisual();
+            };
         }
 
         public Document Document { get; set; }
@@ -41,7 +55,7 @@ namespace PaintClone
         public double PanY { get; set; }
         public double BrushRadius { get; set; } = 6;
         public bool ShowBrushCursor { get; set; } = true;
-        public Rect? SelectionPreview { get; set; }
+        public (Rect Bounds, bool Ellipse)? SelectionPreview { get; set; }
 
         public Rect ImageRect => Document == null ? default
             : new Rect(PanX, PanY, Document.W * Zoom, Document.H * Zoom);
@@ -55,6 +69,18 @@ namespace PaintClone
         }
 
         public void RefreshCursor() => InvalidateVisual();
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            antTimer.Start();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            antTimer.Stop();
+            base.OnDetachedFromVisualTree(e);
+        }
 
         public void ZoomAt(Point screen, double factor)
         {
@@ -131,13 +157,14 @@ namespace PaintClone
             if (surface != null) context.DrawImage(surface, imageRect);
             context.DrawRectangle(null, Border, imageRect);
 
-            var selection = SelectionPreview ?? SelectionBounds();
-            if (selection is { } rect && rect.Width > 0 && rect.Height > 0)
+            var outline = GetSelectionGeometry();
+            if (outline != null) DrawAnts(context, outline);
+            if (SelectionPreview is { } preview && preview.Bounds.Width > 0 && preview.Bounds.Height > 0)
             {
+                var rect = preview.Bounds;
                 var screen = new Rect(
                     PanX + rect.X * Zoom, PanY + rect.Y * Zoom, rect.Width * Zoom, rect.Height * Zoom);
-                context.DrawRectangle(null, AntsDark, screen);
-                context.DrawRectangle(null, AntsLight, screen.Deflate(1));
+                DrawAnts(context, preview.Ellipse ? new EllipseGeometry(screen) : new RectangleGeometry(screen));
             }
 
             if (ShowBrushCursor && pointerInside && BrushRadius > 0 && imageRect.Contains(pointer))
@@ -148,11 +175,56 @@ namespace PaintClone
             }
         }
 
-        private Rect? SelectionBounds()
+        private StreamGeometry GetSelectionGeometry()
         {
-            if (Document?.Mask == null) return null;
-            var b = Document.SelBounds();
-            return b.Width <= 0 ? null : new Rect(b.X, b.Y, b.Width, b.Height);
+            var outline = Document.Outline();
+            bool changed = !ReferenceEquals(cachedOutline, outline);
+            if (changed)
+            {
+                cachedOutline = outline;
+                selectionGeometry = outline == null ? null : CreateSelectionGeometry(outline);
+            }
+            if (selectionGeometry == null) return null;
+
+            var transform = Matrix.CreateScale(Zoom, Zoom) * Matrix.CreateTranslation(PanX, PanY);
+            if (changed || transform != selectionTransform)
+            {
+                selectionTransform = transform;
+                selectionGeometry.Transform = new MatrixTransform(transform);
+            }
+            return selectionGeometry;
+        }
+
+        private static StreamGeometry CreateSelectionGeometry(GraphicsPath outline)
+        {
+            // Document.Outline produces a separate open line figure for each boundary segment.
+            var geometry = new StreamGeometry();
+            using var context = geometry.Open();
+            using var path = outline.Path.CreateRawIterator();
+            Span<SKPoint> points = stackalloc SKPoint[4];
+            SKPathVerb verb;
+            while ((verb = path.Next(points)) != SKPathVerb.Done)
+            {
+                if (verb != SKPathVerb.Line) continue;
+                context.BeginFigure(new Point(points[0].X, points[0].Y), isFilled: false);
+                context.LineTo(new Point(points[1].X, points[1].Y));
+                context.EndFigure(isClosed: false);
+            }
+            return geometry;
+        }
+
+        private static IPen[] CreateAntPens()
+        {
+            var pens = new IPen[8];
+            for (int phase = 0; phase < pens.Length; phase++)
+                pens[phase] = new Pen(Brushes.Black, 1, new DashStyle(new double[] { 4, 4 }, phase));
+            return pens;
+        }
+
+        private void DrawAnts(DrawingContext context, Geometry geometry)
+        {
+            context.DrawGeometry(null, AntsLight, geometry);
+            context.DrawGeometry(null, AntsDark[antPhase], geometry);
         }
 
         private static void DrawCheckerboard(DrawingContext context, Rect rect)

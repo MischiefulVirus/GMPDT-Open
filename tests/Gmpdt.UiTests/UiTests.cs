@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PaintClone;
+using SkiaSharp;
 using Xunit;
 
 namespace Gmpdt.UiTests;
@@ -55,6 +56,25 @@ public class UiTests
         var bmp = view.Document.Composite();
         var data = Px.Get(bmp);
         return data[y * bmp.Width + x];
+    }
+
+    private static SKBitmap CaptureFrame(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var frame = window.CaptureRenderedFrame();
+        using var png = new MemoryStream();
+        frame.Save(png);
+        png.Position = 0;
+        return SKBitmap.Decode(png);
+    }
+
+    private static bool HasStrokeNear(SKBitmap frame, Point point)
+    {
+        int x = (int)Math.Round(point.X), y = (int)Math.Round(point.Y);
+        for (int dy = -5; dy <= 5; dy++)
+            for (int dx = -5; dx <= 5; dx++)
+                if (Math.Abs(frame.GetPixel(x + dx, y + dy).Red - 160) > 20) return true;
+        return false;
     }
 
     private static void ClickButton(Window window, string content)
@@ -183,6 +203,53 @@ public class UiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Null(view.Document.Mask);
         Assert.False(view.Document.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Ellipse_Outline_Renders_The_Contour_And_Inversion_Keeps_The_Hole()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var doc = view.Document;
+        var pixels = new int[doc.W * doc.H];
+        Array.Fill(pixels, unchecked((int)0xffa0a0a0));
+        Px.Set(doc.Active.Bmp, pixels);
+        doc.Commit("Gray background");
+        var (x, y) = CenterOf(view);
+        var start = ToWindow(view, window, x - 120, y - 80);
+        var end = ToWindow(view, window, x + 120, y + 80);
+        var curve = ToWindow(view, window, x - 85, y - 57);
+        var imageEdge = ToWindow(view, window, x, 0);
+
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        using var preview = CaptureFrame(window);
+        Assert.True(HasStrokeNear(preview, curve));
+        Assert.False(HasStrokeNear(preview, start));
+
+        window.MouseUp(end, MouseButton.Left);
+        using var ellipse = CaptureFrame(window);
+        Assert.True(HasStrokeNear(ellipse, curve));
+        Assert.False(HasStrokeNear(ellipse, start));
+
+        window.KeyPressQwerty(PhysicalKey.I, RawInputModifiers.Control);
+        using var inverted = CaptureFrame(window);
+        Assert.True(HasStrokeNear(inverted, curve));
+        Assert.False(HasStrokeNear(inverted, start));
+        int edgeX = (int)Math.Round(imageEdge.X), edgeY = (int)Math.Round(imageEdge.Y);
+        Assert.Contains(Enumerable.Range(edgeX - 8, 16), sx =>
+            ellipse.GetPixel(sx, edgeY) != inverted.GetPixel(sx, edgeY));
+
+        view.ZoomAt(view.ImageRect.Center, 1.25);
+        using var zoomed = CaptureFrame(window);
+        Assert.True(HasStrokeNear(zoomed, ToWindow(view, window, x - 85, y - 57)));
+        Assert.False(HasStrokeNear(zoomed, curve));
+
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        using var cleared = CaptureFrame(window);
+        Assert.False(HasStrokeNear(cleared, ToWindow(view, window, x - 85, y - 57)));
     }
 
     [AvaloniaFact]

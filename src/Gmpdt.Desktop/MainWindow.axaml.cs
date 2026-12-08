@@ -303,7 +303,7 @@ namespace PaintClone
                 case PaintTool.EllipseSelect:
                     selecting = true;
                     selectionStart = at;
-                    view.SelectionPreview = new Rect(at.X, at.Y, 0, 0);
+                    view.SelectionPreview = (new Rect(at.X, at.Y, 0, 0), tool == PaintTool.EllipseSelect);
                     break;
             }
         }
@@ -334,7 +334,7 @@ namespace PaintClone
                 double y0 = Math.Clamp(Math.Min(selectionStart.Y, current.Y), 0, doc.H);
                 double x1 = Math.Clamp(Math.Max(selectionStart.X, current.X), 0, doc.W);
                 double y1 = Math.Clamp(Math.Max(selectionStart.Y, current.Y), 0, doc.H);
-                view.SelectionPreview = new Rect(x0, y0, x1 - x0, y1 - y0);
+                view.SelectionPreview = (new Rect(x0, y0, x1 - x0, y1 - y0), tool == PaintTool.EllipseSelect);
                 e.Handled = true;
             }
         }
@@ -487,17 +487,18 @@ namespace PaintClone
             selecting = false;
             var preview = view.SelectionPreview;
             view.SelectionPreview = null;
-            if (doc == null || preview is not { } rect || rect.Width < 1 || rect.Height < 1)
+            if (doc == null || preview is not { } marquee || marquee.Bounds.Width < 1 || marquee.Bounds.Height < 1)
             {
                 Deselect();
                 return;
             }
+            var rect = marquee.Bounds;
             int x0 = Math.Clamp((int)Math.Floor(rect.X), 0, doc.W - 1);
             int y0 = Math.Clamp((int)Math.Floor(rect.Y), 0, doc.H - 1);
             int x1 = Math.Clamp((int)Math.Ceiling(rect.Right), x0 + 1, doc.W);
             int y1 = Math.Clamp((int)Math.Ceiling(rect.Bottom), y0 + 1, doc.H);
             var mask = new byte[doc.W * doc.H];
-            bool ellipse = tool == PaintTool.EllipseSelect;
+            bool ellipse = marquee.Ellipse;
             double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
             double rx = Math.Max(0.5, (x1 - x0) / 2.0), ry = Math.Max(0.5, (y1 - y0) / 2.0);
             for (int y = y0; y < y1; y++)
