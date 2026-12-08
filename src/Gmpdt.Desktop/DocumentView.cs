@@ -55,7 +55,7 @@ namespace PaintClone
             antTimer.Tick += (_, _) =>
             {
                 antPhase = (antPhase + 1) % AntsDark.Length;
-                if (Document?.HasSel == true || SelectionPreview != null) InvalidateVisual();
+                if (Document?.HasSel == true || SelectionPreview != null || SelectionPolygon != null) InvalidateVisual();
             };
         }
 
@@ -66,6 +66,7 @@ namespace PaintClone
         public double BrushRadius { get; set; } = 6;
         public bool ShowBrushCursor { get; set; } = true;
         public (Rect Bounds, bool Ellipse)? SelectionPreview { get; set; }
+        public PointF[] SelectionPolygon { get; set; }
         public event Action FitCompleted;
 
         public Rect ImageRect => Document == null ? default
@@ -249,6 +250,18 @@ namespace PaintClone
                 var screen = new Rect(
                     PanX + rect.X * Zoom, PanY + rect.Y * Zoom, rect.Width * Zoom, rect.Height * Zoom);
                 DrawAnts(context, preview.Ellipse ? new EllipseGeometry(screen) : new RectangleGeometry(screen));
+            }
+            if (SelectionPolygon is { Length: > 1 } polygon)
+            {
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(ToScreen(polygon[0]), false);
+                    for (int index = 1; index < polygon.Length; index++)
+                        path.LineTo(ToScreen(polygon[index]));
+                    path.EndFigure(true);
+                }
+                DrawAnts(context, geometry);
             }
 
             if (gradientGuide is { } guide)

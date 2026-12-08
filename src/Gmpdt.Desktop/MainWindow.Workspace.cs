@@ -23,7 +23,7 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 3, 7, 0, 1, 2, 4, 8, 9, 11, 10 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 3, 9, 0, 1, 2, 4, 10, 11, 13, 12 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
@@ -33,6 +33,14 @@ namespace PaintClone
         };
         private static readonly Lazy<Dictionary<string, IImage>> SharedWorkspaceIcons = new(LoadWorkspaceIcons);
         private static readonly Lazy<Bitmap> SharedColorWheel = new(BuildColorWheel);
+        private static readonly IPen ToolIconPen = new Pen(new SolidColorBrush(Color.Parse("#F2F2F2")), 1.35)
+        {
+            LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
+        };
+        private static readonly IPen ToolIconAccent = new Pen(new SolidColorBrush(Color.Parse("#C2B1FF")), 1.6)
+        {
+            LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
+        };
         private readonly Dictionary<string, IImage> workspaceIcons = SharedWorkspaceIcons.Value;
         private readonly ConditionalWeakTable<SD.Bitmap, Bitmap> layerThumbnails = new();
         private bool syncingZoom;
@@ -49,7 +57,73 @@ namespace PaintClone
                     Source = atlas,
                     SourceRect = new PixelRect(index % 10 * 20, index / 10 * 20, 20, 20),
                 });
+            // Lasso and Magic Wand are drawn as vectors from the EditorIcons geometry instead of
+            // adding entries to the rasterized atlas.
+            icons.Add("Lasso Select", BuildLassoIcon());
+            icons.Add("Magic Wand", BuildMagicWandIcon());
             return icons;
+        }
+
+        private static StreamGeometry SmoothClosedGeometry(IReadOnlyList<Point> points)
+        {
+            var geometry = new StreamGeometry();
+            using var context = geometry.Open();
+            int count = points.Count;
+            Point Mid(Point a, Point b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+            context.BeginFigure(Mid(points[count - 1], points[0]), false);
+            for (int index = 0; index < count; index++)
+            {
+                Point current = points[index];
+                context.QuadraticBezierTo(current, Mid(current, points[(index + 1) % count]));
+            }
+            context.EndFigure(true);
+            return geometry;
+        }
+
+        private static StreamGeometry Polyline(IEnumerable<Point> points, bool closed)
+        {
+            var geometry = new StreamGeometry();
+            using var context = geometry.Open();
+            Point? first = null;
+            foreach (var point in points)
+            {
+                if (first == null)
+                {
+                    context.BeginFigure(point, false);
+                    first = point;
+                }
+                else context.LineTo(point);
+            }
+            if (first != null) context.EndFigure(closed);
+            return geometry;
+        }
+
+        private static IImage BuildLassoIcon()
+        {
+            var body = SmoothClosedGeometry(new[]
+            {
+                new Point(4, 13), new Point(4, 7), new Point(11, 4),
+                new Point(16, 7), new Point(13, 13), new Point(7, 14),
+            });
+            var tail = Polyline(new[] { new Point(7, 14), new Point(8, 17), new Point(12, 17) }, closed: false);
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing { Geometry = body, Pen = ToolIconPen });
+            group.Children.Add(new GeometryDrawing { Geometry = tail, Pen = ToolIconAccent });
+            return new DrawingImage { Drawing = group };
+        }
+
+        private static IImage BuildMagicWandIcon()
+        {
+            var shaft = Polyline(new[] { new Point(4, 16), new Point(11, 9) }, closed: false);
+            var star = Polyline(new[]
+            {
+                new Point(10, 6), new Point(14, 5), new Point(15, 1), new Point(16, 5),
+                new Point(19, 6), new Point(16, 7), new Point(15, 11), new Point(14, 7),
+            }, closed: true);
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing { Geometry = shaft, Pen = ToolIconPen });
+            group.Children.Add(new GeometryDrawing { Geometry = star, Pen = ToolIconAccent });
+            return new DrawingImage { Drawing = group };
         }
 
         private void InitializeWorkspace()
@@ -72,7 +146,7 @@ namespace PaintClone
                     Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
-                ToolTip.SetTip(item, $"{name} ({"BEPFIRSGOOOO"[index]})");
+                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSGOOOO"[index]})");
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);

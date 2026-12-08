@@ -15,20 +15,27 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, Gradient, Line, Rectangle, Ellipse, RoundedRectangle }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, Gradient, Line, Rectangle, Ellipse, RoundedRectangle }
 
     public sealed partial class MainWindow : Window
     {
         private static readonly PaintTool[] ToolValues =
         {
             PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
-            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
+            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
+            PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
         };
 
         private static readonly string[] ToolNames =
         {
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
-            "Color Picker", "Rectangle Select", "Ellipse Select", "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
+            "Color Picker", "Rectangle Select", "Ellipse Select", "Lasso Select", "Magic Wand",
+            "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
+        };
+
+        private static readonly PaintTool[] SelectionTools =
+        {
+            PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
         };
 
         private readonly DocumentView view;
@@ -59,6 +66,8 @@ namespace PaintClone
 
         private bool selecting;
         private SD.PointF selectionStart;
+        private SelMode selectionMode = SelMode.Replace;
+        private List<SD.PointF> lassoPoints;
         private bool spaceDown;
 
         public MainWindow()
@@ -137,11 +146,13 @@ namespace PaintClone
         private void SetDocument(Document document)
         {
             CancelCanvasDraft();
+            CancelSelectionGesture();
             if (doc != null) doc.Changed -= OnDocumentChanged;
             doc = document;
             if (doc != null) doc.Changed += OnDocumentChanged;
             view.Document = doc;
             view.SelectionPreview = null;
+            view.SelectionPolygon = null;
             view.DisposeSurface();
             view.Fit(shrinkOnly: true);
             this.FindControl<TextBlock>("EmptyDocumentStrip").IsVisible = doc == null;
@@ -157,6 +168,7 @@ namespace PaintClone
         private void OnDocumentChanged()
         {
             CancelCanvasDraft();
+            CancelSelectionGesture();
             View.Refresh();
             RebuildLayerList();
             SyncHistory();
@@ -232,7 +244,11 @@ namespace PaintClone
         {
             if (syncing) return;
             if (this.FindControl<ListBox>("ToolBox").SelectedItem is not ListBoxItem { Tag: int index }) return;
-            if (tool != ToolValues[index]) FinishCanvasDraft();
+            if (tool != ToolValues[index])
+            {
+                CancelSelectionGesture();
+                FinishCanvasDraft();
+            }
             tool = ToolValues[index];
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
@@ -334,7 +350,8 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
-            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool) && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
+            bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
+            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool) && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             if (!properties.IsLeftButtonPressed && !rightEdit) return;
             var image = view.ToImage(point);
             if (image is not { } at)
@@ -369,9 +386,11 @@ namespace PaintClone
                     break;
                 case PaintTool.RectSelect:
                 case PaintTool.EllipseSelect:
-                    selecting = true;
-                    selectionStart = at;
-                    view.SelectionPreview = (new Rect(at.X, at.Y, 0, 0), tool == PaintTool.EllipseSelect);
+                case PaintTool.LassoSelect:
+                    BeginSelection(at, rightEdit, e.KeyModifiers);
+                    break;
+                case PaintTool.MagicWand:
+                    ApplyWand(at, e.KeyModifiers);
                     break;
             }
         }
@@ -410,11 +429,20 @@ namespace PaintClone
             if (selecting)
             {
                 var current = view.ToImageUnclamped(point);
-                double x0 = Math.Clamp(Math.Min(selectionStart.X, current.X), 0, doc.W);
-                double y0 = Math.Clamp(Math.Min(selectionStart.Y, current.Y), 0, doc.H);
-                double x1 = Math.Clamp(Math.Max(selectionStart.X, current.X), 0, doc.W);
-                double y1 = Math.Clamp(Math.Max(selectionStart.Y, current.Y), 0, doc.H);
-                view.SelectionPreview = (new Rect(x0, y0, x1 - x0, y1 - y0), tool == PaintTool.EllipseSelect);
+                if (tool == PaintTool.LassoSelect)
+                {
+                    lassoPoints ??= new List<SD.PointF>();
+                    if (lassoPoints.Count == 0 || lassoPoints[^1] != current) lassoPoints.Add(current);
+                    view.SelectionPolygon = lassoPoints.ToArray();
+                }
+                else
+                {
+                    double x0 = Math.Clamp(Math.Min(selectionStart.X, current.X), 0, doc.W);
+                    double y0 = Math.Clamp(Math.Min(selectionStart.Y, current.Y), 0, doc.H);
+                    double x1 = Math.Clamp(Math.Max(selectionStart.X, current.X), 0, doc.W);
+                    double y1 = Math.Clamp(Math.Max(selectionStart.Y, current.Y), 0, doc.H);
+                    view.SelectionPreview = (new Rect(x0, y0, x1 - x0, y1 - y0), tool == PaintTool.EllipseSelect);
+                }
                 e.Handled = true;
             }
         }
@@ -436,6 +464,12 @@ namespace PaintClone
                 e.Pointer.Capture(null);
                 e.Handled = true;
                 return;
+            }
+            if (selecting && tool == PaintTool.LassoSelect)
+            {
+                var final = view.ToImageUnclamped(e.GetPosition(view));
+                lassoPoints ??= new List<SD.PointF>();
+                if (lassoPoints.Count == 0 || lassoPoints[^1] != final) lassoPoints.Add(final);
             }
             EndInteractions();
         }
@@ -600,11 +634,57 @@ namespace PaintClone
             UpdateSwatches();
         }
 
+        private void BeginSelection(SD.PointF at, bool rightButton, KeyModifiers modifiers)
+        {
+            selecting = true;
+            selectionStart = at;
+            selectionMode = SelMode.Replace;
+            if (modifiers.HasFlag(KeyModifiers.Control)) selectionMode = SelMode.Add;
+            if (modifiers.HasFlag(KeyModifiers.Alt)) selectionMode = SelMode.Subtract;
+            if (rightButton) selectionMode = SelMode.Subtract;
+            if (tool == PaintTool.LassoSelect)
+            {
+                lassoPoints = new List<SD.PointF> { at };
+                view.SelectionPreview = null;
+                view.SelectionPolygon = new[] { at };
+            }
+            else
+            {
+                lassoPoints = null;
+                view.SelectionPolygon = null;
+                view.SelectionPreview = (new Rect(at.X, at.Y, 0, 0), tool == PaintTool.EllipseSelect);
+            }
+        }
+
+        private void ApplyWand(SD.PointF at, KeyModifiers modifiers)
+        {
+            if (doc == null) return;
+            var seed = new SD.Point(
+                Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1),
+                Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1));
+            var mask = SelectionGestures.CreateWandMask(doc, seed, tolerance: 50, contiguous: true, sampleAllLayers: false);
+            var mode = SelMode.Replace;
+            if (modifiers.HasFlag(KeyModifiers.Control)) mode = SelMode.Add;
+            if (modifiers.HasFlag(KeyModifiers.Alt)) mode = SelMode.Subtract;
+            doc.SetSelection(mask, mode);
+            doc.Commit("Magic Wand", pixels: false, selectionOnly: true);
+            view.Refresh();
+            UpdateStatus();
+        }
+
         private void FinishSelection()
         {
             selecting = false;
+            var lasso = lassoPoints;
+            lassoPoints = null;
             var preview = view.SelectionPreview;
             view.SelectionPreview = null;
+            view.SelectionPolygon = null;
+            if (tool == PaintTool.LassoSelect)
+            {
+                FinishLasso(lasso);
+                return;
+            }
             if (doc == null || preview is not { } marquee || marquee.Bounds.Width < 1 || marquee.Bounds.Height < 1)
             {
                 Deselect();
@@ -626,13 +706,44 @@ namespace PaintClone
                         continue;
                     mask[y * doc.W + x] = 255;
                 }
-            doc.SetSelection(mask, SelMode.Replace);
+            doc.SetSelection(mask, selectionMode);
             doc.Commit(ellipse ? "Ellipse Select" : "Rectangle Select", pixels: false, selectionOnly: true);
+        }
+
+        private void FinishLasso(List<SD.PointF> points)
+        {
+            if (doc == null) return;
+            var mask = SelectionGestures.CreateLassoMask(doc, points);
+            if (mask == null)
+            {
+                // WinForms SelTool clears the mask and records a deselect for a degenerate lasso.
+                doc.Mask = null;
+                doc.Commit("Deselect", pixels: false, selectionOnly: true);
+            }
+            else
+            {
+                doc.SetSelection(mask, selectionMode);
+                doc.Commit("Lasso Select", pixels: false, selectionOnly: true);
+            }
+            view.Refresh();
+            UpdateStatus();
+        }
+
+        private void CancelSelectionGesture()
+        {
+            if (!selecting && lassoPoints == null && view?.SelectionPolygon == null) return;
+            selecting = false;
+            lassoPoints = null;
+            if (view == null) return;
+            view.SelectionPreview = null;
+            view.SelectionPolygon = null;
+            view.InvalidateVisual();
         }
 
         private void Deselect()
         {
             view.SelectionPreview = null;
+            view.SelectionPolygon = null;
             view.InvalidateVisual();
             if (doc == null || !doc.HasSel) return;
             doc.SetSelection(null, SelMode.Replace);
@@ -1160,7 +1271,7 @@ namespace PaintClone
                 case Key.G: SelectTool((int)PaintTool.Gradient); e.Handled = true; break;
                 case Key.I: SelectTool(4); e.Handled = true; break;
                 case Key.R: SelectTool(5); e.Handled = true; break;
-                case Key.S: SelectTool((int)(tool == PaintTool.RectSelect ? PaintTool.EllipseSelect : PaintTool.RectSelect)); e.Handled = true; break;
+                case Key.S: SelectTool((int)NextSelectionTool()); e.Handled = true; break;
                 case Key.O: SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
                 case Key.Enter when HasCanvasDraft: FinishCanvasDraft(); e.Handled = true; break;
@@ -1179,6 +1290,12 @@ namespace PaintClone
         private void SelectTool(int index)
         {
             this.FindControl<ListBox>("ToolBox").SelectedIndex = Array.IndexOf(WorkspaceToolOrder, index);
+        }
+
+        private PaintTool NextSelectionTool()
+        {
+            int index = Array.IndexOf(SelectionTools, tool);
+            return SelectionTools[(index + 1) % SelectionTools.Length];
         }
 
     }
