@@ -35,6 +35,7 @@ namespace PaintClone
         private SD.Rectangle editBounds;
         private (PointF Start, PointF End)? gradientGuide;
         private (PointF[] Points, bool Curve)? lineGuide;
+        private SD.RectangleF? shapeGuide;
         private bool dirty = true;
         private bool fitPending = true;
         private bool fitShrinkOnly;
@@ -106,6 +107,12 @@ namespace PaintClone
             InvalidateVisual();
         }
 
+        internal void SetShapeGuide(SD.RectangleF bounds)
+        {
+            shapeGuide = bounds;
+            InvalidateVisual();
+        }
+
         internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size)
         {
             var image = ImageRect;
@@ -133,6 +140,7 @@ namespace PaintClone
             editSurface = null;
             gradientGuide = null;
             lineGuide = null;
+            shapeGuide = null;
             InvalidateVisual();
         }
 
@@ -264,6 +272,17 @@ namespace PaintClone
                     var handle = ToScreen(line.Points[index]);
                     context.DrawRectangle(Brushes.Black, GradientLine, new Rect(handle.X - 4, handle.Y - 4, 8, 8));
                 }
+            }
+            if (shapeGuide is { } shape)
+            {
+                var rect = new Rect(ToScreen(shape.Location), new Size(shape.Width * Zoom, shape.Height * Zoom));
+                if (rect.Width > 0 && rect.Height > 0)
+                {
+                    context.DrawRectangle(null, GradientOutline, rect);
+                    context.DrawRectangle(null, CurveGuide, rect);
+                }
+                foreach (var handle in new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft })
+                    context.DrawRectangle(Brushes.Black, GradientLine, new Rect(handle.X - 4, handle.Y - 4, 8, 8));
             }
 
             if (ShowBrushCursor && pointerInside && BrushRadius > 0 && imageRect.Contains(pointer))

@@ -167,9 +167,17 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   and the commit creates one Line history entry. The running X11 editor verified clipping, Shift
   snapping, both Bézier control handles, pixel readback, Cancel, and undo. Headless UI tests also
   checked visible dashed gaps. S cycles the available Rectangle and Ellipse selection tools.
-- [ ] **Remaining shape behavior.** The wider Shapes family and editable vector shape layers
-  remain open. Linux uses the drawing shim's flat caps for dashed lines, including their two end
-  caps. Exact antialiasing and dash appearance still need a Windows runtime comparison.
+- [x] **Rectangle and Ellipse.** The original Tools icons follow Line, and O cycles the three
+  supported tools. The shape selector and outline, fill, and filled-outline choices follow
+  [`ToolOptions.cs`](../ToolOptions.cs) and [`CanvasEdits.cs`](../CanvasEdits.cs). Filled outlines
+  use the secondary color inside and primary color on the stroke. Shift constrains the initial
+  shape to a square or circle and preserves the aspect ratio during corner resizing. The preview
+  and raster commit use the existing drawing and selection clipping paths. X11 checks verified
+  clipped rectangle outline/fill pixels, ellipse resizing, two-color rendering, and undo of the
+  ellipse while retaining the rectangle. All 28 headless UI tests passed.
+- [ ] **Remaining shape behavior.** Rounded Rectangle, Freeform Shape, the extended presets, and
+  editable vector shape layers remain open. Linux uses the drawing shim's flat caps for dashed
+  strokes. Exact antialiasing and dash appearance still need a Windows runtime comparison.
 - [x] **Document tabs.** The 54-unit strip now uses the WinForms thumbnail and tab sizes from
   [`WorkspaceUi.cs`](../WorkspaceUi.cs). New and Open add tabs, and each tab retains its own
   content, history, selection, zoom and pan. The tab strip supports clicks and Ctrl+Tab /

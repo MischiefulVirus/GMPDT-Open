@@ -12,24 +12,29 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private sealed class PendingLine(Document document, SD.PointF start, bool reverse)
+        private sealed class PendingShape(Document document, PaintTool tool, SD.PointF start, bool reverse)
         {
             public Document Document { get; } = document;
             public Layer Layer { get; } = document.Active;
             public SD.PointF[] Points { get; } = { start, start, start, start };
+            public PaintTool Tool { get; } = tool;
+            public bool IsLine => Tool == PaintTool.Line;
+            public bool HasContent => IsLine ? Points[0] != Points[1] : Bounds.Width > 0 && Bounds.Height > 0;
             public SD.RectangleF Bounds => SD.RectangleF.FromLTRB(
                 Math.Min(Points[0].X, Points[1].X), Math.Min(Points[0].Y, Points[1].Y),
                 Math.Max(Points[0].X, Points[1].X), Math.Max(Points[0].Y, Points[1].Y));
             public bool Reverse { get; } = reverse;
             public bool Initial { get; set; } = true;
             public int Handle { get; set; } = -1;
+            public SD.PointF ResizeAnchor { get; set; }
+            public SD.SizeF ResizeSize { get; set; }
             public SD.PointF Last { get; set; } = start;
             public IPointer Pointer { get; set; }
             public PointerUpdateKind ReleaseButton { get; set; }
-            public LinePreview Preview { get; set; }
+            public ShapePreview Preview { get; set; }
         }
 
-        private sealed class LinePreview : IDisposable
+        private sealed class ShapePreview : IDisposable
         {
             public SD.Rectangle Bounds { get; }
             public SD.Size Size { get; }
@@ -37,7 +42,7 @@ namespace PaintClone
             public List<Layer> Layers { get; } = new();
             public int ActiveIndex { get; }
 
-            public LinePreview(Document document, SD.Rectangle bounds, SD.Size size)
+            public ShapePreview(Document document, SD.Rectangle bounds, SD.Size size)
             {
                 Bounds = bounds;
                 Size = size;
@@ -61,67 +66,108 @@ namespace PaintClone
             }
         }
 
-        private PendingLine lineDraft;
+        private PendingShape shapeDraft;
         private bool IsCurve => this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
-        private bool HasCanvasDraft => gradient != null || lineDraft != null;
+        private bool IsShapeTool => tool is PaintTool.Line or PaintTool.Rectangle or PaintTool.Ellipse;
+        private bool HasCanvasDraft => gradient != null || shapeDraft != null;
+        private static readonly PaintTool[] ShapeTools = { PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse };
+
+        private void OnShapePresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            int index = ((ComboBox)sender).SelectedIndex;
+            if (index >= 0 && IsShapeTool && tool != ShapeTools[index]) SelectTool((int)ShapeTools[index]);
+        }
+
+        private static SD.PointF[] ShapeCorners(SD.RectangleF bounds) => new[]
+        {
+            bounds.Location, new SD.PointF(bounds.Right, bounds.Top),
+            new SD.PointF(bounds.Right, bounds.Bottom), new SD.PointF(bounds.Left, bounds.Bottom),
+        };
 
         private void FinishCanvasDraft()
         {
             FinishGradient();
-            FinishLine();
+            FinishShape();
         }
 
         private void CancelCanvasDraft()
         {
             CancelGradient();
-            CancelLine();
+            CancelShape();
         }
 
-        private void BeginLine(PointerPressedEventArgs e, SD.PointF at, bool rightButton)
+        private void BeginShape(PointerPressedEventArgs e, SD.PointF at, bool rightButton)
         {
-            if (lineDraft?.Pointer != null) return;
-            if (lineDraft != null)
+            if (shapeDraft?.Pointer != null) return;
+            if (shapeDraft != null)
             {
                 float radius = (float)(9 / view.Zoom);
-                var points = lineDraft.Points;
-                lineDraft.Handle = Array.FindIndex(points, 0, IsCurve ? 4 : 2,
+                var bounds = shapeDraft.Bounds;
+                var points = shapeDraft.IsLine ? shapeDraft.Points : ShapeCorners(bounds);
+                int count = shapeDraft.IsLine && !IsCurve ? 2 : points.Length;
+                shapeDraft.Handle = Array.FindIndex(points, 0, count,
                     point => Math.Abs(point.X - at.X) <= radius && Math.Abs(point.Y - at.Y) <= radius);
-                var bounds = lineDraft.Bounds;
+                if (!shapeDraft.IsLine && shapeDraft.Handle >= 0)
+                {
+                    shapeDraft.ResizeAnchor = points[(shapeDraft.Handle + 2) % 4];
+                    shapeDraft.ResizeSize = bounds.Size;
+                }
                 bounds.Inflate(radius, radius);
-                if (lineDraft.Handle < 0 && !bounds.Contains(at)) FinishLine();
+                if (shapeDraft.Handle < 0 && !bounds.Contains(at)) FinishShape();
             }
 
-            lineDraft ??= new PendingLine(doc, at, rightButton);
-            lineDraft.Last = at;
-            lineDraft.Pointer = e.Pointer;
-            lineDraft.ReleaseButton = rightButton ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
+            shapeDraft ??= new PendingShape(doc, tool, at, rightButton);
+            shapeDraft.Last = at;
+            shapeDraft.Pointer = e.Pointer;
+            shapeDraft.ReleaseButton = rightButton ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
             e.Pointer.Capture(view);
             SyncCanvasEditActions();
-            RefreshLinePreview();
+            RefreshShapePreview();
         }
 
-        private void MoveLine(Point point, KeyModifiers modifiers)
+        private void MoveShape(Point point, KeyModifiers modifiers)
         {
-            var current = lineDraft;
+            var current = shapeDraft;
             var at = view.ToImageUnclamped(point);
             var points = current.Points;
             if (current.Initial)
             {
                 float dx = at.X - points[0].X, dy = at.Y - points[0].Y;
-                if (modifiers.HasFlag(KeyModifiers.Shift))
+                if (modifiers.HasFlag(KeyModifiers.Shift) && current.IsLine)
                 {
                     double angle = Math.Round(Math.Atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
                     double length = Math.Sqrt(dx * dx + dy * dy);
                     dx = (float)(Math.Cos(angle) * length);
                     dy = (float)(Math.Sin(angle) * length);
                 }
+                else if (modifiers.HasFlag(KeyModifiers.Shift))
+                {
+                    float side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                    dx = MathF.CopySign(side, dx);
+                    dy = MathF.CopySign(side, dy);
+                }
                 points[1] = new SD.PointF(points[0].X + dx, points[0].Y + dy);
                 points[2] = new SD.PointF(points[0].X + dx / 3, points[0].Y + dy / 3);
                 points[3] = new SD.PointF(points[1].X - dx / 3, points[1].Y - dy / 3);
             }
-            else if (current.Handle >= 0)
+            else if (current.Handle >= 0 && current.IsLine)
             {
                 points[current.Handle] = at;
+            }
+            else if (current.Handle >= 0)
+            {
+                var anchor = current.ResizeAnchor;
+                float dx = at.X - anchor.X, dy = at.Y - anchor.Y;
+                var size = current.ResizeSize;
+                if (modifiers.HasFlag(KeyModifiers.Shift) && size.Width > 0 && size.Height > 0)
+                {
+                    float scale = Math.Max(Math.Abs(dx) / size.Width, Math.Abs(dy) / size.Height);
+                    dx = MathF.CopySign(scale * size.Width, dx);
+                    dy = MathF.CopySign(scale * size.Height, dy);
+                }
+                points[0] = anchor;
+                points[1] = new SD.PointF(anchor.X + MathF.CopySign(Math.Max(1, Math.Abs(dx)), dx),
+                    anchor.Y + MathF.CopySign(Math.Max(1, Math.Abs(dy)), dy));
             }
             else
             {
@@ -129,17 +175,17 @@ namespace PaintClone
                     points[index] = new SD.PointF(points[index].X + at.X - current.Last.X, points[index].Y + at.Y - current.Last.Y);
             }
             current.Last = at;
-            RefreshLinePreview();
+            RefreshShapePreview();
         }
 
-        private void ReleaseLine()
+        private void ReleaseShape()
         {
-            if (lineDraft == null) return;
-            lineDraft.Pointer = null;
-            lineDraft.Initial = false;
+            if (shapeDraft == null) return;
+            shapeDraft.Pointer = null;
+            shapeDraft.Initial = false;
         }
 
-        private void DrawLine(SD.Graphics graphics, PendingLine current)
+        private void DrawShape(SD.Graphics graphics, PendingShape current)
         {
             graphics.SmoothingMode = this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
                 ? SD2D.SmoothingMode.AntiAlias : SD2D.SmoothingMode.None;
@@ -147,31 +193,44 @@ namespace PaintClone
             var dash = (SD2D.DashStyle)this.FindControl<ComboBox>("LineStyle").SelectedIndex;
             // Skia applies the stroke cap to all dashes, so use the WinForms flat dash cap here.
             var cap = dash == SD2D.DashStyle.Solid ? SD2D.LineCap.Round : SD2D.LineCap.Flat;
-            using var pen = new SD.Pen(current.Reverse ? secondary : primary, (float)brushSize)
+            var first = current.Reverse ? secondary : primary;
+            var second = current.Reverse ? primary : secondary;
+            using var pen = new SD.Pen(first, (float)brushSize)
             {
                 DashStyle = dash, LineJoin = SD2D.LineJoin.Round, StartCap = cap, EndCap = cap,
             };
             var points = current.Points;
-            if (IsCurve) graphics.DrawBezier(pen, points[0], points[2], points[3], points[1]);
-            else graphics.DrawLine(pen, points[0], points[1]);
-        }
-
-        private void RefreshLinePreview()
-        {
-            var current = lineDraft;
-            if (current == null) return;
-            view.SetLineGuide(current.Points, IsCurve);
-            if (!current.Layer.Visible || current.Layer.Opacity <= 0) return;
-            if (current.Points[0] == current.Points[1])
+            if (current.IsLine)
             {
-                view.ClearEditFrame();
-                view.SetLineGuide(current.Points, IsCurve);
+                if (IsCurve) graphics.DrawBezier(pen, points[0], points[2], points[3], points[1]);
+                else graphics.DrawLine(pen, points[0], points[1]);
                 return;
             }
+
+            using var path = new SD2D.GraphicsPath();
+            if (current.Tool == PaintTool.Rectangle) path.AddRectangle(current.Bounds);
+            else path.AddEllipse(current.Bounds);
+            int fill = this.FindControl<ComboBox>("ShapeFill").SelectedIndex;
+            if (fill >= 1)
+            {
+                using var brush = new SD.SolidBrush(fill == 2 ? second : first);
+                graphics.FillPath(brush, path);
+            }
+            if (fill != 1) graphics.DrawPath(pen, path);
+        }
+
+        private void RefreshShapePreview()
+        {
+            var current = shapeDraft;
+            if (current == null) return;
+            if (!current.HasContent) view.ClearEditFrame();
+            if (current.IsLine) view.SetLineGuide(current.Points, IsCurve);
+            else view.SetShapeGuide(current.Bounds);
+            if (!current.HasContent || !current.Layer.Visible || current.Layer.Opacity <= 0) return;
             if (current.Preview == null)
             {
                 if (!view.TryEditPreviewViewport(out var bounds, out var size)) return;
-                current.Preview = new LinePreview(doc, bounds, size);
+                current.Preview = new ShapePreview(doc, bounds, size);
             }
 
             var preview = current.Preview;
@@ -183,7 +242,7 @@ namespace PaintClone
                 float sy = (float)preview.Size.Height / preview.Bounds.Height;
                 using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -preview.Bounds.X * sx, -preview.Bounds.Y * sy);
                 graphics.Transform = mapping;
-                DrawLine(graphics, current);
+                DrawShape(graphics, current);
             }
             if (preview.Mask != null)
             {
@@ -206,29 +265,29 @@ namespace PaintClone
             }
         }
 
-        private void FinishLine()
+        private void FinishShape()
         {
-            var current = lineDraft;
+            var current = shapeDraft;
             if (current == null) return;
-            CancelLine();
-            if (doc != current.Document || doc.Active != current.Layer || current.Points[0] == current.Points[1]) return;
+            CancelShape();
+            if (doc != current.Document || doc.Active != current.Layer || !current.HasContent) return;
             var before = doc.HasSel ? Px.Get(current.Layer.Bmp) : null;
-            using (var graphics = SD.Graphics.FromImage(current.Layer.Bmp)) DrawLine(graphics, current);
+            using (var graphics = SD.Graphics.FromImage(current.Layer.Bmp)) DrawShape(graphics, current);
             if (before != null) doc.ClipRestore(before, new SD.Rectangle(0, 0, doc.W, doc.H));
-            doc.Commit("Line");
+            doc.Commit(ToolNames[(int)current.Tool]);
         }
 
-        private void CancelLine()
+        private void CancelShape()
         {
-            var current = lineDraft;
+            var current = shapeDraft;
             if (current == null) return;
-            lineDraft = null;
+            shapeDraft = null;
             current.Preview?.Dispose();
             view.ClearEditFrame();
             SyncCanvasEditActions();
             if (current.Pointer?.Captured == view) current.Pointer.Capture(null);
         }
 
-        private void OnLineOptionChanged(object sender, SelectionChangedEventArgs e) => RefreshLinePreview();
+        private void OnShapeOptionChanged(object sender, SelectionChangedEventArgs e) => RefreshShapePreview();
     }
 }

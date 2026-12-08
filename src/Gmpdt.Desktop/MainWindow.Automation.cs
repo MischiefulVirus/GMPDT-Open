@@ -46,7 +46,7 @@ namespace PaintClone
                         EndInteractions();
                         CommitLayerOpacity();
                     }
-                    if ((tab.Document.Dirty || gradient?.Document == tab.Document || lineDraft?.Document == tab.Document) && !Boolean(args, "discard", false))
+                    if ((tab.Document.Dirty || gradient?.Document == tab.Document || shapeDraft?.Document == tab.Document) && !Boolean(args, "discard", false))
                         throw new InvalidOperationException("Save the tab first or pass discard=true.");
                     RemoveDocument(tab);
                 }
@@ -134,10 +134,10 @@ namespace PaintClone
         private object AutomationState() => new
         {
             activeTool = ToolValues[(int)tool].ToString(),
-            pendingEdit = lineDraft == null ? null : new
+            pendingEdit = shapeDraft == null ? null : new
             {
-                name = "Line", x = lineDraft.Bounds.X, y = lineDraft.Bounds.Y,
-                width = lineDraft.Bounds.Width, height = lineDraft.Bounds.Height,
+                name = ToolNames[(int)shapeDraft.Tool], x = shapeDraft.Bounds.X, y = shapeDraft.Bounds.Y,
+                width = shapeDraft.Bounds.Width, height = shapeDraft.Bounds.Height,
             },
             gradientPending = gradient != null,
             tabs = documents.Select((tab, index) => new
@@ -345,7 +345,7 @@ namespace PaintClone
 
         private void RefreshAutomationUi()
         {
-            if ((gradient != null && gradient.Layer != doc?.Active) || (lineDraft != null && lineDraft.Layer != doc?.Active))
+            if ((gradient != null && gradient.Layer != doc?.Active) || (shapeDraft != null && shapeDraft.Layer != doc?.Active))
                 CancelCanvasDraft();
             view.Refresh();
             RebuildLayerList();

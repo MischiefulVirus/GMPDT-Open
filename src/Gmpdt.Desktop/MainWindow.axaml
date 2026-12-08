@@ -209,13 +209,25 @@
                   ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
         </StackPanel>
         <StackPanel x:Name="LineOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <ComboBox x:Name="ShapePreset" Width="113" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnShapePresetChanged" AutomationProperties.Name="Shape preset">
+            <ComboBoxItem Content="Line" />
+            <ComboBoxItem Content="Rectangle" />
+            <ComboBoxItem Content="Ellipse" />
+          </ComboBox>
           <ComboBox x:Name="LineMode" Width="116" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
-                    SelectionChanged="OnLineOptionChanged" AutomationProperties.Name="Line type">
+                    SelectionChanged="OnShapeOptionChanged" AutomationProperties.Name="Line type">
             <ComboBoxItem Content="Straight" />
             <ComboBoxItem Content="Bézier curve" />
           </ComboBox>
+          <ComboBox x:Name="ShapeFill" Width="154" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnShapeOptionChanged" AutomationProperties.Name="Shape fill">
+            <ComboBoxItem Content="Draw Shape Outline" />
+            <ComboBoxItem Content="Draw Filled Shape" />
+            <ComboBoxItem Content="Filled With Outline" />
+          </ComboBox>
           <ComboBox x:Name="LineStyle" Width="125" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
-                    SelectionChanged="OnLineOptionChanged" AutomationProperties.Name="Line style">
+                    SelectionChanged="OnShapeOptionChanged" AutomationProperties.Name="Line style">
             <ComboBoxItem Content="Solid line" />
             <ComboBoxItem Content="Dashed" />
             <ComboBoxItem Content="Dotted" />

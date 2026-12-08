@@ -594,6 +594,69 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Rectangle_Outline_And_Fill_Preview_And_Commit_Are_Clipped_To_The_Selection()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        Assert.Equal("Rectangle", State(window).GetProperty("activeTool").GetString());
+        Execute(window, "select_rectangle", new { x = 260, y = 220, width = 220, height = 220 });
+        DragCanvas(window, view, 200, 250, 530, 420);
+
+        ClickButton(window, "Finish");
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 350, 250));
+        Assert.Equal(-1, PixelAt(view, 350, 330));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+
+        var center = ToWindow(view, window, 350, 330);
+        var outside = ToWindow(view, window, 230, 330);
+        DragCanvas(window, view, 200, 250, 530, 420);
+        window.FindControl<ComboBox>("ShapeFill").SelectedIndex = 1;
+        using var fill = CaptureFrame(window);
+        Assert.Equal(0, fill.GetPixel((int)center.X, (int)center.Y).Red);
+        Assert.Equal(255, fill.GetPixel((int)outside.X, (int)outside.Y).Red);
+        Assert.False(view.Document.Dirty);
+
+        ClickButton(window, "Finish");
+        Assert.Equal("Rectangle", view.Document.Hist[view.Document.HI].Name);
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 350, 330));
+        Assert.Equal(-1, PixelAt(view, 230, 330));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 350, 330));
+        Assert.True(view.Document.HasSel);
+    }
+
+    [AvaloniaFact]
+    public void Ellipse_Preset_Resizes_And_Applies_Separate_Fill_And_Outline_Colors()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        window.FindControl<ComboBox>("ShapePreset").SelectedIndex = 2;
+        Assert.Equal("Ellipse", State(window).GetProperty("activeTool").GetString());
+        ClickButton(window, "#F70808");
+        ClickButton(window, "Swap");
+        ClickButton(window, "#000000");
+        window.FindControl<ComboBox>("ShapeFill").SelectedIndex = 2;
+        DragCanvas(window, view, 200, 200, 500, 390, modifiers: RawInputModifiers.Shift);
+        var circle = State(window).GetProperty("pendingEdit");
+        Assert.Equal(circle.GetProperty("width").GetSingle(), circle.GetProperty("height").GetSingle(), 3);
+        DragCanvas(window, view, 500, 500, 560, 440);
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal("Ellipse", view.Document.Hist[view.Document.HI].Name);
+        Assert.Equal(unchecked((int)0xfff70808), PixelAt(view, 380, 320));
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 200, 320));
+        Assert.Equal(-1, PixelAt(view, 205, 205));
+        Assert.Equal(-1, PixelAt(view, 380, 480));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 380, 320));
+    }
+
+    [AvaloniaFact]
     public void Rectangle_Select_Then_Deselect_Keyboard()
     {
         using var s = new Session();
