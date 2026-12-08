@@ -12,7 +12,14 @@ namespace PaintClone
         public override void OnFrameworkInitializationCompleted()
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                desktop.MainWindow = new MainWindow();
+            {
+                var window = new MainWindow();
+                desktop.MainWindow = window;
+                // WinForms opens its startup arguments from the Shown handler. The
+                // Avalonia window already exists here, so hand the classic lifetime
+                // argument vector over for the same sequential startup intake.
+                window.BeginStartupFileIntake(desktop.Args);
+            }
             base.OnFrameworkInitializationCompleted();
         }
     }
