@@ -26,9 +26,12 @@
         <MenuItem Header="_Copy" InputGesture="Ctrl+C" Click="OnCopy" />
         <MenuItem Header="_Paste" InputGesture="Ctrl+V" Click="OnPaste" />
         <Separator />
+        <MenuItem Header="_Erase Selection" InputGesture="Delete" Click="OnEraseSelection" />
+        <MenuItem Header="_Fill Selection (Backspace)" Click="OnFillSelection" />
+        <Separator />
         <MenuItem Header="Select _All" InputGesture="Ctrl+A" Click="OnSelectAll" />
-        <MenuItem Header="_Deselect" InputGesture="Ctrl+D" Click="OnDeselect" />
-        <MenuItem Header="_Invert Selection" Click="OnInvertSelection" />
+        <MenuItem Header="_Deselect All" InputGesture="Ctrl+D" Click="OnDeselect" />
+        <MenuItem Header="_Invert Selection" InputGesture="Ctrl+I" Click="OnInvertSelection" />
       </MenuItem>
       <MenuItem Header="_Image">
         <MenuItem Header="_Resize…" Click="OnResize" />

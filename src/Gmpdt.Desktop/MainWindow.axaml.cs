@@ -508,17 +508,16 @@ namespace PaintClone
                     mask[y * doc.W + x] = 255;
                 }
             doc.SetSelection(mask, SelMode.Replace);
-            doc.Commit("Select", pixels: false);
-            view.Refresh();
+            doc.Commit(ellipse ? "Ellipse Select" : "Rectangle Select", pixels: false, selectionOnly: true);
         }
 
         private void Deselect()
         {
-            if (doc == null) return;
-            doc.SetSelection(null, SelMode.Replace);
-            doc.Commit("Deselect", pixels: false);
             view.SelectionPreview = null;
-            view.Refresh();
+            view.InvalidateVisual();
+            if (doc == null || !doc.HasSel) return;
+            doc.SetSelection(null, SelMode.Replace);
+            doc.Commit("Deselect All", pixels: false, selectionOnly: true);
         }
 
         // ------------------------------------------------------------ layer panel
@@ -625,6 +624,24 @@ namespace PaintClone
         private void OnCut(object sender, Avalonia.Interactivity.RoutedEventArgs e) => CopySelection(cut: true);
         private void OnPaste(object sender, Avalonia.Interactivity.RoutedEventArgs e) => PasteClipboard();
 
+        private void OnEraseSelection(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            EditSelectionPixels("Erase Selection", 0);
+
+        private void OnFillSelection(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            EditSelectionPixels("Fill Selection", primary.ToArgb());
+
+        private void EditSelectionPixels(string name, int color)
+        {
+            if (doc == null) return;
+            var bitmap = doc.Active.Bmp;
+            var result = new int[doc.W * doc.H];
+            Array.Fill(result, color);
+            if (doc.HasSel) result = doc.ApplyMask(Px.Get(bitmap), result);
+            Px.Set(bitmap, result);
+            doc.Touch();
+            doc.Commit(name);
+        }
+
         private void CopySelection(bool cut)
         {
             if (doc == null) return;
@@ -688,8 +705,7 @@ namespace PaintClone
         {
             if (doc == null) return;
             doc.SelectAll();
-            doc.Commit("Select All", pixels: false);
-            view.Refresh();
+            doc.Commit("Select All", pixels: false, selectionOnly: true);
         }
 
         private void OnDeselect(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Deselect();
@@ -698,8 +714,7 @@ namespace PaintClone
         {
             if (doc == null) return;
             doc.InvertSelection();
-            doc.Commit("Invert Selection", pixels: false);
-            view.Refresh();
+            doc.Commit("Invert Selection", pixels: false, selectionOnly: true);
         }
 
         // ------------------------------------------------------------ image commands
@@ -962,6 +977,7 @@ namespace PaintClone
                     case Key.S: await SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;
                     case Key.A: OnSelectAll(this, null); e.Handled = true; return;
                     case Key.D: Deselect(); e.Handled = true; return;
+                    case Key.I when e.KeyModifiers == KeyModifiers.Control: OnInvertSelection(this, null); e.Handled = true; return;
                     case Key.OemPlus: Zoom(1.25); e.Handled = true; return;
                     case Key.OemMinus: Zoom(0.8); e.Handled = true; return;
                     case Key.D0: view.Fit(); UpdateStatus(); e.Handled = true; return;
@@ -980,6 +996,8 @@ namespace PaintClone
                 case Key.O: SelectTool(6); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
                 case Key.Escape: Deselect(); e.Handled = true; break;
+                case Key.Delete when e.KeyModifiers == KeyModifiers.None: OnEraseSelection(this, null); e.Handled = true; break;
+                case Key.Back when e.KeyModifiers == KeyModifiers.None: OnFillSelection(this, null); e.Handled = true; break;
             }
         }
 

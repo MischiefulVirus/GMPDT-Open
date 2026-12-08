@@ -177,10 +177,76 @@ public class UiTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.NotNull(view.Document.Mask);
+        Assert.False(view.Document.Dirty);
 
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Assert.Null(view.Document.Mask);
+        Assert.False(view.Document.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Selection_Commands_Are_Undoable_Without_Marking_The_Document_Dirty()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        int initial = doc.HI;
+
+        s.Window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        Assert.Equal(initial, doc.HI);
+
+        s.Window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+        Assert.True(doc.HasSel);
+        Assert.Equal("Select All", doc.Hist[doc.HI].Name);
+
+        s.Window.KeyPressQwerty(PhysicalKey.I, RawInputModifiers.Control);
+        Assert.False(doc.HasSel);
+        Assert.Equal("Invert Selection", doc.Hist[doc.HI].Name);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.True(doc.HasSel);
+        Assert.False(doc.Dirty);
+
+        s.Window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        Assert.False(doc.HasSel);
+        Assert.Equal("Deselect All", doc.Hist[doc.HI].Name);
+        Assert.False(doc.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Fill_And_Erase_Use_Selection_Coverage_And_Restore_Pixels_On_Undo()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        var mask = new byte[doc.W * doc.H];
+        mask[0] = 255;
+        mask[1] = 128;
+        doc.SetSelection(mask, SelMode.Replace);
+        doc.Commit("Test selection", pixels: false, selectionOnly: true);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        Assert.Equal("Fill Selection", doc.Hist[doc.HI].Name);
+        Assert.Equal(new uint[] { 0xff000000, 0xff7f7f7f, 0xffffffff },
+            Px.Get(doc.Active.Bmp).Take(3).Select(pixel => unchecked((uint)pixel)));
+
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.False(doc.Dirty);
+        s.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        Assert.Equal("Erase Selection", doc.Hist[doc.HI].Name);
+        Assert.Equal(new uint[] { 0, 0x7f7f7f7f, 0xffffffff },
+            Px.Get(doc.Active.Bmp).Take(3).Select(pixel => unchecked((uint)pixel)));
+        Assert.Same(mask, doc.Mask);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(s.View, 0, 0));
+        s.Window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(0, PixelAt(s.View, 0, 0));
+
+        s.Window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        s.Window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        Assert.All(Px.Get(doc.Active.Bmp), pixel => Assert.Equal(unchecked((int)0xff000000), pixel));
+        s.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        Assert.All(Px.Get(doc.Active.Bmp), pixel => Assert.Equal(0, pixel));
     }
 
     [AvaloniaFact]

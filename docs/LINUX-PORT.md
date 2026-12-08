@@ -99,6 +99,28 @@ Additional manual/integration checks on the running window:
 - Earlier headless engine smoke tests covered gradient/ellipse/text/path rendering, blur, blend and
   opacity compositing, resize/rotate/flip, and PNG/JPEG/GIF/BMP encode/decode.
 
+## Parity checklist
+
+The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, and `PixelOp` in
+[`App.cs`](../App.cs). The WinForms source and shared engine are unchanged by this milestone.
+
+- [x] **Fill and erase pixels.** On Linux, the Edit menu exposes Erase Selection and Fill Selection
+  (Backspace). Both menu actions and their shortcuts (Delete and Backspace) were exercised in
+  `GMPDT.Linux` under X11. Pixel samples confirmed edits inside the selected region, preservation
+  outside it, and undo/redo. Headless tests also verified partial mask coverage and whole-layer
+  fill/erase when no selection is active.
+- [x] **Selection history.** Headless tests verified rectangle selection, Select All (Ctrl+A),
+  Invert Selection (Ctrl+I), and Deselect All (Ctrl+D) preserve a clean document's saved state.
+  The tests also verified that undo restores the selection and that deselecting with no active
+  selection leaves history unchanged. A pointer-drawn marquee and Ctrl+I were exercised in the
+  running Linux app, with dirty state and history read back from the editor.
+- [ ] **Selection tools and rendering.** Compare marquee coverage, keyboard and pointer modifiers,
+  tool shortcuts, and the selection outline with WinForms. The Linux overlay currently draws a
+  static bounding rectangle, including for ellipse and inverted masks.
+- [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
+  `EnableWindowsTargeting=true`. A side-by-side runtime and screenshot comparison still requires
+  a running Windows build.
+
 ## Known limitations
 
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
