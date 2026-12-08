@@ -1,0 +1,117 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PaintClone"
+        x:Class="PaintClone.MainWindow"
+        Title="GMPDT"
+        Width="1280" Height="860"
+        MinWidth="900" MinHeight="600"
+        Background="#1b1b1b">
+  <DockPanel>
+    <Menu DockPanel.Dock="Top" Background="#242424">
+      <MenuItem Header="_File">
+        <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
+        <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />
+        <Separator />
+        <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
+        <MenuItem Header="Save _As…" InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
+        <MenuItem Header="_Export…" Click="OnExport" />
+        <Separator />
+        <MenuItem Header="E_xit" Click="OnExit" />
+      </MenuItem>
+      <MenuItem Header="_Edit">
+        <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
+        <MenuItem Header="_Redo" InputGesture="Ctrl+Y" Click="OnRedo" />
+        <Separator />
+        <MenuItem Header="Select _All" InputGesture="Ctrl+A" Click="OnSelectAll" />
+        <MenuItem Header="_Deselect" InputGesture="Ctrl+D" Click="OnDeselect" />
+        <MenuItem Header="_Invert Selection" Click="OnInvertSelection" />
+      </MenuItem>
+      <MenuItem Header="_Image">
+        <MenuItem Header="_Resize…" Click="OnResize" />
+        <MenuItem Header="Canvas _Size…" Click="OnCanvasSize" />
+        <Separator />
+        <MenuItem Header="Rotate 90° _Clockwise" Click="OnRotateCw" />
+        <MenuItem Header="Rotate 90° C_ounter-clockwise" Click="OnRotateCcw" />
+        <MenuItem Header="Rotate _180°" Click="OnRotate180" />
+        <MenuItem Header="_Flip Horizontal" Click="OnFlipH" />
+        <MenuItem Header="Flip _Vertical" Click="OnFlipV" />
+        <Separator />
+        <MenuItem Header="_Flatten Image" Click="OnFlatten" />
+      </MenuItem>
+      <MenuItem Header="_Layers">
+        <MenuItem Header="_Add Layer" Click="OnAddLayer" />
+        <MenuItem Header="_Duplicate Layer" Click="OnDuplicateLayer" />
+        <MenuItem Header="_Delete Layer" Click="OnDeleteLayer" />
+        <Separator />
+        <MenuItem Header="Move _Up" Click="OnLayerUp" />
+        <MenuItem Header="Move _Down" Click="OnLayerDown" />
+        <MenuItem Header="_Merge Down" Click="OnMergeDown" />
+      </MenuItem>
+      <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
+      <MenuItem x:Name="EffectsMenu" Header="Effe_cts" />
+      <MenuItem Header="_View">
+        <MenuItem Header="Zoom _In" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
+        <MenuItem Header="Zoom _Out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
+        <MenuItem Header="_Fit to Window" InputGesture="Ctrl+0" Click="OnFit" />
+        <MenuItem Header="_Actual Size" InputGesture="Ctrl+1" Click="OnActualSize" />
+      </MenuItem>
+      <MenuItem Header="_Help">
+        <MenuItem Header="_About GMPDT" Click="OnAbout" />
+      </MenuItem>
+    </Menu>
+
+    <Border DockPanel.Dock="Top" Background="#202020" Padding="8,5" BorderBrush="#333" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Content="Open" Click="OnOpen" />
+        <Button Content="Save" Click="OnSave" />
+        <Rectangle Width="1" Height="22" Fill="#3a3a3a" />
+        <TextBlock Text="Tool" VerticalAlignment="Center" Foreground="#bbbbbb" />
+        <ComboBox x:Name="ToolBox" Width="150" SelectionChanged="OnToolChanged" />
+        <TextBlock Text="Size" VerticalAlignment="Center" Foreground="#bbbbbb" />
+        <Slider x:Name="SizeSlider" Width="130" Minimum="1" Maximum="300" Value="12" ValueChanged="OnSizeChanged" VerticalAlignment="Center" />
+        <TextBlock x:Name="SizeLabel" Width="34" VerticalAlignment="Center" Foreground="#dddddd" Text="12" />
+        <TextBlock Text="Opacity" VerticalAlignment="Center" Foreground="#bbbbbb" />
+        <Slider x:Name="OpacitySlider" Width="100" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
+        <TextBlock x:Name="OpacityLabel" Width="38" VerticalAlignment="Center" Foreground="#dddddd" Text="100%" />
+        <Rectangle Width="1" Height="22" Fill="#3a3a3a" />
+        <Button x:Name="PrimarySwatch" Width="38" Height="26" Padding="0" Click="OnPickPrimary" ToolTip.Tip="Primary color" />
+        <Button x:Name="SecondarySwatch" Width="38" Height="26" Padding="0" Click="OnPickSecondary" ToolTip.Tip="Secondary color" />
+        <Button Content="⇄" Click="OnSwapColors" ToolTip.Tip="Swap colors" Padding="8,0" />
+      </StackPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Background="#202020" Padding="10,4" BorderBrush="#333" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <TextBlock x:Name="StatusLeft" Foreground="#aaaaaa" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusRight" Grid.Column="2" Foreground="#aaaaaa" FontSize="12" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Grid ColumnDefinitions="*,250">
+      <local:DocumentView x:Name="View" />
+      <Border Grid.Column="1" Background="#242424" BorderBrush="#333" BorderThickness="1,0,0,0" Padding="8">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Layers" FontWeight="Bold" Foreground="#eeeeee" Margin="2,0,0,8" />
+          <StackPanel DockPanel.Dock="Bottom" Spacing="6">
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+              <Button Content="Add" Click="OnAddLayer" HorizontalAlignment="Stretch" />
+              <Button Grid.Column="1" Content="Duplicate" Click="OnDuplicateLayer" FontSize="11" HorizontalAlignment="Stretch" />
+              <Button Grid.Column="2" Content="Delete" Click="OnDeleteLayer" FontSize="11" HorizontalAlignment="Stretch" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+              <Button Content="▲" Click="OnLayerUp" HorizontalAlignment="Stretch" />
+              <Button Grid.Column="1" Content="▼" Click="OnLayerDown" HorizontalAlignment="Stretch" />
+              <Button Grid.Column="2" Content="Merge" Click="OnMergeDown" FontSize="11" HorizontalAlignment="Stretch" />
+            </Grid>
+            <CheckBox x:Name="LayerVisible" Content="Visible" Click="OnLayerVisibleChanged" />
+            <TextBlock Text="Opacity" Foreground="#bbbbbb" FontSize="12" />
+            <Slider x:Name="LayerOpacity" Minimum="0" Maximum="100" Value="100" ValueChanged="OnLayerOpacityChanged" />
+            <TextBlock Text="Blend mode" Foreground="#bbbbbb" FontSize="12" />
+            <ComboBox x:Name="BlendBox" HorizontalAlignment="Stretch" SelectionChanged="OnBlendChanged" />
+          </StackPanel>
+          <ListBox x:Name="LayerList" Background="#1b1b1b" BorderBrush="#383838" SelectionChanged="OnLayerSelectionChanged" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

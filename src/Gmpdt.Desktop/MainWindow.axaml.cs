@@ -1,0 +1,949 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using SD = System.Drawing;
+using SColor = System.Drawing.Color;
+
+namespace PaintClone
+{
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect }
+
+    public sealed partial class MainWindow : Window
+    {
+        private static readonly PaintTool[] ToolValues =
+        {
+            PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
+            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect,
+        };
+
+        private static readonly string[] ToolNames =
+        {
+            "Brush (B)", "Eraser (E)", "Pencil (P)", "Paint Bucket (F)",
+            "Color Picker (I)", "Rectangle Select (R)", "Ellipse Select (O)",
+        };
+
+        private readonly DocumentView view;
+        private Document doc;
+        private PaintTool tool = PaintTool.Brush;
+        private SColor primary = SColor.Black;
+        private SColor secondary = SColor.White;
+        private double brushSize = 12;
+        private double opacity = 1;
+        private bool syncing;
+        private bool layerOpacityDirty;
+
+        private bool painting;
+        private SD.Graphics strokeGraphics;
+        private SD.PointF lastPaint;
+        private int[] strokeOriginal;
+
+        private bool panning;
+        private Point panStart;
+        private double panOriginX, panOriginY;
+
+        private bool selecting;
+        private SD.PointF selectionStart;
+        private bool spaceDown;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            view = this.FindControl<DocumentView>("View");
+
+            this.FindControl<ComboBox>("ToolBox").ItemsSource = ToolNames;
+            this.FindControl<ComboBox>("ToolBox").SelectedIndex = 0;
+            this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
+
+            PopulateEffectMenus();
+            UpdateSwatches();
+            UpdateBrushSize();
+
+            view.PointerPressed += OnViewPointerPressed;
+            view.PointerMoved += OnViewPointerMoved;
+            view.PointerReleased += OnViewPointerReleased;
+            view.PointerWheelChanged += OnViewWheel;
+            view.PointerCaptureLost += (_, _) => EndInteractions();
+
+            var layerOpacity = this.FindControl<Slider>("LayerOpacity");
+            layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
+            layerOpacity.PointerCaptureLost += (_, _) => CommitLayerOpacity();
+
+            KeyDown += OnWindowKeyDown;
+            KeyUp += OnWindowKeyUp;
+            Opened += (_, _) =>
+            {
+                view.Fit();
+                view.Focus();
+                UpdateStatus();
+            };
+            Closing += (_, _) =>
+            {
+                doc?.Dispose();
+                doc = null;
+                view.DisposeSurface();
+            };
+
+            SetDocument(new Document(1024, 768, true));
+        }
+
+        // ------------------------------------------------------------ setup
+        private void PopulateEffectMenus()
+        {
+            var adjust = this.FindControl<MenuItem>("AdjustMenu");
+            var effects = this.FindControl<MenuItem>("EffectsMenu");
+            foreach (var effect in Fx.Adjust)
+                adjust.Items.Add(EffectItem(effect));
+
+            var groups = new Dictionary<string, MenuItem>();
+            foreach (var effect in Fx.Effects)
+            {
+                string category = string.IsNullOrEmpty(effect.Cat) ? "Render" : effect.Cat;
+                if (!groups.TryGetValue(category, out var submenu))
+                {
+                    submenu = new MenuItem { Header = category };
+                    groups[category] = submenu;
+                    effects.Items.Add(submenu);
+                }
+                submenu.Items.Add(EffectItem(effect));
+            }
+        }
+
+        private MenuItem EffectItem(Effect effect)
+        {
+            var item = new MenuItem { Header = effect.Name };
+            item.Click += async (_, _) => await ApplyEffect(effect);
+            return item;
+        }
+
+        private void SetDocument(Document document)
+        {
+            if (doc != null) doc.Changed -= OnDocumentChanged;
+            doc = document;
+            if (doc != null) doc.Changed += OnDocumentChanged;
+            view.Document = doc;
+            view.SelectionPreview = null;
+            view.DisposeSurface();
+            view.Fit();
+            View.Refresh();
+            RebuildLayerList();
+            SyncLayerControls();
+            UpdateTitle();
+            UpdateStatus();
+        }
+
+        private void OnDocumentChanged()
+        {
+            View.Refresh();
+            RebuildLayerList();
+            SyncLayerControls();
+            UpdateTitle();
+            UpdateStatus();
+        }
+
+        private void RebuildLayerList()
+        {
+            if (doc == null) return;
+            syncing = true;
+            var names = new List<string>();
+            for (int i = doc.Layers.Count - 1; i >= 0; i--)
+            {
+                var layer = doc.Layers[i];
+                names.Add((layer.Visible ? "● " : "○ ") + layer.Name);
+            }
+            var list = this.FindControl<ListBox>("LayerList");
+            list.ItemsSource = names;
+            list.SelectedIndex = Math.Clamp(doc.Layers.Count - 1 - doc.Cur, 0, names.Count - 1);
+            syncing = false;
+        }
+
+        private void SyncLayerControls()
+        {
+            if (doc == null) return;
+            syncing = true;
+            var layer = doc.Active;
+            this.FindControl<Slider>("LayerOpacity").Value = layer.Opacity * 100;
+            this.FindControl<ComboBox>("BlendBox").SelectedIndex = (int)layer.Blend;
+            this.FindControl<CheckBox>("LayerVisible").IsChecked = layer.Visible;
+            syncing = false;
+            layerOpacityDirty = false;
+        }
+
+        private void UpdateTitle()
+        {
+            if (doc == null) return;
+            string name = string.IsNullOrEmpty(doc.FilePath) ? doc.Name + " (unsaved)" : Path.GetFileName(doc.FilePath);
+            Title = $"GMPDT — {name} [{doc.W}×{doc.H}]";
+        }
+
+        private void UpdateStatus()
+        {
+            if (doc == null) return;
+            string selection = doc.Mask == null ? "" : " · selection";
+            this.FindControl<TextBlock>("StatusLeft").Text =
+                $"{doc.W} × {doc.H} px · {doc.Layers.Count} layer{(doc.Layers.Count == 1 ? "" : "s")} · {ToolNames[(int)tool]}{selection}";
+            this.FindControl<TextBlock>("StatusRight").Text = $"Zoom {view.Zoom * 100:0}%";
+        }
+
+        private void UpdateCursorStatus(Point p)
+        {
+            if (doc == null) return;
+            var image = view.ToImage(p);
+            string position = image is { } pt ? $"{(int)pt.X}, {(int)pt.Y}" : "—";
+            this.FindControl<TextBlock>("StatusRight").Text = position + $"   |   Zoom {view.Zoom * 100:0}%";
+        }
+
+        private void UpdateSwatches()
+        {
+            this.FindControl<Button>("PrimarySwatch").Background = ToBrush(primary);
+            this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
+        }
+
+        private static IBrush ToBrush(SColor color) =>
+            new SolidColorBrush(Color.FromArgb(color.A, color.R, color.G, color.B));
+
+        private void UpdateBrushSize()
+        {
+            this.FindControl<TextBlock>("SizeLabel").Text = ((int)brushSize).ToString();
+            view.BrushRadius = brushSize / 2;
+            view.RefreshCursor();
+        }
+
+        // ------------------------------------------------------------ tools and colors
+        private void OnToolChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncing) return;
+            int index = this.FindControl<ComboBox>("ToolBox").SelectedIndex;
+            if (index < 0 || index >= ToolValues.Length) return;
+            tool = ToolValues[index];
+            view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
+            view.RefreshCursor();
+            UpdateStatus();
+        }
+
+        private void OnSizeChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            brushSize = e.NewValue;
+            UpdateBrushSize();
+        }
+
+        private void OnOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            opacity = Math.Clamp(e.NewValue / 100.0, 0.01, 1);
+            this.FindControl<TextBlock>("OpacityLabel").Text = $"{(int)e.NewValue}%";
+        }
+
+        private async void OnPickPrimary(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            var chosen = await Dialogs.ColorPicker(this, primary, "Primary Color");
+            if (chosen is { } color) { primary = color; UpdateSwatches(); }
+        }
+
+        private async void OnPickSecondary(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            var chosen = await Dialogs.ColorPicker(this, secondary, "Secondary Color");
+            if (chosen is { } color) { secondary = color; UpdateSwatches(); }
+        }
+
+        private void OnSwapColors(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            (primary, secondary) = (secondary, primary);
+            UpdateSwatches();
+        }
+
+        // ------------------------------------------------------------ pointer input
+        private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
+        {
+            if (doc == null) return;
+            var point = e.GetPosition(view);
+            var properties = e.GetCurrentPoint(view).Properties;
+            if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed))
+            {
+                panning = true;
+                panStart = point;
+                panOriginX = view.PanX;
+                panOriginY = view.PanY;
+                e.Handled = true;
+                return;
+            }
+            if (!properties.IsLeftButtonPressed) return;
+            var image = view.ToImage(point);
+            if (image is not { } at) return;
+            view.Focus();
+            e.Handled = true;
+
+            switch (tool)
+            {
+                case PaintTool.Brush:
+                case PaintTool.Eraser:
+                case PaintTool.Pencil:
+                    BeginStroke(at);
+                    break;
+                case PaintTool.PaintBucket:
+                    FloodFill(at);
+                    break;
+                case PaintTool.ColorPicker:
+                    SampleColor(at);
+                    break;
+                case PaintTool.RectSelect:
+                case PaintTool.EllipseSelect:
+                    selecting = true;
+                    selectionStart = at;
+                    view.SelectionPreview = new Rect(at.X, at.Y, 0, 0);
+                    break;
+            }
+        }
+
+        private void OnViewPointerMoved(object sender, PointerEventArgs e)
+        {
+            var point = e.GetPosition(view);
+            view.TrackPointer(point, view.ImageRect.Contains(point));
+            UpdateCursorStatus(point);
+            if (doc == null) return;
+            if (panning)
+            {
+                view.PanX = panOriginX + (point.X - panStart.X);
+                view.PanY = panOriginY + (point.Y - panStart.Y);
+                e.Handled = true;
+                return;
+            }
+            if (painting)
+            {
+                PaintTo(view.ToImageUnclamped(point));
+                e.Handled = true;
+                return;
+            }
+            if (selecting)
+            {
+                var current = view.ToImageUnclamped(point);
+                double x0 = Math.Clamp(Math.Min(selectionStart.X, current.X), 0, doc.W);
+                double y0 = Math.Clamp(Math.Min(selectionStart.Y, current.Y), 0, doc.H);
+                double x1 = Math.Clamp(Math.Max(selectionStart.X, current.X), 0, doc.W);
+                double y1 = Math.Clamp(Math.Max(selectionStart.Y, current.Y), 0, doc.H);
+                view.SelectionPreview = new Rect(x0, y0, x1 - x0, y1 - y0);
+                e.Handled = true;
+            }
+        }
+
+        private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
+        {
+            EndInteractions();
+        }
+
+        private void EndInteractions()
+        {
+            if (panning) panning = false;
+            if (painting) FinishStroke();
+            if (selecting) FinishSelection();
+        }
+
+        private void OnViewWheel(object sender, PointerWheelEventArgs e)
+        {
+            if (doc == null) return;
+            var point = e.GetPosition(view);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                view.ZoomAt(point, Math.Pow(1.2, e.Delta.Y));
+            }
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                view.PanX += e.Delta.Y * 60;
+            }
+            else
+            {
+                view.PanY += e.Delta.Y * 60;
+            }
+            view.RefreshCursor();
+            UpdateStatus();
+            e.Handled = true;
+        }
+
+        // ------------------------------------------------------------ painting
+        private void BeginStroke(SD.PointF at)
+        {
+            painting = true;
+            strokeOriginal = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
+            strokeGraphics = SD.Graphics.FromImage(doc.Active.Bmp);
+            strokeGraphics.SmoothingMode = tool == PaintTool.Pencil
+                ? SD.Drawing2D.SmoothingMode.None
+                : SD.Drawing2D.SmoothingMode.AntiAlias;
+            strokeGraphics.CompositingMode = tool == PaintTool.Eraser
+                ? SD.Drawing2D.CompositingMode.SourceCopy
+                : SD.Drawing2D.CompositingMode.SourceOver;
+            lastPaint = at;
+            Dab(at);
+            view.Refresh();
+        }
+
+        private void PaintTo(SD.PointF at)
+        {
+            double dx = at.X - lastPaint.X, dy = at.Y - lastPaint.Y;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            double step = Math.Max(0.5, brushSize * 0.25);
+            int count = Math.Max(1, (int)Math.Ceiling(distance / step));
+            for (int i = 1; i <= count; i++)
+            {
+                float t = i / (float)count;
+                Dab(new SD.PointF(lastPaint.X + (float)(dx * t), lastPaint.Y + (float)(dy * t)));
+            }
+            lastPaint = at;
+            view.Refresh();
+        }
+
+        private void Dab(SD.PointF at)
+        {
+            if (strokeGraphics == null) return;
+            float radius = (float)Math.Max(0.5, brushSize / 2);
+            int alpha = (int)Math.Round(255 * opacity);
+            if (tool == PaintTool.Pencil)
+            {
+                using var pencil = new SD.SolidBrush(SColor.FromArgb(alpha, primary.R, primary.G, primary.B));
+                strokeGraphics.FillRectangle(pencil, at.X - 0.5f, at.Y - 0.5f, 1f, 1f);
+                return;
+            }
+            SColor color = tool == PaintTool.Eraser
+                ? SColor.FromArgb(alpha, 0, 0, 0)
+                : SColor.FromArgb(alpha, primary.R, primary.G, primary.B);
+            if (brushSize >= 6)
+            {
+                SColor softColor = tool == PaintTool.Eraser
+                    ? SColor.FromArgb((int)(alpha * 0.3), 0, 0, 0)
+                    : SColor.FromArgb((int)(alpha * 0.3), primary.R, primary.G, primary.B);
+                using var soft = new SD.SolidBrush(softColor);
+                float outer = radius * 1.35f;
+                strokeGraphics.FillEllipse(soft, at.X - outer, at.Y - outer, outer * 2, outer * 2);
+            }
+            using var brush = new SD.SolidBrush(color);
+            strokeGraphics.FillEllipse(brush, at.X - radius, at.Y - radius, radius * 2, radius * 2);
+        }
+
+        private void FinishStroke()
+        {
+            painting = false;
+            strokeGraphics?.Dispose();
+            strokeGraphics = null;
+            if (doc != null)
+            {
+                if (strokeOriginal != null && doc.Mask != null)
+                {
+                    var current = Px.Get(doc.Active.Bmp);
+                    for (int i = 0; i < current.Length; i++)
+                    {
+                        int m = doc.Mask[i];
+                        if (m == 255) continue;
+                        current[i] = m == 0 ? strokeOriginal[i] : Px.Lerp(strokeOriginal[i], current[i], m);
+                    }
+                    Px.Set(doc.Active.Bmp, current);
+                }
+                doc.Touch();
+                doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
+            }
+            strokeOriginal = null;
+            view.Refresh();
+        }
+
+        private void FloodFill(SD.PointF at)
+        {
+            int x = Math.Clamp((int)at.X, 0, doc.W - 1), y = Math.Clamp((int)at.Y, 0, doc.H - 1);
+            var pixels = Px.Get(doc.Active.Bmp);
+            var region = Px.Flood(pixels, doc.W, doc.H, x, y, 0, true);
+            int color = SColor.FromArgb((int)Math.Round(255 * opacity), primary.R, primary.G, primary.B).ToArgb();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (region[i] == 0) continue;
+                if (doc.Mask != null && doc.Mask[i] == 0) continue;
+                pixels[i] = Px.Over(color, pixels[i]);
+            }
+            Px.Set(doc.Active.Bmp, pixels);
+            doc.Touch();
+            doc.Commit("Paint Bucket");
+            view.Refresh();
+        }
+
+        private void SampleColor(SD.PointF at)
+        {
+            var composite = doc.Composite();
+            var pixels = Px.Get(composite);
+            int index = Math.Clamp((int)at.Y, 0, doc.H - 1) * doc.W + Math.Clamp((int)at.X, 0, doc.W - 1);
+            int pixel = pixels[index];
+            primary = SColor.FromArgb(255, (pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
+            UpdateSwatches();
+        }
+
+        private void FinishSelection()
+        {
+            selecting = false;
+            var preview = view.SelectionPreview;
+            view.SelectionPreview = null;
+            if (doc == null || preview is not { } rect || rect.Width < 1 || rect.Height < 1)
+            {
+                Deselect();
+                return;
+            }
+            int x0 = Math.Clamp((int)Math.Floor(rect.X), 0, doc.W - 1);
+            int y0 = Math.Clamp((int)Math.Floor(rect.Y), 0, doc.H - 1);
+            int x1 = Math.Clamp((int)Math.Ceiling(rect.Right), x0 + 1, doc.W);
+            int y1 = Math.Clamp((int)Math.Ceiling(rect.Bottom), y0 + 1, doc.H);
+            var mask = new byte[doc.W * doc.H];
+            bool ellipse = tool == PaintTool.EllipseSelect;
+            double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+            double rx = Math.Max(0.5, (x1 - x0) / 2.0), ry = Math.Max(0.5, (y1 - y0) / 2.0);
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    if (ellipse && (x + 0.5 - cx) * (x + 0.5 - cx) / (rx * rx) + (y + 0.5 - cy) * (y + 0.5 - cy) / (ry * ry) > 1)
+                        continue;
+                    mask[y * doc.W + x] = 255;
+                }
+            doc.SetSelection(mask, SelMode.Replace);
+            doc.Commit("Select", pixels: false);
+            view.Refresh();
+        }
+
+        private void Deselect()
+        {
+            if (doc == null) return;
+            doc.SetSelection(null, SelMode.Replace);
+            doc.Commit("Deselect", pixels: false);
+            view.SelectionPreview = null;
+            view.Refresh();
+        }
+
+        // ------------------------------------------------------------ layer panel
+        private void OnLayerSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncing || doc == null) return;
+            int index = this.FindControl<ListBox>("LayerList").SelectedIndex;
+            if (index < 0) return;
+            doc.Cur = Math.Clamp(doc.Layers.Count - 1 - index, 0, doc.Layers.Count - 1);
+            SyncLayerControls();
+            view.Refresh();
+            UpdateStatus();
+        }
+
+        private void OnLayerOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (syncing || doc == null) return;
+            doc.Active.Opacity = (float)Math.Clamp(e.NewValue / 100.0, 0, 1);
+            doc.Touch();
+            layerOpacityDirty = true;
+            view.Refresh();
+        }
+
+        private void CommitLayerOpacity()
+        {
+            if (!layerOpacityDirty || doc == null) return;
+            layerOpacityDirty = false;
+            doc.Commit("Layer Opacity", pixels: false);
+        }
+
+        private void OnBlendChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncing || doc == null) return;
+            int index = this.FindControl<ComboBox>("BlendBox").SelectedIndex;
+            if (index < 0) return;
+            doc.Active.Blend = (BlendMode)index;
+            doc.Touch();
+            doc.Commit("Blend Mode", pixels: false);
+        }
+
+        private void OnLayerVisibleChanged(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (syncing || doc == null) return;
+            doc.Active.Visible = this.FindControl<CheckBox>("LayerVisible").IsChecked == true;
+            doc.Touch();
+            doc.Commit("Layer Visibility", pixels: false);
+        }
+
+        // ------------------------------------------------------------ layer commands
+        private void OnAddLayer(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.AddLayer();
+            view.Refresh();
+        }
+
+        private void OnDuplicateLayer(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.DuplicateLayer();
+            view.Refresh();
+        }
+
+        private void OnDeleteLayer(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.DeleteLayer();
+            view.Refresh();
+        }
+
+        private void OnLayerUp(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.MoveLayer(1);
+            view.Refresh();
+        }
+
+        private void OnLayerDown(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.MoveLayer(-1);
+            view.Refresh();
+        }
+
+        private void OnMergeDown(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.MergeDown();
+            view.Refresh();
+        }
+
+        private void OnFlatten(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.Flatten();
+            view.Refresh();
+        }
+
+        // ------------------------------------------------------------ edit commands
+        private void OnUndo(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Undo();
+        private void OnRedo(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Redo();
+
+        private void Undo()
+        {
+            if (doc == null) return;
+            doc.Undo();
+            view.Refresh();
+        }
+
+        private void Redo()
+        {
+            if (doc == null) return;
+            doc.Redo();
+            view.Refresh();
+        }
+
+        private void OnSelectAll(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.SelectAll();
+            doc.Commit("Select All", pixels: false);
+            view.Refresh();
+        }
+
+        private void OnDeselect(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Deselect();
+
+        private void OnInvertSelection(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            doc.InvertSelection();
+            doc.Commit("Invert Selection", pixels: false);
+            view.Refresh();
+        }
+
+        // ------------------------------------------------------------ image commands
+        private async void OnResize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            var size = await Dialogs.SizePicker(this, "Resize Image", doc.W, doc.H);
+            if (size is not { } target) return;
+            doc.Resize(target.Width, target.Height);
+            view.Fit();
+            view.Refresh();
+            UpdateStatus();
+        }
+
+        private async void OnCanvasSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            var size = await Dialogs.SizePicker(this, "Canvas Size", doc.W, doc.H);
+            if (size is not { } target) return;
+            doc.CanvasSize(target.Width, target.Height, 1, 1);
+            view.Fit();
+            view.Refresh();
+            UpdateStatus();
+        }
+
+        private void OnRotateCw(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Rotate(90);
+        private void OnRotateCcw(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Rotate(270);
+        private void OnRotate180(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Rotate(180);
+
+        private void Rotate(int degrees)
+        {
+            if (doc == null) return;
+            doc.Rotate(degrees);
+            view.Fit();
+            view.Refresh();
+            UpdateStatus();
+        }
+
+        private void OnFlipH(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Flip(true);
+        private void OnFlipV(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Flip(false);
+
+        private void Flip(bool horizontal)
+        {
+            if (doc == null) return;
+            doc.FlipImage(horizontal);
+            view.Refresh();
+        }
+
+        // ------------------------------------------------------------ effects
+        private async Task ApplyEffect(Effect effect)
+        {
+            if (doc == null) return;
+            var values = await Dialogs.EffectParameters(this, effect);
+            if (values == null) return;
+            var source = Px.Get(doc.Active.Bmp);
+            this.FindControl<TextBlock>("StatusLeft").Text = $"Applying {effect.Name}…";
+            try
+            {
+                var result = await Task.Run(() => effect.Run(source, doc.W, doc.H, values));
+                if (result == null || result.Length != source.Length)
+                {
+                    await Dialogs.Info(this, "Effect Failed", "The effect did not produce a full-size image.");
+                    return;
+                }
+                result = doc.ApplyMask(source, result);
+                Px.Set(doc.Active.Bmp, result);
+                doc.Commit(effect.Name);
+                view.Refresh();
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Effect Failed", error.Message);
+            }
+            finally
+            {
+                UpdateStatus();
+            }
+        }
+
+        // ------------------------------------------------------------ file commands
+        private static FilePickerFileType[] OpenTypes() => new[]
+        {
+            new FilePickerFileType("Images and OpenRaster") { Patterns = DocumentIo.OpenPatterns.Split(';') },
+            new FilePickerFileType("All files") { Patterns = new[] { "*" } },
+        };
+
+        private static FilePickerFileType[] SaveTypes() => new[]
+        {
+            new FilePickerFileType("OpenRaster (layered)") { Patterns = new[] { "*.ora" } },
+            new FilePickerFileType("PNG image") { Patterns = new[] { "*.png" } },
+            new FilePickerFileType("JPEG image") { Patterns = new[] { "*.jpg", "*.jpeg" } },
+            new FilePickerFileType("BMP image") { Patterns = new[] { "*.bmp" } },
+            new FilePickerFileType("GIF image") { Patterns = new[] { "*.gif" } },
+            new FilePickerFileType("TIFF image") { Patterns = new[] { "*.tif", "*.tiff" } },
+            new FilePickerFileType("WebP image") { Patterns = new[] { "*.webp" } },
+            new FilePickerFileType("Other formats") { Patterns = new[] { "*.avif", "*.jxl", "*.qoi", "*.tga", "*.jp2", "*.dds", "*.ico" } },
+        };
+
+        private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc != null && !await Dialogs.Confirm(this, "New Image", "Close the current image without saving a copy?"))
+                return;
+            var size = await Dialogs.SizePicker(this, "New Image", 1024, 768);
+            if (size is not { } target) return;
+            try
+            {
+                SetDocument(new Document(target.Width, target.Height, true));
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "New Image Failed", error.Message);
+            }
+        }
+
+        private async void OnOpen(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await OpenAsync();
+
+        private async Task OpenAsync()
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Image or OpenRaster",
+                AllowMultiple = false,
+                FileTypeFilter = OpenTypes(),
+            });
+            if (files == null || files.Count == 0) return;
+            string path = files[0].TryGetLocalPath();
+            if (string.IsNullOrEmpty(path)) return;
+            if (!DocumentIo.CanOpen(path))
+            {
+                await Dialogs.Info(this, "Unsupported Format", "This file type cannot be opened. Choose a raster image or an OpenRaster (.ora) file.");
+                return;
+            }
+            try
+            {
+                var loaded = await Task.Run(() => DocumentIo.Open(path));
+                SetDocument(loaded);
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Open Failed", error.Message);
+            }
+        }
+
+        private async void OnSave(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(false);
+        private async void OnSaveAs(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(true);
+
+        private async Task SaveAsync(bool saveAs)
+        {
+            if (doc == null) return;
+            string path = doc.FilePath;
+            if (saveAs || string.IsNullOrEmpty(path))
+            {
+                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Save Image",
+                    SuggestedFileName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(doc.Name) ? "Untitled" : doc.Name),
+                    DefaultExtension = "ora",
+                    FileTypeChoices = SaveTypes(),
+                });
+                if (file == null) return;
+                path = file.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path)) return;
+                if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".ora";
+            }
+            if (!DocumentIo.CanSave(Path.GetExtension(path)))
+            {
+                await Dialogs.Info(this, "Unsupported Format", "Choose OpenRaster or one of the listed image formats.");
+                return;
+            }
+            try
+            {
+                await Task.Run(() => DocumentIo.Save(doc, path));
+                UpdateTitle();
+                this.FindControl<TextBlock>("StatusLeft").Text = "Saved " + Path.GetFileName(path);
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Save Failed", error.Message);
+            }
+        }
+
+        private async void OnExport(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (doc == null) return;
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Flattened Image",
+                SuggestedFileName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(doc.Name) ? "Untitled" : doc.Name),
+                DefaultExtension = "png",
+                FileTypeChoices = SaveTypes().Skip(1).ToArray(),
+            });
+            if (file == null) return;
+            string path = file.TryGetLocalPath();
+            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
+            try
+            {
+                await Task.Run(() =>
+                {
+                    using var flat = Px.Clone(doc.Composite());
+                    DocumentIo.Export(flat, path);
+                });
+                this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Export Failed", error.Message);
+            }
+        }
+
+        private void OnExit(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Close();
+
+        // ------------------------------------------------------------ view commands
+        private void OnZoomIn(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Zoom(1.25);
+        private void OnZoomOut(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Zoom(0.8);
+
+        private void Zoom(double factor)
+        {
+            view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor);
+            view.RefreshCursor();
+            UpdateStatus();
+        }
+
+        private void OnFit(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            view.Fit();
+            UpdateStatus();
+        }
+
+        private void OnActualSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            view.SetActualSize(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2));
+            view.RefreshCursor();
+            UpdateStatus();
+        }
+
+        private async void OnAbout(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            await Dialogs.Info(this, "About GMPDT",
+                "GMPDT — layered raster editor.\n\nLinux port built with Avalonia and SkiaSharp. " +
+                "OpenRaster (.ora) preserves layers; other formats export the flattened composite. " +
+                "Effects and adjustments run on the CPU.");
+        }
+
+        // ------------------------------------------------------------ keyboard
+        private async void OnWindowKeyDown(object sender, KeyEventArgs e)
+        {
+            bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (control)
+            {
+                switch (e.Key)
+                {
+                    case Key.Z: Undo(); e.Handled = true; return;
+                    case Key.Y: Redo(); e.Handled = true; return;
+                    case Key.N: OnNew(this, null); e.Handled = true; return;
+                    case Key.O: await OpenAsync(); e.Handled = true; return;
+                    case Key.S: await SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;
+                    case Key.A: OnSelectAll(this, null); e.Handled = true; return;
+                    case Key.D: Deselect(); e.Handled = true; return;
+                    case Key.OemPlus: Zoom(1.25); e.Handled = true; return;
+                    case Key.OemMinus: Zoom(0.8); e.Handled = true; return;
+                    case Key.D0: view.Fit(); UpdateStatus(); e.Handled = true; return;
+                    case Key.D1: OnActualSize(this, null); e.Handled = true; return;
+                }
+                return;
+            }
+            switch (e.Key)
+            {
+                case Key.B: SelectTool(0); e.Handled = true; break;
+                case Key.E: SelectTool(1); e.Handled = true; break;
+                case Key.P: SelectTool(2); e.Handled = true; break;
+                case Key.F: SelectTool(3); e.Handled = true; break;
+                case Key.I: SelectTool(4); e.Handled = true; break;
+                case Key.R: SelectTool(5); e.Handled = true; break;
+                case Key.O: SelectTool(6); e.Handled = true; break;
+                case Key.Space: spaceDown = true; e.Handled = true; break;
+                case Key.Escape: Deselect(); e.Handled = true; break;
+            }
+        }
+
+        private void OnWindowKeyUp(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Space) spaceDown = false;
+        }
+
+        private void SelectTool(int index)
+        {
+            index = Math.Clamp(index, 0, ToolValues.Length - 1);
+            this.FindControl<ComboBox>("ToolBox").SelectedIndex = index;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            doc?.Dispose();
+            doc = null;
+            view.DisposeSurface();
+            base.OnClosed(e);
+        }
+    }
+}

@@ -17,6 +17,9 @@ namespace PaintClone
         public static bool CanOpen(string path) =>
             path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) || ImageCodecs.CanOpen(path);
 
+        public static bool CanSave(string extension) =>
+            extension.Equals(".ora", StringComparison.OrdinalIgnoreCase) || ImageCodecs.CanSave(extension);
+
         public static Document Open(string path)
         {
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
