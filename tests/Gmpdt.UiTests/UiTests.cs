@@ -183,6 +183,35 @@ public class UiTests
         Assert.Null(view.Document.Mask);
     }
 
+    [AvaloniaFact]
+    public void Clipboard_Copy_And_Paste_Adds_Cropped_Layer()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        window.KeyPressQwerty(PhysicalKey.R, RawInputModifiers.None);
+        var c = CenterOf(view);
+        var p1 = ToWindow(view, window, c.X - 100, c.Y - 60);
+        var p2 = ToWindow(view, window, c.X + 100, c.Y + 60);
+        window.MouseDown(p1, MouseButton.Left);
+        window.MouseMove(p2, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(p2, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(view.Document.Mask);
+
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+
+        var doc = view.Document;
+        Assert.Equal(2, doc.Layers.Count);
+        Assert.Equal("Pasted", doc.Active.Name);
+        var pasted = Px.Get(doc.Active.Bmp);
+        int inside = ((int)c.Y * doc.W) + (int)c.X;
+        Assert.Equal(255, (pasted[inside] >> 24) & 255);
+        Assert.Equal(0, (pasted[5] >> 24) & 255);
+    }
+
     [Fact]
     public void Ora_RoundTrip_Preserves_Layers_And_Pixels()
     {
