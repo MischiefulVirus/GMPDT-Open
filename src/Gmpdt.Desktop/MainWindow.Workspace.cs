@@ -23,7 +23,7 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 3, 9, 0, 1, 2, 4, 10, 11, 13, 12 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 14, 15, 3, 9, 0, 1, 2, 4, 10, 11, 13, 12 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
@@ -61,6 +61,8 @@ namespace PaintClone
             // adding entries to the rasterized atlas.
             icons.Add("Lasso Select", BuildLassoIcon());
             icons.Add("Magic Wand", BuildMagicWandIcon());
+            icons.Add("Zoom", BuildZoomIcon());
+            icons.Add("Pan", BuildPanIcon());
             return icons;
         }
 
@@ -126,6 +128,36 @@ namespace PaintClone
             return new DrawingImage { Drawing = group };
         }
 
+        private static IImage BuildZoomIcon()
+        {
+            var lens = new EllipseGeometry(new Rect(3, 3, 10, 10));
+            var handle = Polyline(new[] { new Point(12, 12), new Point(17, 17) }, closed: false);
+            var horizontal = Polyline(new[] { new Point(5, 8), new Point(11, 8) }, closed: false);
+            var vertical = Polyline(new[] { new Point(8, 5), new Point(8, 11) }, closed: false);
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing { Geometry = lens, Pen = ToolIconPen });
+            group.Children.Add(new GeometryDrawing { Geometry = handle, Pen = ToolIconPen });
+            group.Children.Add(new GeometryDrawing { Geometry = horizontal, Pen = ToolIconAccent });
+            group.Children.Add(new GeometryDrawing { Geometry = vertical, Pen = ToolIconAccent });
+            return new DrawingImage { Drawing = group };
+        }
+
+        private static IImage BuildPanIcon()
+        {
+            var hand = Polyline(new[]
+            {
+                new Point(5, 10), new Point(5, 5), new Point(7, 5), new Point(7, 9),
+                new Point(8, 3), new Point(10, 3), new Point(10, 9), new Point(12, 5),
+                new Point(14, 5), new Point(14, 10), new Point(16, 8), new Point(17, 10),
+                new Point(15, 15), new Point(12, 17), new Point(7, 16), new Point(3, 12),
+                new Point(4, 10), new Point(6, 12),
+            }, closed: false);
+            return new DrawingImage
+            {
+                Drawing = new GeometryDrawing { Geometry = hand, Pen = ToolIconPen },
+            };
+        }
+
         private void InitializeWorkspace()
         {
             foreach (var button in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Tag is string))
@@ -146,7 +178,7 @@ namespace PaintClone
                     Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
-                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSGOOOO"[index]})");
+                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSGOOOOZH"[index]})");
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);

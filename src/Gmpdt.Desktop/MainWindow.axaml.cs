@@ -15,7 +15,7 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, Gradient, Line, Rectangle, Ellipse, RoundedRectangle }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan }
 
     public sealed partial class MainWindow : Window
     {
@@ -24,6 +24,7 @@ namespace PaintClone
             PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
             PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
             PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
+            PaintTool.Zoom, PaintTool.Pan,
         };
 
         private static readonly string[] ToolNames =
@@ -31,6 +32,7 @@ namespace PaintClone
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
             "Color Picker", "Rectangle Select", "Ellipse Select", "Lasso Select", "Magic Wand",
             "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
+            "Zoom", "Pan",
         };
 
         private static readonly PaintTool[] SelectionTools =
@@ -340,7 +342,7 @@ namespace PaintClone
             if (doc == null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
-            if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed))
+            if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
                 CancelCanvasDraft();
                 panning = true;
@@ -352,7 +354,8 @@ namespace PaintClone
             }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
             bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool) && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
-            if (!properties.IsLeftButtonPressed && !rightEdit) return;
+            bool zoomClick = tool == PaintTool.Zoom && (properties.IsLeftButtonPressed || properties.IsRightButtonPressed);
+            if (!properties.IsLeftButtonPressed && !rightEdit && !zoomClick) return;
             var image = view.ToImage(point);
             if (image is not { } at)
             {
@@ -383,6 +386,11 @@ namespace PaintClone
                     break;
                 case PaintTool.ColorPicker:
                     SampleColor(at);
+                    break;
+                case PaintTool.Zoom:
+                    view.ZoomAt(point, properties.IsRightButtonPressed ? 0.8 : 1.25);
+                    view.RefreshCursor();
+                    UpdateStatus();
                     break;
                 case PaintTool.RectSelect:
                 case PaintTool.EllipseSelect:
@@ -1271,6 +1279,8 @@ namespace PaintClone
                 case Key.G: SelectTool((int)PaintTool.Gradient); e.Handled = true; break;
                 case Key.I: SelectTool(4); e.Handled = true; break;
                 case Key.R: SelectTool(5); e.Handled = true; break;
+                case Key.Z: SelectTool((int)PaintTool.Zoom); e.Handled = true; break;
+                case Key.H: SelectTool((int)PaintTool.Pan); e.Handled = true; break;
                 case Key.S: SelectTool((int)NextSelectionTool()); e.Handled = true; break;
                 case Key.O: SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
