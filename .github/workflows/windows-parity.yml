@@ -1,0 +1,38 @@
+name: Windows visual parity
+
+on:
+  push:
+    branches: [linux-port]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build the WinForms editor
+        shell: pwsh
+        run: |
+          dotnet build PaintClone.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build the Avalonia editor
+        shell: pwsh
+        run: |
+          dotnet build src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Capture each main window
+        shell: pwsh
+        run: ./tests/CaptureWindowsParity.ps1
+      - name: Upload parity screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-parity-${{ github.sha }}
+          path: artifacts/windows-parity/**
+          if-no-files-found: warn

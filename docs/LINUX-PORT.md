@@ -201,6 +201,36 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
   `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
   runtime and screenshot comparison still requires a running Windows build.
+  `.github/workflows/windows-parity.yml` now builds both editors on Windows and records launch and
+  screenshot evidence (see below), but it has not run yet and does not assert parity.
+
+## Windows visual-parity evidence
+
+[`.github/workflows/windows-parity.yml`](../.github/workflows/windows-parity.yml) builds both
+editors on `windows-latest` from the same commit and runs
+[`tests/CaptureWindowsParity.ps1`](../tests/CaptureWindowsParity.ps1). The workflow triggers only on
+pushes to `linux-port`, requests read-only repository access, and uploads its artifacts
+unconditionally.
+
+Expected evidence (not yet collected; no Windows runtime checks have been completed):
+
+- `summary.json` records runtime launch separately from screenshot status for the WinForms
+  (`GMPDT.exe`) and Avalonia (`GMPDT.Linux.exe`) editors: process id, window title, the DPI the API
+  reports (left as `0` when unknown, never assumed to be 96), the requested outer size and whether
+  `SetWindowPos` reported success, the actual outer and client sizes re-queried afterward, the
+  capture method, and whether the image matches the window's actual outer size.
+- Each editor is resized to a common outer size via `SetWindowPos` with no z-order change (it is not
+  made topmost), and the size is measured again afterward rather than assumed.
+- Only each editor's own HWND is captured, exclusively through `PrintWindow`; there is no
+  `CopyFromScreen` fallback, so desktop contents cannot appear in the artifacts.
+- At most one PNG per editor. A nonblank `PrintWindow` bitmap is labeled `candidate` (candidate
+  evidence, not pixel-verified). A blank or failed capture writes no PNG and is recorded as `blank`
+  or `failed` in both the summary and `capture.log`.
+- Runtime launch status is independent of capture status: an editor that launches is recorded as
+  `launched` even if its capture fails. Each started editor is shut down in its own `finally` block
+  before the next one launches, keeping the runner clear of stray processes.
+- The script does not compare pixels or apply a pass/fail baseline. These artifacts are inputs for a
+  manual visual comparison and do not by themselves establish parity.
 
 ## Known limitations
 
