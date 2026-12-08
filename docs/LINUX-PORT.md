@@ -144,7 +144,9 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 - [ ] **Remaining brush options.** WinForms preset collections and stroke previews, custom tips,
   dynamics, hardness, spacing, patterns, stabilization, brush blend modes, and selection clipping
   controls remain open. Linux keeps its existing opacity slider for Paintbrush, Pencil and Paint
-  Bucket.
+  Bucket. The browser previews and Paintbrush both depend on the original `BrushStroke` renderer,
+  which currently shares a source file with the WinForms tool adapter. The built-in preset data
+  already compiles on Linux.
 - [x] **Document tabs.** The 54-unit strip now uses the WinForms thumbnail and tab sizes from
   [`WorkspaceUi.cs`](../WorkspaceUi.cs). New and Open add tabs, and each tab retains its own
   content, history, selection, zoom and pan. The tab strip supports clicks and Ctrl+Tab /
@@ -152,10 +154,15 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Open picker, New dialog, keyboard switching, independent pixels and history, all three dirty-tab
   choices, and PNG save readback. Headless tests also verified transparent New, viewport restoration,
   cancellation on window close, and the empty workspace after closing the last document.
-- [ ] **Remaining document behavior.** Linux uses a scrollable tab strip in place of WinForms
-  ToolStrip overflow and opens files through the picker or automation. Startup file arguments and
-  drag-and-drop remain open. Linux uses a separate Export command for flattened copies of
-  multilayer files. Exact tab rendering and platform picker behavior still need Windows comparison.
+- [x] **Document tab overflow.** A right-edge menu appears when complete tab pairs no longer fit.
+  It lists the hidden documents with thumbnails. Linux keeps the active document in the visible
+  strip when selected from the menu or cycled to by keyboard. Headless tests verified popup
+  layout, refreshed entries after selection, and expansion on resize. The running X11 build
+  verified repeated selection from the menu and resizing between 1390 × 880 and 840 × 620.
+- [ ] **Remaining document behavior.** Linux opens files through the picker or automation.
+  Startup file arguments and drag-and-drop remain open. Linux uses a separate Export command
+  for flattened copies of multilayer files. Exact overflow ordering, tab rendering, and platform
+  picker behavior still need comparison with WinForms.
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
   `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
   runtime and screenshot comparison still requires a running Windows build.

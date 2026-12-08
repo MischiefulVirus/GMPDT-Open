@@ -230,6 +230,57 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Document_Overflow_Lists_Hidden_Tabs_And_Keeps_The_Active_Tab_Visible()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var overflow = window.FindControl<Button>("DocumentOverflow");
+        var strip = window.FindControl<StackPanel>("DocumentTabs");
+        Assert.False(overflow.IsVisible);
+
+        Execute(window, "new_image", new { name = "Wide canvas", width = 64, height = 32 });
+        Execute(window, "new_image", new { name = "Transparent study", width = 32, height = 64, transparent = true });
+        window.CaptureRenderedFrame();
+        Assert.False(overflow.IsVisible);
+        Assert.All(strip.Children, tab => Assert.True(tab.IsVisible));
+
+        window.Width = 840;
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame();
+        Assert.True(overflow.IsVisible);
+        Assert.False(strip.Children[1].IsVisible);
+        Assert.True(strip.Children[2].IsVisible);
+
+        ClickControl(window, overflow);
+        var flyout = Assert.IsType<MenuFlyout>(overflow.Flyout);
+        var hidden = Assert.Single(flyout.ItemsSource.Cast<MenuItem>());
+        Assert.Equal("Wide canvas", AutomationProperties.GetName(hidden));
+        Assert.IsType<Image>(hidden.Icon);
+        Assert.True(hidden.Bounds.Width > 38, "The popup should lay out its document choice");
+        hidden.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal("Wide canvas", s.View.Document.Name);
+        Assert.True(strip.Children[1].IsVisible);
+        Assert.False(strip.Children[2].IsVisible);
+
+        ClickControl(window, overflow);
+        var reopened = Assert.IsType<MenuFlyout>(overflow.Flyout);
+        var newHidden = Assert.Single(reopened.ItemsSource.Cast<MenuItem>());
+        Assert.Equal("Transparent study", AutomationProperties.GetName(newHidden));
+        Assert.True(newHidden.Bounds.Width > 38);
+        reopened.Hide();
+
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.Equal("Transparent study", s.View.Document.Name);
+        Assert.True(strip.Children[2].IsVisible);
+
+        window.Width = 1390;
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame();
+        Assert.False(overflow.IsVisible);
+        Assert.All(strip.Children, tab => Assert.True(tab.IsVisible));
+    }
+
+    [AvaloniaFact]
     public void Brush_Stroke_Paints_Pixels_And_Undo_Restores()
     {
         using var s = new Session();

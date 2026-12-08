@@ -6,17 +6,20 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 
 namespace PaintClone
 {
     public sealed partial class MainWindow
     {
+        private const double DocumentSelectWidth = 164;
+        private const double DocumentCloseWidth = 25;
+
         private sealed class EditorTab(Document document)
         {
             public Document Document { get; } = document;
@@ -56,7 +59,7 @@ namespace PaintClone
             var tab = new EditorTab(document);
             tab.SelectButton = new Button
             {
-                Width = 164, Height = 40, Padding = new Thickness(5, 0, 3, 0),
+                Width = DocumentSelectWidth, Height = 40, Padding = new Thickness(5, 0, 3, 0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = new Grid
                 {
@@ -73,7 +76,7 @@ namespace PaintClone
                 e.Handled = true;
                 await RequestTabCloseAsync(tab);
             };
-            tab.CloseButton = new Button { Width = 25, Height = 40, Content = "×", FontSize = 17 };
+            tab.CloseButton = new Button { Width = DocumentCloseWidth, Height = 40, Content = "×", FontSize = 17 };
             tab.CloseButton.Classes.Add("workspaceAction");
             tab.CloseButton.Click += async (_, _) => await RequestTabCloseAsync(tab);
             tab.Container = new Border
@@ -107,13 +110,60 @@ namespace PaintClone
             {
                 tab.Container.Classes.Add("selected");
                 if (tab.Viewport is { } viewport) view.RestoreViewport(viewport);
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (activeTab == tab) tab.Container.BringIntoView();
-                }, DispatcherPriority.Loaded);
             }
+            LayoutDocumentTabs();
             view.Focus();
             SyncZoom();
+        }
+
+        private void OnDocumentTabStripSizeChanged(object sender, SizeChangedEventArgs e) => LayoutDocumentTabs();
+
+        private void LayoutDocumentTabs()
+        {
+            var strip = this.FindControl<Grid>("DocumentTabStrip");
+            if (strip.Bounds.Width <= 0) return;
+
+            var tabsPanel = this.FindControl<StackPanel>("DocumentTabs");
+            var overflowButton = this.FindControl<Button>("DocumentOverflow");
+            double width = strip.Bounds.Width - tabsPanel.Margin.Left - tabsPanel.Margin.Right;
+            double tabWithGap = DocumentSelectWidth + DocumentCloseWidth + tabsPanel.Spacing;
+            bool hasOverflow = documents.Count * tabWithGap > width + tabsPanel.Spacing;
+            overflowButton.Flyout?.Hide();
+            overflowButton.IsVisible = hasOverflow;
+            if (hasOverflow) width -= overflowButton.Width;
+
+            int slots = Math.Max(1, (int)Math.Floor((width + tabsPanel.Spacing) / tabWithGap));
+            int activeIndex = documents.IndexOf(activeTab);
+            // Leave the first tabs in place and use the last available slot for the active tab.
+            int leadingSlots = activeIndex >= slots ? slots - 1 : slots;
+            double selectWidth = Math.Clamp(width - DocumentCloseWidth, 0, DocumentSelectWidth);
+            for (int index = 0; index < documents.Count; index++)
+            {
+                var tab = documents[index];
+                tab.Container.IsVisible = !hasOverflow || index < leadingSlots || tab == activeTab;
+                tab.SelectButton.Width = selectWidth;
+            }
+            overflowButton.Flyout = hasOverflow ? new MenuFlyout
+            {
+                Placement = PlacementMode.BottomEdgeAlignedRight,
+                ItemsSource = documents.Where(tab => !tab.Container.IsVisible).Select(CreateOverflowItem).ToArray(),
+            } : null;
+        }
+
+        private MenuItem CreateOverflowItem(EditorTab tab)
+        {
+            var thumbnail = new Image { Width = 38, Height = 30 };
+            thumbnail.Bind(Image.SourceProperty, new Binding(nameof(Image.Source)) { Source = tab.Thumbnail });
+            var title = new Binding(nameof(TextBlock.Text)) { Source = tab.Caption };
+            var header = new TextBlock();
+            header.Bind(TextBlock.TextProperty, title);
+            var item = new MenuItem { Header = header, Icon = thumbnail };
+            item.Bind(AutomationProperties.NameProperty, new Binding(nameof(TextBlock.Text)) { Source = tab.Caption });
+            item.Click += (_, _) =>
+            {
+                if (documents.Contains(tab)) ActivateDocument(tab);
+            };
+            return item;
         }
 
         private void RefreshDocumentTab(EditorTab tab)
@@ -160,6 +210,7 @@ namespace PaintClone
             if (tab == activeTab)
                 ActivateDocument(documents.Count == 0 ? null : documents[Math.Min(index, documents.Count - 1)]);
             this.FindControl<StackPanel>("DocumentTabs").Children.Remove(tab.Container);
+            LayoutDocumentTabs();
             tab.Dispose();
         }
 

@@ -247,13 +247,18 @@
       <DockPanel Grid.Column="2">
         <Border DockPanel.Dock="Top" Height="54" Background="#000000"
                 BorderBrush="#363636" BorderThickness="0,0,0,1">
-          <Panel>
-            <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="#AAAAAA"
-                       Margin="8,0" VerticalAlignment="Center" />
-            <ScrollViewer x:Name="DocumentTabScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <Grid x:Name="DocumentTabStrip" ColumnDefinitions="*,Auto" SizeChanged="OnDocumentTabStripSizeChanged">
+            <Panel ClipToBounds="True">
+              <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="#AAAAAA"
+                         Margin="8,0" VerticalAlignment="Center" />
               <StackPanel x:Name="DocumentTabs" Orientation="Horizontal" Margin="8,0" Spacing="6" />
-            </ScrollViewer>
-          </Panel>
+            </Panel>
+            <Button x:Name="DocumentOverflow" Grid.Column="1" Classes="workspaceAction" Width="24" Height="42"
+                    IsVisible="False" VerticalAlignment="Center" ToolTip.Tip="More documents"
+                    AutomationProperties.Name="More documents">
+              <Path Width="14" Height="14" Data="M2,4 L12,4 M3,7 L7,11 L11,7" Stroke="#F2F2F2" StrokeThickness="1.2" />
+            </Button>
+          </Grid>
         </Border>
         <local:DocumentView x:Name="View" />
       </DockPanel>
