@@ -163,7 +163,13 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 - [x] **Studio workspace controls.** WinForms-style panel placement is the default. Studio can
   hide Tools or Inspector, select Wide Canvas, and restore the default arrangement. Headless
   tests verified real canvas width changes, restoring widths, and resetting the layout.
-  Studio changes are currently in-session only; named/persistent layouts and undocking are open.
+  Zoom and Pan appear after the selection tools. Zoom is anchored under the pointer (left/right
+  click), and Pan supports drag without altering document content. Headless tests verified both
+  toolbar options, shortcuts, and preserved history.
+- [x] **Named Studio layouts.** Studio → Restore Layout → Save Layout stores panel visibility and
+  widths explicitly, and the same submenu applies named layouts. A new window still starts with
+  the familiar default. Tests exercised restart persistence, width bounds, missing/corrupt files,
+  and restoring a saved layout in a fresh window. Individual panel docking and undocking remain open.
 - [x] **Gradient tool.** The original Gradient icon appears after Paint Bucket in the Tools grid.
   The G shortcut and Linear, Reflected, Diamond and Radial options follow the WinForms tool.
   A drag starts a preview with adjustable endpoints. Shift snaps direction in 45° steps, and a

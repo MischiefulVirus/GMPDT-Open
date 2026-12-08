@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -13,7 +15,8 @@ namespace PaintClone
     /// First real Studio layout surface for the Avalonia port. It keeps the familiar
     /// WinForms default arrangement (100px tools, 276px inspector) but turns the side
     /// panels into an explicit, toggleable workspace so the canvas can reclaim their
-    /// space. Nothing here is persisted: layout state lives only for the window session.
+    /// space. Live layout state lasts for the window session; only profiles a user
+    /// explicitly saves are written to disk, and none are applied automatically.
     /// </summary>
     public sealed partial class MainWindow
     {
@@ -37,6 +40,10 @@ namespace PaintClone
         private Control studioInspectorPanel;
         private MenuItem studioShowToolsItem;
         private MenuItem studioShowInspectorItem;
+        private MenuItem studioRestoreLayoutMenu;
+        private readonly List<object> studioProfileMenuEntries = new();
+
+        private StudioProfileStore studioProfiles;
 
         private bool studioInitialized;
         private bool studioToolsVisible = true;
@@ -46,6 +53,16 @@ namespace PaintClone
 
         /// <summary>True once the Studio menu and panel hooks have been installed.</summary>
         public bool StudioLayoutInitialized => studioInitialized;
+
+        /// <summary>
+        /// Store backing the named layout profiles. Assign a store before initialization to
+        /// redirect it (for example, to a temporary file in tests).
+        /// </summary>
+        public StudioProfileStore StudioProfiles
+        {
+            get => studioProfiles;
+            set => studioProfiles = value;
+        }
 
         /// <summary>Whether the Tools column is currently expanded.</summary>
         public bool StudioToolsVisible => studioToolsVisible;
@@ -226,8 +243,7 @@ namespace PaintClone
             };
 
             var wideCanvas = CreateItem("_Wide Canvas", "Wide Canvas", ShowWideCanvas);
-            var restoreDefaults = CreateItem("_Restore Default Layout", "Restore Default Layout",
-                RestoreDefaultStudioLayout);
+            studioRestoreLayoutMenu = BuildLayoutMenu();
 
             var studio = new MenuItem { Header = "_Studio" };
             AutomationProperties.SetName(studio, "Studio");
@@ -235,7 +251,7 @@ namespace PaintClone
             studio.Items.Add(studioShowInspectorItem);
             studio.Items.Add(new Separator());
             studio.Items.Add(wideCanvas);
-            studio.Items.Add(restoreDefaults);
+            studio.Items.Add(studioRestoreLayoutMenu);
 
             // Place Studio directly before Help, matching the WinForms top-level order.
             int insertIndex = items.Count;
@@ -249,6 +265,137 @@ namespace PaintClone
                 }
             }
             items.Insert(insertIndex, studio);
+
+            // Populate any previously saved names so they are reachable after a restart,
+            // but never apply one automatically.
+            RefreshStudioProfileEntries();
+        }
+
+        private MenuItem BuildLayoutMenu()
+        {
+            var menu = new MenuItem { Header = "_Restore Default Layout" };
+            AutomationProperties.SetName(menu, "Restore Default Layout");
+            menu.Items.Add(CreateItem("Restore _Defaults", "Restore Defaults", RestoreDefaultStudioLayout));
+
+            var saveLayoutItem = new MenuItem { Header = "_Save Layout…" };
+            AutomationProperties.SetName(saveLayoutItem, "Save Layout");
+            saveLayoutItem.Click += async (_, _) => await SaveStudioLayoutProfileAsync();
+            menu.Items.Add(new Separator());
+            menu.Items.Add(saveLayoutItem);
+            return menu;
+        }
+
+        /// <summary>Captures the current Tools/Inspector visibility and widths under a name.</summary>
+        public bool SaveStudioLayoutProfile(string name)
+        {
+            if (!EnsureStudioLayout()) return false;
+            var store = EnsureStudioProfiles();
+            if (store == null) return false;
+
+            string normalized = name?.Trim();
+            if (string.IsNullOrEmpty(normalized))
+                throw new ArgumentException("Give the layout a name.", nameof(name));
+
+            // Read the live width while a panel is visible; otherwise keep the width it
+            // preserved when it was collapsed.
+            double toolsWidth = studioToolsVisible
+                ? ReadColumnWidth(studioToolsColumn, studioToolsWidth)
+                : studioToolsWidth;
+            double inspectorWidth = studioInspectorVisible
+                ? ReadColumnWidth(studioInspectorColumn, studioInspectorWidth)
+                : studioInspectorWidth;
+
+            store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
+                toolsWidth, inspectorWidth));
+            return true;
+        }
+
+        /// <summary>Applies a saved profile by name, restoring visibility and panel widths.</summary>
+        public bool ApplyStudioLayoutProfile(string name)
+        {
+            if (!EnsureStudioLayout()) return false;
+            var store = EnsureStudioProfiles();
+            if (store == null) return false;
+            var profile = store.Find(name);
+            if (profile == null) return false;
+
+            studioToolsVisible = profile.ToolsVisible;
+            studioInspectorVisible = profile.InspectorVisible;
+            studioToolsWidth = profile.ToolsWidth;
+            studioInspectorWidth = profile.InspectorWidth;
+
+            ApplySide(studioToolsColumn, studioToolsSplitterColumn, studioToolsSplitter,
+                studioToolsPanel, studioToolsVisible, studioToolsWidth,
+                DefaultToolsMinWidth, DefaultToolsMaxWidth);
+            ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
+                studioInspectorPanel, studioInspectorVisible, studioInspectorWidth,
+                DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+            SyncStudioMenuState();
+            return true;
+        }
+
+        private StudioProfileStore EnsureStudioProfiles() => studioProfiles ??= StudioProfileStore.CreateDefault();
+
+        private async Task SaveStudioLayoutProfileAsync()
+        {
+            var name = await Dialogs.Prompt(this, "Save Layout", "Layout name", "Layout");
+            if (name == null) return;
+            name = name.Trim();
+            if (name.Length == 0) return;
+            try
+            {
+                if (!SaveStudioLayoutProfile(name))
+                {
+                    await Dialogs.Info(this, "Save Layout", "Layout profiles are unavailable on this system.");
+                    return;
+                }
+                RefreshStudioProfileEntries();
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Save Layout Failed", error.Message);
+            }
+        }
+
+        private async Task ApplyStudioLayoutProfileAsync(string name)
+        {
+            try
+            {
+                if (!ApplyStudioLayoutProfile(name))
+                    await Dialogs.Info(this, "Apply Layout", $"The saved layout \"{name}\" is no longer available.");
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Apply Layout Failed", error.Message);
+            }
+        }
+
+        private void RefreshStudioProfileEntries()
+        {
+            if (studioRestoreLayoutMenu == null) return;
+            foreach (var entry in studioProfileMenuEntries)
+                studioRestoreLayoutMenu.Items.Remove(entry);
+            studioProfileMenuEntries.Clear();
+
+            var store = EnsureStudioProfiles();
+            if (store == null) return;
+
+            var profiles = store.Load();
+            if (profiles.Count == 0) return;
+
+            var separator = new Separator();
+            studioRestoreLayoutMenu.Items.Add(separator);
+            studioProfileMenuEntries.Add(separator);
+
+            foreach (var profile in profiles.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                string name = profile.Name;
+                var item = new MenuItem { Header = name.Replace("_", "__") };
+                AutomationProperties.SetName(item, name);
+                item.Click += async (_, _) => await ApplyStudioLayoutProfileAsync(name);
+                studioRestoreLayoutMenu.Items.Add(item);
+                studioProfileMenuEntries.Add(item);
+            }
         }
 
         private static MenuItem CreateItem(string header, string name, Action activate)
