@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -77,29 +78,39 @@ public class UiTests
         return false;
     }
 
-    private static void ClickButton(Window window, string content)
+    private static void ClickControl(Window window, Control control)
     {
-        var button = window.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(b => Equals(b.Content, content));
-        Assert.NotNull(button);
-        var p = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+        var p = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
         Assert.NotNull(p);
         window.MouseDown(p.Value, MouseButton.Left);
         window.MouseUp(p.Value, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
     }
 
+    private static void ClickButton(Window window, string name) => ClickControl(window,
+        window.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == name));
+
     [AvaloniaFact]
     public void Window_Shows_Document_With_Layout()
     {
         using var s = new Session();
         var view = s.View;
-        Assert.Equal(1024, view.Document.W);
-        Assert.Equal(768, view.Document.H);
+        Assert.Equal(800, view.Document.W);
+        Assert.Equal(600, view.Document.H);
         Assert.Single(view.Document.Layers);
         Assert.True(view.Zoom > 0.1 && view.Zoom < 4, $"unexpected fit zoom {view.Zoom}");
         s.Window.CaptureRenderedFrame();
         Assert.True(view.ImageRect.Width > 0);
+
+        var window = s.Window;
+        Point Origin(Control control) => control.TranslatePoint(default, window).Value;
+        var tools = window.FindControl<ListBox>("ToolBox");
+        var history = window.FindControl<ListBox>("HistoryList");
+        var layers = window.FindControl<ListBox>("LayerList");
+        var colors = window.FindControl<Image>("ColorWheel");
+        Assert.True(Origin(tools).X < Origin(view).X && Origin(view).X < Origin(history).X);
+        Assert.True(Origin(history).Y < Origin(layers).Y && Origin(layers).Y < Origin(colors).Y);
+        Assert.True(Origin(window.FindControl<StackPanel>("ActionStrip")).Y < Origin(tools).Y);
     }
 
     [AvaloniaFact]
@@ -139,25 +150,25 @@ public class UiTests
     {
         using var s = new Session();
         var window = s.Window;
-        var combo = window.FindControl<ComboBox>("ToolBox");
-        Assert.NotNull(combo);
-        Assert.Equal(0, combo.SelectedIndex);
+        var tools = window.FindControl<ListBox>("ToolBox");
+        string SelectedTool() => AutomationProperties.GetName((ListBoxItem)tools.SelectedItem);
+        Assert.Equal("Paintbrush", SelectedTool());
 
         window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(1, combo.SelectedIndex);
+        Assert.Equal("Eraser", SelectedTool());
 
         window.KeyPressQwerty(PhysicalKey.P, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(2, combo.SelectedIndex);
+        Assert.Equal("Pencil", SelectedTool());
 
         window.KeyPressQwerty(PhysicalKey.F, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(3, combo.SelectedIndex);
+        Assert.Equal("Paint Bucket", SelectedTool());
 
         window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, combo.SelectedIndex);
+        Assert.Equal("Paintbrush", SelectedTool());
     }
 
     [AvaloniaFact]
@@ -168,17 +179,47 @@ public class UiTests
         var view = s.View;
         Assert.Single(view.Document.Layers);
 
-        ClickButton(window, "Add");
+        ClickButton(window, "Add New Layer");
         Assert.Equal(2, view.Document.Layers.Count);
 
-        ClickButton(window, "Duplicate");
+        ClickButton(window, "Duplicate Layer");
         Assert.Equal(3, view.Document.Layers.Count);
 
-        ClickButton(window, "Delete");
+        ClickButton(window, "Delete Layer");
         Assert.Equal(2, view.Document.Layers.Count);
 
-        ClickButton(window, "Merge");
+        ClickButton(window, "Merge Layer Down");
         Assert.Single(view.Document.Layers);
+    }
+
+    [AvaloniaFact]
+    public void Workspace_Tools_Palette_History_And_Zoom_Can_Be_Used_From_Their_Panels()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var tools = window.FindControl<ListBox>("ToolBox");
+        var pencil = tools.Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == "Pencil");
+        ClickControl(window, pencil);
+        Assert.Equal("Pencil", window.FindControl<TextBlock>("CurrentTool").Text);
+
+        ClickButton(window, "#F70808");
+        Assert.Equal("#F70808", window.FindControl<TextBox>("PrimaryHex").Text);
+        var (x, y) = CenterOf(view);
+        var center = ToWindow(view, window, x, y);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Assert.Equal(unchecked((int)0xFFF70808), PixelAt(view, (int)x, (int)y));
+
+        var history = window.FindControl<ListBox>("HistoryList");
+        var first = history.ContainerFromIndex(0);
+        Assert.NotNull(first);
+        ClickControl(window, first);
+        Assert.Equal(-1, PixelAt(view, (int)x, (int)y));
+
+        double zoom = view.Zoom;
+        ClickButton(window, "Zoom In");
+        Assert.Equal(zoom * 1.25, view.Zoom, precision: 8);
     }
 
     [AvaloniaFact]

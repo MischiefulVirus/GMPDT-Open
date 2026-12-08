@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.LogicalTree;
+using SkiaSharp;
+using SD = System.Drawing;
+using SColor = System.Drawing.Color;
+
+namespace PaintClone
+{
+    public sealed partial class MainWindow
+    {
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 3, 0, 1, 2, 4 };
+        private static readonly string[] WorkspaceIconNames =
+        {
+            "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
+            "Rectangle Select", "Ellipse Select", "Paint Bucket", "Paintbrush", "Eraser", "Pencil", "Color Picker",
+            "Add New Layer", "Delete Layer", "Duplicate Layer", "Move Layer Up", "Move Layer Down", "Merge Layer Down",
+            "Best Fit", "Zoom Out", "Zoom In", "Swap", "History", "Visible", "Palette"
+        };
+        private static readonly Lazy<Dictionary<string, IImage>> SharedWorkspaceIcons = new(LoadWorkspaceIcons);
+        private static readonly Lazy<Bitmap> SharedColorWheel = new(BuildColorWheel);
+        private readonly Dictionary<string, IImage> workspaceIcons = SharedWorkspaceIcons.Value;
+        private readonly ConditionalWeakTable<SD.Bitmap, Bitmap> layerThumbnails = new();
+        private bool syncingZoom;
+
+        private static Dictionary<string, IImage> LoadWorkspaceIcons()
+        {
+            // Default theme icons rasterized from the first-party EditorIcons sources.
+            using var stream = AssetLoader.Open(new Uri("avares://GMPDT.Linux/Assets/workspace-icons.png"));
+            var atlas = new Bitmap(stream);
+            var icons = new Dictionary<string, IImage>();
+            for (int index = 0; index < WorkspaceIconNames.Length; index++)
+                icons.Add(WorkspaceIconNames[index], new CroppedBitmap
+                {
+                    Source = atlas,
+                    SourceRect = new PixelRect(index % 10 * 20, index / 10 * 20, 20, 20),
+                });
+            return icons;
+        }
+
+        private void InitializeWorkspace()
+        {
+            foreach (var button in this.GetLogicalDescendants().OfType<Button>().Where(b => b.Tag is string))
+            {
+                var name = (string)button.Tag;
+                button.Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 };
+                AutomationProperties.SetName(button, name);
+                ToolTip.SetTip(button, name == "Swap" ? "Swap primary and secondary colors" : name);
+            }
+
+            var tools = this.FindControl<ListBox>("ToolBox");
+            foreach (int index in WorkspaceToolOrder)
+            {
+                var name = ToolNames[index];
+                var item = new ListBoxItem
+                {
+                    Tag = index,
+                    Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
+                };
+                AutomationProperties.SetName(item, name);
+                ToolTip.SetTip(item, $"{name} ({"BEPFIRO"[index]})");
+                tools.Items.Add(item);
+            }
+            SelectTool((int)PaintTool.Brush);
+
+            this.FindControl<Image>("DocumentIcon").Source = workspaceIcons["New"];
+            this.FindControl<Image>("PaletteIcon").Source = workspaceIcons["Palette"];
+            this.FindControl<Image>("ColorWheel").Source = SharedColorWheel.Value;
+            view.FitCompleted += SyncZoom;
+            InitializePalette();
+        }
+
+        private void SyncHistory()
+        {
+            if (doc == null) return;
+            var history = this.FindControl<ListBox>("HistoryList");
+            var names = doc.Hist.Select(snapshot => snapshot.Name).ToArray();
+            syncing = true;
+            if (history.ItemsSource is not string[] previous || !previous.SequenceEqual(names))
+                history.ItemsSource = names;
+            history.SelectedIndex = doc.HI;
+            this.FindControl<Button>("UndoAction").IsEnabled = doc.HI > 0;
+            this.FindControl<Button>("RedoAction").IsEnabled = doc.HI + 1 < names.Length;
+            syncing = false;
+        }
+
+        private void OnHistorySelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!syncing && sender is ListBox list && list.SelectedIndex >= 0)
+            {
+                doc?.Goto(list.SelectedIndex);
+                view.Focus();
+            }
+        }
+
+        private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview);
+
+        private LayerRow CreateLayerRow(Layer layer) => new(layer.Name, $"{layer.Blend} · {layer.Opacity:P0}",
+            workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
+            layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
+
+        private static Bitmap CreateLayerThumbnail(SD.Bitmap source)
+        {
+            using var thumbnail = Px.Make(49, 39);
+            float scale = Math.Min(49f / source.Width, 39f / source.Height);
+            int width = Math.Max(1, (int)(source.Width * scale)), height = Math.Max(1, (int)(source.Height * scale));
+            using (var graphics = SD.Graphics.FromImage(thumbnail))
+            {
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                graphics.DrawImage(source, new SD.Rectangle((49 - width) / 2, (39 - height) / 2, width, height));
+            }
+            using var stream = new MemoryStream();
+            thumbnail.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            stream.Position = 0;
+            return new Bitmap(stream);
+        }
+
+        private void OnCropSelection(object sender, RoutedEventArgs e)
+        {
+            if (doc?.CropToSelection() == true) view.Fit();
+        }
+
+        private void SyncZoom()
+        {
+            if (doc == null) return;
+            this.FindControl<TextBlock>("StatusRight").Text = $"{view.Zoom * 100:0}%";
+            syncingZoom = true;
+            this.FindControl<Slider>("ZoomSlider").Value = Math.Log(view.Zoom / 0.02) / Math.Log(3200);
+            syncingZoom = false;
+        }
+
+        private void OnZoomSliderChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (syncingZoom || doc == null) return;
+            double target = 0.02 * Math.Pow(3200, e.NewValue);
+            Zoom(target / view.Zoom);
+        }
+
+        private static Bitmap BuildColorWheel()
+        {
+            const int size = 106;
+            using var image = new SKBitmap(size, size);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    var color = WheelColor(new Point(x + 0.5, y + 0.5), size);
+                    image.SetPixel(x, y, new SKColor(color.R, color.G, color.B, color.A));
+                }
+            }
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            using var stream = data.AsStream();
+            return new Bitmap(stream);
+        }
+
+        private static SColor WheelColor(Point point, double size)
+        {
+            double radius = size / 2;
+            double x = (point.X - radius) / radius, y = (point.Y - radius) / radius;
+            double distance = Math.Sqrt(x * x + y * y);
+            return distance > 1 ? SColor.Transparent
+                : SColor.FromArgb(Fx.FromHsl(Math.Atan2(y, x) * 180 / Math.PI, 1, 1 - distance / 2));
+        }
+
+        private void OnColorWheelPressed(object sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint((Image)sender).Properties.IsLeftButtonPressed)
+                PickWheelColor((Image)sender, e);
+        }
+
+        private void OnColorWheelMoved(object sender, PointerEventArgs e)
+        {
+            if (e.GetCurrentPoint((Image)sender).Properties.IsLeftButtonPressed)
+                PickWheelColor((Image)sender, e);
+        }
+
+        private void PickWheelColor(Image wheel, PointerEventArgs e)
+        {
+            var color = WheelColor(e.GetPosition(wheel), wheel.Bounds.Width);
+            if (color.A == 0) return;
+            view.Focus();
+            primary = color;
+            UpdateSwatches();
+            e.Handled = true;
+        }
+
+        private void InitializePalette()
+        {
+            var palette = this.FindControl<UniformGrid>("PaletteGrid");
+            const int columns = 12;
+            for (int column = 0; column < columns; column++)
+            {
+                int gray = 255 - column * 255 / (columns - 1);
+                palette.Children.Add(CreateSwatch(SColor.FromArgb(gray, gray, gray)));
+            }
+            foreach (double lightness in new[] { 0.73, 0.5, 0.27 })
+                for (int column = 0; column < columns; column++)
+                    palette.Children.Add(CreateSwatch(SColor.FromArgb(Fx.FromHsl(column * 30, 0.94, lightness))));
+        }
+
+        private Button CreateSwatch(SColor color)
+        {
+            var swatch = new Button
+            {
+                Background = ToBrush(color), CornerRadius = new CornerRadius(0), Margin = new Thickness(0, 0, 2, 2),
+                Padding = new Thickness(0), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            };
+            string label = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            AutomationProperties.SetName(swatch, label);
+            ToolTip.SetTip(swatch, label);
+            swatch.Click += (_, _) =>
+            {
+                primary = color;
+                UpdateSwatches();
+                view.Focus();
+            };
+            return swatch;
+        }
+
+        private void OnPrimaryHexKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            if (e.Key == Key.Escape) UpdateSwatches();
+            view.Focus();
+            e.Handled = true;
+        }
+
+        private void OnPrimaryHexLostFocus(object sender, RoutedEventArgs e)
+        {
+            string input = ((TextBox)sender).Text?.Trim().TrimStart('#') ?? "";
+            if (input.Length == 6 && int.TryParse(input, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
+                primary = SColor.FromArgb(unchecked((int)0xFF000000) | rgb);
+            UpdateSwatches();
+        }
+    }
+}

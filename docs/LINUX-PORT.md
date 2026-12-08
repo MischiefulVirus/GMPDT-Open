@@ -123,9 +123,21 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   inner contour and canvas edge after Ctrl+I.
 - [ ] **Selection tool behavior.** Compare marquee coverage, keyboard and pointer modifiers, and
   tool shortcuts with WinForms.
+- [x] **Main workspace layout.** Compared against `MainForm.BuildUI` in [`App.cs`](../App.cs), the
+  workspace controls in [`WorkspaceUi.cs`](../WorkspaceUi.cs), and the default Black palette in
+  [`ThemeSettings.cs`](../ThemeSettings.cs). At 1390 × 880, Linux uses separate 33-unit action and
+  tool options strips, a 100-unit two-column Tools panel, a 54-unit document strip, and the
+  276-unit History/Layers/Colors sidebar with splitters. The status bar holds selection size,
+  image size, pointer position, and zoom controls. The editor opens an 800 × 600 image at 100%
+  when space permits. Toolbar and tool icons come from the WinForms artwork. The running Linux
+  X11 build verified tool selection, palette-to-pencil pixel output, layer creation, history
+  navigation, and zoom via the status button and slider.
+- [ ] **Remaining workspace differences.** The WinForms brush browser, full tool grid and
+  tool-specific options, multiple thumbnail tabs, and extended palette and theme controls remain
+  open. Linux uses a single document header, inline layer properties, and its native window frame.
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
-  `EnableWindowsTargeting=true`. A side-by-side runtime and screenshot comparison still requires
-  a running Windows build.
+  `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
+  runtime and screenshot comparison still requires a running Windows build.
 
 ## Known limitations
 

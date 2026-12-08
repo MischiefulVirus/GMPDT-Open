@@ -27,8 +27,8 @@ namespace PaintClone
 
         private static readonly string[] ToolNames =
         {
-            "Brush (B)", "Eraser (E)", "Pencil (P)", "Paint Bucket (F)",
-            "Color Picker (I)", "Rectangle Select (R)", "Ellipse Select (O)",
+            "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
+            "Color Picker", "Rectangle Select", "Ellipse Select",
         };
 
         private readonly DocumentView view;
@@ -63,8 +63,7 @@ namespace PaintClone
             InitializeComponent();
             view = this.FindControl<DocumentView>("View");
 
-            this.FindControl<ComboBox>("ToolBox").ItemsSource = ToolNames;
-            this.FindControl<ComboBox>("ToolBox").SelectedIndex = 0;
+            InitializeWorkspace();
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
@@ -85,7 +84,7 @@ namespace PaintClone
             KeyUp += OnWindowKeyUp;
             Opened += (_, _) =>
             {
-                view.Fit();
+                view.Fit(shrinkOnly: true);
                 view.Focus();
                 UpdateStatus();
             };
@@ -97,7 +96,7 @@ namespace PaintClone
                 view.DisposeSurface();
             };
 
-            SetDocument(new Document(1024, 768, true));
+            SetDocument(new Document(800, 600, true));
             automation = new AutomationServer(this);
         }
 
@@ -138,9 +137,10 @@ namespace PaintClone
             view.Document = doc;
             view.SelectionPreview = null;
             view.DisposeSurface();
-            view.Fit();
+            view.Fit(shrinkOnly: true);
             View.Refresh();
             RebuildLayerList();
+            SyncHistory();
             SyncLayerControls();
             UpdateTitle();
             UpdateStatus();
@@ -150,6 +150,7 @@ namespace PaintClone
         {
             View.Refresh();
             RebuildLayerList();
+            SyncHistory();
             SyncLayerControls();
             UpdateTitle();
             UpdateStatus();
@@ -159,15 +160,10 @@ namespace PaintClone
         {
             if (doc == null) return;
             syncing = true;
-            var names = new List<string>();
-            for (int i = doc.Layers.Count - 1; i >= 0; i--)
-            {
-                var layer = doc.Layers[i];
-                names.Add((layer.Visible ? "● " : "○ ") + layer.Name);
-            }
+            var rows = doc.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
             var list = this.FindControl<ListBox>("LayerList");
-            list.ItemsSource = names;
-            list.SelectedIndex = Math.Clamp(doc.Layers.Count - 1 - doc.Cur, 0, names.Count - 1);
+            list.ItemsSource = rows;
+            list.SelectedIndex = Math.Clamp(doc.Layers.Count - 1 - doc.Cur, 0, rows.Length - 1);
             syncing = false;
         }
 
@@ -186,31 +182,34 @@ namespace PaintClone
         private void UpdateTitle()
         {
             if (doc == null) return;
-            string name = string.IsNullOrEmpty(doc.FilePath) ? doc.Name + " (unsaved)" : Path.GetFileName(doc.FilePath);
-            Title = $"GMPDT — {name} [{doc.W}×{doc.H}]";
+            string name = doc.Name + (doc.Dirty ? "*" : "");
+            Title = $"{name} - GMPDT";
+            this.FindControl<TextBlock>("DocumentName").Text = name;
+            this.FindControl<TextBlock>("DocumentSize").Text = $"{doc.W} × {doc.H}";
         }
 
         private void UpdateStatus()
         {
             if (doc == null) return;
-            string selection = doc.Mask == null ? "" : " · selection";
-            this.FindControl<TextBlock>("StatusLeft").Text =
-                $"{doc.W} × {doc.H} px · {doc.Layers.Count} layer{(doc.Layers.Count == 1 ? "" : "s")} · {ToolNames[(int)tool]}{selection}";
-            this.FindControl<TextBlock>("StatusRight").Text = $"Zoom {view.Zoom * 100:0}%";
+            this.FindControl<TextBlock>("StatusLeft").Text = ToolNames[(int)tool];
+            var selection = doc.HasSel ? doc.SelBounds() : default;
+            this.FindControl<TextBlock>("StatusSelection").Text = doc.HasSel ? $"Selection: {selection.Width} × {selection.Height}" : "";
+            this.FindControl<TextBlock>("StatusSize").Text = $"{doc.W} × {doc.H}";
+            SyncZoom();
         }
 
         private void UpdateCursorStatus(Point p)
         {
             if (doc == null) return;
             var image = view.ToImage(p);
-            string position = image is { } pt ? $"{(int)pt.X}, {(int)pt.Y}" : "—";
-            this.FindControl<TextBlock>("StatusRight").Text = position + $"   |   Zoom {view.Zoom * 100:0}%";
+            this.FindControl<TextBlock>("StatusPosition").Text = image is { } pt ? $"{(int)pt.X}, {(int)pt.Y}" : "";
         }
 
         private void UpdateSwatches()
         {
             this.FindControl<Button>("PrimarySwatch").Background = ToBrush(primary);
             this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
+            this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
         }
 
         private static IBrush ToBrush(SColor color) =>
@@ -227,12 +226,14 @@ namespace PaintClone
         private void OnToolChanged(object sender, SelectionChangedEventArgs e)
         {
             if (syncing) return;
-            int index = this.FindControl<ComboBox>("ToolBox").SelectedIndex;
-            if (index < 0 || index >= ToolValues.Length) return;
+            if (this.FindControl<ListBox>("ToolBox").SelectedItem is not ListBoxItem { Tag: int index }) return;
             tool = ToolValues[index];
+            this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
+            this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
             view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
             view.RefreshCursor();
             UpdateStatus();
+            if (IsVisible) view.Focus();
         }
 
         private void OnSizeChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -963,6 +964,7 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Source is TextBox) return;
             bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
             if (control)
             {
@@ -1009,8 +1011,7 @@ namespace PaintClone
 
         private void SelectTool(int index)
         {
-            index = Math.Clamp(index, 0, ToolValues.Length - 1);
-            this.FindControl<ComboBox>("ToolBox").SelectedIndex = index;
+            this.FindControl<ListBox>("ToolBox").SelectedIndex = Array.IndexOf(WorkspaceToolOrder, index);
         }
 
         protected override void OnClosed(EventArgs e)

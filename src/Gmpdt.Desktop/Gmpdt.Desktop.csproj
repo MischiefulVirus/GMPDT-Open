@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets/workspace-icons.png" />
     <ProjectReference Include="../Gmpdt.Core/Gmpdt.Core.csproj" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <Compile Include="../../Mcp/BoundedLineReader.cs" Link="Automation/BoundedLineReader.cs" />

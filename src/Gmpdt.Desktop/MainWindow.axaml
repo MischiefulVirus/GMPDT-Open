@@ -3,11 +3,82 @@
         xmlns:local="clr-namespace:PaintClone"
         x:Class="PaintClone.MainWindow"
         Title="GMPDT"
-        Width="1280" Height="860"
-        MinWidth="900" MinHeight="600"
-        Background="#1b1b1b">
+        Width="1390" Height="880"
+        MinWidth="840" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="#000000" Foreground="#F2F2F2" FontSize="12">
+  <Window.Styles>
+    <Style Selector="TextBlock.workspaceHeader">
+      <Setter Property="Height" Value="29" />
+      <Setter Property="Padding" Value="9,6,0,0" />
+      <Setter Property="Background" Value="#1D1D1D" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.workspaceAction">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="29" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.workspaceAction:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1D1D1D" />
+    </Style>
+    <Style Selector="Button.workspaceAction:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#303030" />
+    </Style>
+    <Style Selector="ListBox.workspaceList">
+      <Setter Property="Background" Value="#000000" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.workspaceList ListBoxItem">
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="ListBox.workspaceList ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="#303030" />
+      <Setter Property="Foreground" Value="#F2F2F2" />
+    </Style>
+    <Style Selector="ListBox#ToolBox ListBoxItem">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="33" />
+      <Setter Property="Margin" Value="2" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Slider.workspaceSlider">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Track x:Name="PART_Track" Margin="3,0" Orientation="Horizontal"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}">
+            <Track.DecreaseButton>
+              <RepeatButton x:Name="PART_DecreaseButton" Height="3" VerticalAlignment="Center"
+                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="#DADADA" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton x:Name="PART_IncreaseButton" Height="3" VerticalAlignment="Center"
+                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="#363636" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Width="8" Height="10" VerticalAlignment="Center">
+                <Thumb.Template>
+                  <ControlTemplate><Ellipse Fill="#DADADA" /></ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+  </Window.Styles>
   <DockPanel>
-    <Menu DockPanel.Dock="Top" Background="#242424">
+    <Menu DockPanel.Dock="Top" Background="#000000" Padding="6,2">
       <MenuItem Header="_File">
         <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />
@@ -33,6 +104,12 @@
         <MenuItem Header="_Deselect All" InputGesture="Ctrl+D" Click="OnDeselect" />
         <MenuItem Header="_Invert Selection" InputGesture="Ctrl+I" Click="OnInvertSelection" />
       </MenuItem>
+      <MenuItem Header="_View">
+        <MenuItem Header="Zoom _In" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
+        <MenuItem Header="Zoom _Out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
+        <MenuItem Header="_Fit to Window" InputGesture="Ctrl+0" Click="OnFit" />
+        <MenuItem Header="_Actual Size" InputGesture="Ctrl+1" Click="OnActualSize" />
+      </MenuItem>
       <MenuItem Header="_Image">
         <MenuItem Header="_Resize…" Click="OnResize" />
         <MenuItem Header="Canvas _Size…" Click="OnCanvasSize" />
@@ -56,69 +133,183 @@
       </MenuItem>
       <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
       <MenuItem x:Name="EffectsMenu" Header="Effe_cts" />
-      <MenuItem Header="_View">
-        <MenuItem Header="Zoom _In" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
-        <MenuItem Header="Zoom _Out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
-        <MenuItem Header="_Fit to Window" InputGesture="Ctrl+0" Click="OnFit" />
-        <MenuItem Header="_Actual Size" InputGesture="Ctrl+1" Click="OnActualSize" />
-      </MenuItem>
       <MenuItem Header="_Help">
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>
     </Menu>
 
-    <Border DockPanel.Dock="Top" Background="#202020" Padding="8,5" BorderBrush="#333" BorderThickness="0,0,0,1">
-      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button Content="Open" Click="OnOpen" />
-        <Button Content="Save" Click="OnSave" />
-        <Rectangle Width="1" Height="22" Fill="#3a3a3a" />
-        <TextBlock Text="Tool" VerticalAlignment="Center" Foreground="#bbbbbb" />
-        <ComboBox x:Name="ToolBox" Width="150" SelectionChanged="OnToolChanged" />
-        <TextBlock Text="Size" VerticalAlignment="Center" Foreground="#bbbbbb" />
-        <Slider x:Name="SizeSlider" Width="130" Minimum="1" Maximum="300" Value="12" ValueChanged="OnSizeChanged" VerticalAlignment="Center" />
-        <TextBlock x:Name="SizeLabel" Width="34" VerticalAlignment="Center" Foreground="#dddddd" Text="12" />
-        <TextBlock Text="Opacity" VerticalAlignment="Center" Foreground="#bbbbbb" />
-        <Slider x:Name="OpacitySlider" Width="100" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
-        <TextBlock x:Name="OpacityLabel" Width="38" VerticalAlignment="Center" Foreground="#dddddd" Text="100%" />
-        <Rectangle Width="1" Height="22" Fill="#3a3a3a" />
-        <Button x:Name="PrimarySwatch" Width="38" Height="26" Padding="0" Click="OnPickPrimary" ToolTip.Tip="Primary color" />
-        <Button x:Name="SecondarySwatch" Width="38" Height="26" Padding="0" Click="OnPickSecondary" ToolTip.Tip="Secondary color" />
-        <Button Content="⇄" Click="OnSwapColors" ToolTip.Tip="Swap colors" Padding="8,0" />
+    <Border DockPanel.Dock="Top" Background="#101010" Height="33" Padding="5,0"
+            BorderBrush="#363636" BorderThickness="0,0,0,1">
+      <StackPanel x:Name="ActionStrip" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Classes="workspaceAction" Tag="New" Click="OnNew" />
+        <Button Classes="workspaceAction" Tag="Open" Click="OnOpen" />
+        <Button Classes="workspaceAction" Tag="Save" Click="OnSave" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Button Classes="workspaceAction" Tag="Cut" Click="OnCut" />
+        <Button Classes="workspaceAction" Tag="Copy" Click="OnCopy" />
+        <Button Classes="workspaceAction" Tag="Paste" Click="OnPaste" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Button Classes="workspaceAction" Tag="Crop to Selection" Click="OnCropSelection" />
+        <Button Classes="workspaceAction" Tag="Deselect" Click="OnDeselect" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Button x:Name="UndoAction" Classes="workspaceAction" Tag="Undo" Click="OnUndo" />
+        <Button x:Name="RedoAction" Classes="workspaceAction" Tag="Redo" Click="OnRedo" />
       </StackPanel>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Background="#202020" Padding="10,4" BorderBrush="#333" BorderThickness="0,1,0,0">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <TextBlock x:Name="StatusLeft" Foreground="#aaaaaa" FontSize="12" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusRight" Grid.Column="2" Foreground="#aaaaaa" FontSize="12" VerticalAlignment="Center" />
+    <Border DockPanel.Dock="Top" Background="#101010" Height="33" Padding="8,0"
+            BorderBrush="#363636" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Image x:Name="CurrentToolIcon" Width="20" Height="20" />
+        <TextBlock x:Name="CurrentTool" FontWeight="Bold" VerticalAlignment="Center" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <TextBlock Text="Brush size" VerticalAlignment="Center" />
+        <Slider x:Name="SizeSlider" Classes="workspaceSlider" Width="100" Height="22" Minimum="1" Maximum="300" Value="12" ValueChanged="OnSizeChanged" VerticalAlignment="Center" />
+        <TextBlock x:Name="SizeLabel" Width="28" VerticalAlignment="Center" />
+        <TextBlock Text="Opacity" VerticalAlignment="Center" />
+        <Slider x:Name="OpacitySlider" Classes="workspaceSlider" Width="94" Height="22" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
+        <TextBlock x:Name="OpacityLabel" Width="38" Text="100%" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Background="#000000" Height="27" Padding="8,0,5,0"
+            BorderBrush="#363636" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto,86,88,54,30,30,94,30">
+        <TextBlock x:Name="StatusLeft" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="StatusSelection" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0" />
+        <TextBlock x:Name="StatusSize" Grid.Column="2" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusPosition" Grid.Column="3" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusRight" Grid.Column="4" VerticalAlignment="Center" />
+        <Button Grid.Column="5" Classes="workspaceAction" Tag="Best Fit" Click="OnFit" Height="25" />
+        <Button Grid.Column="6" Classes="workspaceAction" Tag="Zoom Out" Click="OnZoomOut" Height="25" />
+        <Slider Grid.Column="7" x:Name="ZoomSlider" Classes="workspaceSlider" Height="22" Minimum="0" Maximum="1"
+                ValueChanged="OnZoomSliderChanged" VerticalAlignment="Center" AutomationProperties.Name="Zoom" />
+        <Button Grid.Column="8" Classes="workspaceAction" Tag="Zoom In" Click="OnZoomIn" Height="25" />
       </Grid>
     </Border>
 
-    <Grid ColumnDefinitions="*,250">
-      <local:DocumentView x:Name="View" />
-      <Border Grid.Column="1" Background="#242424" BorderBrush="#333" BorderThickness="1,0,0,0" Padding="8">
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="100" MinWidth="55" MaxWidth="225" />
+        <ColumnDefinition Width="5" />
+        <ColumnDefinition Width="*" MinWidth="205" />
+        <ColumnDefinition Width="5" />
+        <ColumnDefinition Width="276" MinWidth="260" MaxWidth="520" />
+      </Grid.ColumnDefinitions>
+      <DockPanel Background="#101010" x:Name="ToolsPanel">
+        <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Tools" />
+        <ListBox x:Name="ToolBox" Classes="workspaceList" Background="#101010" Padding="7,5,0,0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 AutomationProperties.Name="Tools" SelectionChanged="OnToolChanged">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+        </ListBox>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#363636" />
+
+      <DockPanel Grid.Column="2">
+        <Border DockPanel.Dock="Top" Height="54" Background="#000000"
+                BorderBrush="#363636" BorderThickness="0,0,0,1">
+          <Border Background="#303030" BorderBrush="#DADADA" BorderThickness="0,0,0,2" Margin="4,4,0,0"
+                  HorizontalAlignment="Left" MinWidth="170" MaxWidth="280" Padding="8,3">
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Image x:Name="DocumentIcon" Width="20" Height="20" />
+              <StackPanel Spacing="2">
+                <TextBlock x:Name="DocumentName" TextTrimming="CharacterEllipsis" MaxWidth="220" FontWeight="Bold" />
+                <TextBlock x:Name="DocumentSize" Foreground="#AAAAAA" FontSize="11" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Border>
+        <local:DocumentView x:Name="View" />
+      </DockPanel>
+
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#363636" />
+
+      <Grid Grid.Column="4" Background="#101010" x:Name="InspectorPanel">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="1.5*" MinHeight="75" MaxHeight="152" />
+          <RowDefinition Height="3*" MinHeight="145" />
+          <RowDefinition Height="2.7*" MinHeight="160" MaxHeight="273" />
+        </Grid.RowDefinitions>
         <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="Layers" FontWeight="Bold" Foreground="#eeeeee" Margin="2,0,0,8" />
-          <StackPanel DockPanel.Dock="Bottom" Spacing="6">
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
-              <Button Content="Add" Click="OnAddLayer" HorizontalAlignment="Stretch" />
-              <Button Grid.Column="1" Content="Duplicate" Click="OnDuplicateLayer" FontSize="11" HorizontalAlignment="Stretch" />
-              <Button Grid.Column="2" Content="Delete" Click="OnDeleteLayer" FontSize="11" HorizontalAlignment="Stretch" />
-            </Grid>
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
-              <Button Content="▲" Click="OnLayerUp" HorizontalAlignment="Stretch" />
-              <Button Grid.Column="1" Content="▼" Click="OnLayerDown" HorizontalAlignment="Stretch" />
-              <Button Grid.Column="2" Content="Merge" Click="OnMergeDown" FontSize="11" HorizontalAlignment="Stretch" />
-            </Grid>
-            <CheckBox x:Name="LayerVisible" Content="Visible" Click="OnLayerVisibleChanged" />
-            <TextBlock Text="Opacity" Foreground="#bbbbbb" FontSize="12" />
-            <Slider x:Name="LayerOpacity" Minimum="0" Maximum="100" Value="100" ValueChanged="OnLayerOpacityChanged" />
-            <TextBlock Text="Blend mode" Foreground="#bbbbbb" FontSize="12" />
-            <ComboBox x:Name="BlendBox" HorizontalAlignment="Stretch" SelectionChanged="OnBlendChanged" />
-          </StackPanel>
-          <ListBox x:Name="LayerList" Background="#1b1b1b" BorderBrush="#383838" SelectionChanged="OnLayerSelectionChanged" />
+          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="History" />
+          <ListBox x:Name="HistoryList" Classes="workspaceList" AutomationProperties.Name="History"
+                   SelectionChanged="OnHistorySelectionChanged" />
         </DockPanel>
-      </Border>
+        <DockPanel Grid.Row="1">
+          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Layers" />
+          <StackPanel DockPanel.Dock="Bottom" Background="#101010" Margin="5,0">
+            <StackPanel Orientation="Horizontal" Height="33">
+              <Button Classes="workspaceAction" Tag="Add New Layer" Click="OnAddLayer" />
+              <Button Classes="workspaceAction" Tag="Delete Layer" Click="OnDeleteLayer" />
+              <Button Classes="workspaceAction" Tag="Duplicate Layer" Click="OnDuplicateLayer" />
+              <Button Classes="workspaceAction" Tag="Move Layer Up" Click="OnLayerUp" />
+              <Button Classes="workspaceAction" Tag="Move Layer Down" Click="OnLayerDown" />
+              <Button Classes="workspaceAction" Tag="Merge Layer Down" Click="OnMergeDown" />
+            </StackPanel>
+            <Grid ColumnDefinitions="Auto,*,*" Margin="2,0,2,4" ColumnSpacing="5">
+              <CheckBox x:Name="LayerVisible" Content="Visible" Click="OnLayerVisibleChanged" />
+              <Slider x:Name="LayerOpacity" Grid.Column="1" Classes="workspaceSlider" Height="22" Minimum="0" Maximum="100" Value="100"
+                      ValueChanged="OnLayerOpacityChanged" VerticalAlignment="Center"
+                      AutomationProperties.Name="Layer opacity" ToolTip.Tip="Layer opacity" />
+              <ComboBox x:Name="BlendBox" Grid.Column="2" HorizontalAlignment="Stretch"
+                        SelectionChanged="OnBlendChanged" AutomationProperties.Name="Blend mode" ToolTip.Tip="Blend mode" />
+            </Grid>
+          </StackPanel>
+          <ListBox x:Name="LayerList" Classes="workspaceList" AutomationProperties.Name="Layers"
+                   SelectionChanged="OnLayerSelectionChanged">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid Height="49" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">
+                  <Image Width="18" Height="18" Source="{Binding Eye}" Opacity="{Binding EyeOpacity}" />
+                  <Border Grid.Column="1" Height="39" BorderBrush="#363636" BorderThickness="1" Background="#3C3C3C">
+                    <Image Source="{Binding Preview}" Stretch="Uniform" />
+                  </Border>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Properties}" Foreground="#AAAAAA" FontSize="11" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <DockPanel Grid.Row="2">
+          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Colors" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="9,7,9,4" Spacing="7">
+            <Grid ColumnDefinitions="106,*" Height="106" ColumnSpacing="12">
+              <Image x:Name="ColorWheel" Width="106" Height="106"
+                     PointerPressed="OnColorWheelPressed" PointerMoved="OnColorWheelMoved"
+                     ToolTip.Tip="Choose primary color" />
+              <StackPanel Grid.Column="1" Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Button x:Name="PrimarySwatch" Width="39" Height="28" Padding="0" CornerRadius="0"
+                          Click="OnPickPrimary" ToolTip.Tip="Primary color" AutomationProperties.Name="Primary color" />
+                  <Button x:Name="SecondarySwatch" Width="39" Height="28" Padding="0" CornerRadius="0"
+                          Click="OnPickSecondary" ToolTip.Tip="Secondary color" AutomationProperties.Name="Secondary color" />
+                  <Button Classes="workspaceAction" Tag="Swap" Click="OnSwapColors" />
+                </StackPanel>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <TextBlock Text="Hex" VerticalAlignment="Center" />
+                  <TextBox x:Name="PrimaryHex" Grid.Column="1" MaxLength="7" MinHeight="25" Padding="5,3"
+                           Background="#000000" KeyDown="OnPrimaryHexKeyDown" LostFocus="OnPrimaryHexLostFocus"
+                           AutomationProperties.Name="Primary hex color" />
+                </Grid>
+              </StackPanel>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="6" Height="25">
+              <Image x:Name="PaletteIcon" Width="20" Height="20" />
+              <TextBlock Text="Default" VerticalAlignment="Center" Foreground="#AAAAAA" />
+            </StackPanel>
+            <UniformGrid x:Name="PaletteGrid" Columns="12" Rows="4" Height="83" />
+          </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Grid>
     </Grid>
   </DockPanel>
 </Window>

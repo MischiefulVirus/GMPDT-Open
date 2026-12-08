@@ -17,10 +17,10 @@ namespace PaintClone
     /// <summary>Zoomable, pannable canvas rendering the document composite.</summary>
     public sealed class DocumentView : Control
     {
-        private static readonly IBrush Backdrop = new SolidColorBrush(Color.Parse("#151515"));
-        private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#9a9a9a"));
-        private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#707070"));
-        private static readonly IPen Border = new Pen(new SolidColorBrush(Color.Parse("#555555")), 1);
+        private static readonly IBrush Backdrop = new SolidColorBrush(Color.Parse("#080808"));
+        private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#575757"));
+        private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#3C3C3C"));
+        private static readonly IPen Border = new Pen(Brushes.Black, 1);
         private static readonly IPen AntsLight = new Pen(Brushes.White, 1);
         private static readonly IPen[] AntsDark = CreateAntPens();
         private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1);
@@ -29,6 +29,7 @@ namespace PaintClone
         private WriteableBitmap surface;
         private bool dirty = true;
         private bool fitPending = true;
+        private bool fitShrinkOnly;
         private Point pointer;
         private bool pointerInside;
         private readonly DispatcherTimer antTimer;
@@ -56,11 +57,17 @@ namespace PaintClone
         public double BrushRadius { get; set; } = 6;
         public bool ShowBrushCursor { get; set; } = true;
         public (Rect Bounds, bool Ellipse)? SelectionPreview { get; set; }
+        public event Action FitCompleted;
 
         public Rect ImageRect => Document == null ? default
             : new Rect(PanX, PanY, Document.W * Zoom, Document.H * Zoom);
 
-        public void Fit() { fitPending = true; InvalidateVisual(); }
+        public void Fit(bool shrinkOnly = false)
+        {
+            fitPending = true;
+            fitShrinkOnly = shrinkOnly;
+            InvalidateVisual();
+        }
 
         public void Refresh()
         {
@@ -146,9 +153,11 @@ namespace PaintClone
             if (fitPending && Bounds.Width > 4 && Bounds.Height > 4)
             {
                 fitPending = false;
-                Zoom = Math.Clamp(Math.Min((Bounds.Width - 48) / Document.W, (Bounds.Height - 48) / Document.H), 0.02, 32);
+                Zoom = Math.Clamp(Math.Min((Bounds.Width - 60) / Document.W, (Bounds.Height - 60) / Document.H), 0.02,
+                    fitShrinkOnly ? 1 : 64);
                 PanX = (Bounds.Width - Document.W * Zoom) / 2;
                 PanY = (Bounds.Height - Document.H * Zoom) / 2;
+                Dispatcher.UIThread.Post(() => FitCompleted?.Invoke());
             }
 
             var imageRect = ImageRect;
@@ -229,7 +238,7 @@ namespace PaintClone
 
         private static void DrawCheckerboard(DrawingContext context, Rect rect)
         {
-            const double tile = 10;
+            const double tile = 8;
             int tx = (int)Math.Ceiling(rect.Width / tile);
             int ty = (int)Math.Ceiling(rect.Height / tile);
             using (context.PushClip(rect))
