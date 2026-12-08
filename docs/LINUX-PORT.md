@@ -147,6 +147,18 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Bucket. The browser previews and Paintbrush both depend on the original `BrushStroke` renderer,
   which currently shares a source file with the WinForms tool adapter. The built-in preset data
   already compiles on Linux.
+- [x] **Gradient tool.** The original Gradient icon appears after Paint Bucket in the Tools grid.
+  The G shortcut and Linear, Reflected, Diamond and Radial options follow the WinForms tool.
+  A drag starts a preview with adjustable endpoints. Shift snaps direction in 45° steps, and a
+  right drag reverses the primary and secondary colors. Finish/Enter applies one history entry
+  and Cancel/Escape clears the preview. The UI uses the existing `GradientPreview` and
+  `GradientRaster` routines. Headless UI tests checked all four modes, selection clipping,
+  color reversal, endpoint edits and undo. The running X11 editor verified linear and radial
+  previews and commits, pixel readback, Escape, and undo.
+- [ ] **Remaining gradient behavior.** Linux uses a bounded synchronous CPU preview. WinForms
+  uses a larger asynchronous preview and can use Direct3D acceleration. The Linux MCP
+  `draw_gradient` command remains linear-only. Windows runtime appearance and responsiveness
+  still need comparison.
 - [x] **Document tabs.** The 54-unit strip now uses the WinForms thumbnail and tab sizes from
   [`WorkspaceUi.cs`](../WorkspaceUi.cs). New and Open add tabs, and each tab retains its own
   content, history, selection, zoom and pan. The tab strip supports clicks and Ctrl+Tab /
@@ -171,9 +183,9 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
   makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
-- **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring; brush tips,
-  spacing patterns, pressure/dynamics, text and shape tools, and the gradient tool are not exposed in
-  the UI. MCP `paint_stroke` and a linear-only `draw_gradient` are available.
+- **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring. Brush tips,
+  spacing patterns, pressure/dynamics, text and shape tools are not exposed in the UI. MCP
+  `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
   size; there is no system clipboard image interop or drag-and-drop.

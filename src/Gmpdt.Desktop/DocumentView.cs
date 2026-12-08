@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using SkiaSharp;
 using GraphicsPath = System.Drawing.Drawing2D.GraphicsPath;
 using PointF = System.Drawing.PointF;
+using SD = System.Drawing;
 
 namespace PaintClone
 {
@@ -25,8 +26,13 @@ namespace PaintClone
         private static readonly IPen[] AntsDark = CreateAntPens();
         private static readonly IPen Ring = new Pen(new SolidColorBrush(Color.Parse("#dddddd")), 1);
         private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1);
+        private static readonly IPen GradientOutline = new Pen(Brushes.Black, 3);
+        private static readonly IPen GradientLine = new Pen(Brushes.White, 1);
 
         private WriteableBitmap surface;
+        private WriteableBitmap gradientSurface;
+        private SD.Rectangle gradientBounds;
+        private (PointF Start, PointF End)? gradientGuide;
         private bool dirty = true;
         private bool fitPending = true;
         private bool fitShrinkOnly;
@@ -85,6 +91,33 @@ namespace PaintClone
         }
 
         public void RefreshCursor() => InvalidateVisual();
+
+        internal void SetGradientGuide(PointF start, PointF end)
+        {
+            gradientGuide = (start, end);
+            InvalidateVisual();
+        }
+
+        internal void SetGradientFrame(SD.Bitmap image, SD.Rectangle bounds)
+        {
+            var size = new PixelSize(image.Width, image.Height);
+            if (gradientSurface == null || gradientSurface.PixelSize != size)
+            {
+                gradientSurface?.Dispose();
+                gradientSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+            }
+            gradientBounds = bounds;
+            CopyToSurface(gradientSurface, image);
+            InvalidateVisual();
+        }
+
+        internal void ClearGradientFrame()
+        {
+            gradientSurface?.Dispose();
+            gradientSurface = null;
+            gradientGuide = null;
+            InvalidateVisual();
+        }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -173,6 +206,14 @@ namespace PaintClone
             DrawCheckerboard(context, imageRect);
             EnsureSurface();
             if (surface != null) context.DrawImage(surface, imageRect);
+            if (gradientSurface != null)
+            {
+                var bounds = gradientBounds;
+                var destination = new Rect(PanX + bounds.X * Zoom, PanY + bounds.Y * Zoom, bounds.Width * Zoom, bounds.Height * Zoom);
+                // The preview is a complete composite for this region, including any transparency.
+                DrawCheckerboard(context, destination, imageRect);
+                context.DrawImage(gradientSurface, destination);
+            }
             context.DrawRectangle(null, Border, imageRect);
 
             var outline = GetSelectionGeometry();
@@ -183,6 +224,16 @@ namespace PaintClone
                 var screen = new Rect(
                     PanX + rect.X * Zoom, PanY + rect.Y * Zoom, rect.Width * Zoom, rect.Height * Zoom);
                 DrawAnts(context, preview.Ellipse ? new EllipseGeometry(screen) : new RectangleGeometry(screen));
+            }
+
+            if (gradientGuide is { } guide)
+            {
+                var start = new Point(PanX + guide.Start.X * Zoom, PanY + guide.Start.Y * Zoom);
+                var end = new Point(PanX + guide.End.X * Zoom, PanY + guide.End.Y * Zoom);
+                context.DrawLine(GradientOutline, start, end);
+                context.DrawLine(GradientLine, start, end);
+                context.DrawEllipse(Brushes.Black, GradientLine, start, 4, 4);
+                if (start != end) context.DrawEllipse(Brushes.Black, GradientLine, end, 4, 4);
             }
 
             if (ShowBrushCursor && pointerInside && BrushRadius > 0 && imageRect.Contains(pointer))
@@ -245,24 +296,25 @@ namespace PaintClone
             context.DrawGeometry(null, AntsDark[antPhase], geometry);
         }
 
-        private static void DrawCheckerboard(DrawingContext context, Rect rect)
+        private static void DrawCheckerboard(DrawingContext context, Rect rect, Rect? anchor = null)
         {
             const double tile = 8;
-            int tx = (int)Math.Ceiling(rect.Width / tile);
-            int ty = (int)Math.Ceiling(rect.Height / tile);
+            var origin = anchor ?? rect;
+            int startX = (int)Math.Floor((rect.X - origin.X) / tile);
+            int startY = (int)Math.Floor((rect.Y - origin.Y) / tile);
+            int endX = (int)Math.Ceiling((rect.Right - origin.X) / tile);
+            int endY = (int)Math.Ceiling((rect.Bottom - origin.Y) / tile);
             using (context.PushClip(rect))
             {
-                if ((long)tx * ty > 120_000)
+                if (Math.Ceiling(origin.Width / tile) * Math.Ceiling(origin.Height / tile) > 120_000)
                 {
                     context.FillRectangle(CheckerDark, rect);
                     return;
                 }
-                for (int y = 0; y < ty; y++)
-                    for (int x = 0; x < tx; x++)
+                for (int y = startY; y < endY; y++)
+                    for (int x = startX; x < endX; x++)
                         context.FillRectangle(((x + y) & 1) == 0 ? CheckerLight : CheckerDark,
-                            new Rect(rect.X + x * tile, rect.Y + y * tile,
-                                Math.Min(tile, rect.Right - (rect.X + x * tile)),
-                                Math.Min(tile, rect.Bottom - (rect.Y + y * tile))));
+                            new Rect(origin.X + x * tile, origin.Y + y * tile, tile, tile));
             }
         }
 
@@ -284,18 +336,22 @@ namespace PaintClone
             if (!dirty) return;
             dirty = false;
 
-            var composite = Document.Composite();
-            var pixels = Px.Get(composite);
-            using var frame = surface.Lock();
-            int rowBytes = Document.W * 4;
+            CopyToSurface(surface, Document.Composite());
+        }
+
+        private static void CopyToSurface(WriteableBitmap target, SD.Bitmap source)
+        {
+            var pixels = Px.Get(source);
+            using var frame = target.Lock();
+            int rowBytes = source.Width * 4;
             if (frame.RowBytes == rowBytes)
             {
                 Marshal.Copy(pixels, 0, frame.Address, pixels.Length);
             }
             else
             {
-                for (int y = 0; y < Document.H; y++)
-                    Marshal.Copy(pixels, y * Document.W, IntPtr.Add(frame.Address, y * frame.RowBytes), Document.W);
+                for (int y = 0; y < source.Height; y++)
+                    Marshal.Copy(pixels, y * source.Width, IntPtr.Add(frame.Address, y * frame.RowBytes), source.Width);
             }
         }
 

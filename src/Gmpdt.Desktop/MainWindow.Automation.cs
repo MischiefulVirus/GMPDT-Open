@@ -46,7 +46,7 @@ namespace PaintClone
                         EndInteractions();
                         CommitLayerOpacity();
                     }
-                    if (tab.Document.Dirty && !Boolean(args, "discard", false))
+                    if ((tab.Document.Dirty || gradient?.Document == tab.Document) && !Boolean(args, "discard", false))
                         throw new InvalidOperationException("Save the tab first or pass discard=true.");
                     RemoveDocument(tab);
                 }
@@ -135,7 +135,7 @@ namespace PaintClone
         {
             activeTool = ToolValues[(int)tool].ToString(),
             pendingEdit = (object)null,
-            gradientPending = false,
+            gradientPending = gradient != null,
             tabs = documents.Select((tab, index) => new
             {
                 index, name = tab.Document.Name, path = tab.Document.FilePath, width = tab.Document.W, height = tab.Document.H,
@@ -341,6 +341,7 @@ namespace PaintClone
 
         private void RefreshAutomationUi()
         {
+            if (gradient != null && gradient.Layer != doc?.Active) CancelGradient();
             view.Refresh();
             RebuildLayerList();
             SyncLayerControls();

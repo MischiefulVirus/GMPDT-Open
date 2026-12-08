@@ -449,6 +449,85 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Gradient_Previews_Before_Enter_And_Creates_One_Undoable_Edit()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var tools = window.FindControl<ListBox>("ToolBox");
+        var gradient = tools.Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == "Gradient");
+        ClickControl(window, gradient);
+        Assert.True(window.FindControl<StackPanel>("GradientOptions").IsVisible);
+        DragGradient(window, view, 200, 300, 600, 300);
+
+        Assert.True(State(window).GetProperty("gradientPending").GetBoolean());
+        Assert.False(view.Document.Dirty);
+        Assert.Single(view.Document.Hist);
+        Assert.Equal(-1, PixelAt(view, 100, 250));
+        var previewPoint = ToWindow(view, window, 100, 250);
+        using var frame = CaptureFrame(window);
+        Assert.Equal(0, frame.GetPixel((int)previewPoint.X, (int)previewPoint.Y).Red);
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.False(State(window).GetProperty("gradientPending").GetBoolean());
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 100, 250));
+        Assert.InRange(PixelAt(view, 400, 250) & 255, 126, 130);
+        Assert.Equal(-1, PixelAt(view, 700, 250));
+        Assert.Equal("Gradient", view.Document.Hist[view.Document.HI].Name);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 100, 250));
+    }
+
+    [AvaloniaFact]
+    public void Gradient_Modes_Mask_And_Editable_Handles_Use_The_Real_Tool()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        window.KeyPressQwerty(PhysicalKey.G, RawInputModifiers.None);
+        Assert.Equal("Gradient", State(window).GetProperty("activeTool").GetString());
+        Execute(window, "select_rectangle", new { x = 200, y = 200, width = 350, height = 200 });
+        var mode = window.FindControl<ComboBox>("GradientMode");
+
+        int[] samples = { 0, 126, 255, 180 };
+        for (int index = 0; index < samples.Length; index++)
+        {
+            mode.SelectedIndex = index;
+            DragGradient(window, view, 300, 300, 400, 300);
+            ClickButton(window, "Finish");
+            Assert.InRange(PixelAt(view, 250, 350) & 255, Math.Max(0, samples[index] - 2), Math.Min(255, samples[index] + 2));
+            Assert.Equal(-1, PixelAt(view, 100, 350));
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        }
+
+        mode.SelectedIndex = 0;
+        DragGradient(window, view, 300, 300, 400, 300, MouseButton.Right);
+        DragGradient(window, view, 400, 300, 500, 300);
+        ClickButton(window, "Finish");
+        Assert.Equal(-1, PixelAt(view, 250, 300));
+        Assert.InRange(PixelAt(view, 400, 300) & 255, 126, 130);
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 530, 300));
+
+        DragGradient(window, view, 300, 300, 400, 300);
+        int history = view.Document.HI;
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.False(State(window).GetProperty("gradientPending").GetBoolean());
+        Assert.True(view.Document.HasSel);
+        Assert.Equal(history, view.Document.HI);
+    }
+
+    private static void DragGradient(Window window, DocumentView view, int x0, int y0, int x1, int y1,
+        MouseButton button = MouseButton.Left)
+    {
+        var start = ToWindow(view, window, x0, y0);
+        var end = ToWindow(view, window, x1, y1);
+        window.MouseDown(start, button);
+        window.MouseMove(end, button == MouseButton.Right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton);
+        window.MouseUp(end, button);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
     public void Rectangle_Select_Then_Deselect_Keyboard()
     {
         using var s = new Session();

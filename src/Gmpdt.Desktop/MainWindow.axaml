@@ -178,6 +178,18 @@
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Image x:Name="CurrentToolIcon" Width="20" Height="20" />
         <TextBlock x:Name="CurrentTool" FontWeight="Bold" VerticalAlignment="Center" />
+        <StackPanel x:Name="GradientOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <ComboBox x:Name="GradientMode" Width="108" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnGradientModeChanged" AutomationProperties.Name="Gradient mode">
+            <ComboBoxItem Content="Linear" />
+            <ComboBoxItem Content="Reflected" />
+            <ComboBoxItem Content="Diamond" />
+            <ComboBoxItem Content="Radial" />
+          </ComboBox>
+          <Button x:Name="FinishGradientAction" Classes="workspaceAction" Tag="Finish" IsEnabled="False" Click="OnFinishGradient" />
+          <Button x:Name="CancelGradientAction" Classes="workspaceAction" Tag="Cancel" IsEnabled="False" Click="OnCancelGradient" />
+        </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="4">
           <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
           <TextBlock Text="Brush size" VerticalAlignment="Center" />

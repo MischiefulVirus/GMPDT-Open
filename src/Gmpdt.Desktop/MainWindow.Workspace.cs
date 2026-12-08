@@ -23,13 +23,13 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 3, 0, 1, 2, 4 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 3, 7, 0, 1, 2, 4 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
             "Rectangle Select", "Ellipse Select", "Paint Bucket", "Paintbrush", "Eraser", "Pencil", "Color Picker",
             "Add New Layer", "Delete Layer", "Duplicate Layer", "Move Layer Up", "Move Layer Down", "Merge Layer Down",
-            "Best Fit", "Zoom Out", "Zoom In", "Swap", "History", "Visible", "Palette"
+            "Best Fit", "Zoom Out", "Zoom In", "Swap", "History", "Visible", "Palette", "Gradient", "Finish", "Cancel"
         };
         private static readonly Lazy<Dictionary<string, IImage>> SharedWorkspaceIcons = new(LoadWorkspaceIcons);
         private static readonly Lazy<Bitmap> SharedColorWheel = new(BuildColorWheel);
@@ -72,7 +72,7 @@ namespace PaintClone
                     Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
-                ToolTip.SetTip(item, $"{name} ({"BEPFIRO"[index]})");
+                ToolTip.SetTip(item, $"{name} ({"BEPFIROG"[index]})");
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);
