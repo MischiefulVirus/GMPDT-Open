@@ -39,6 +39,7 @@
     <Compile Include="../../LargeRasterPreview.cs" Link="Linked/LargeRasterPreview.cs" />
     <Compile Include="../../LayerBlending.cs" Link="Linked/LayerBlending.cs" />
     <Compile Include="../../ObjectEffects.cs" Link="Linked/ObjectEffects.cs" />
+    <Compile Include="../../OraFile.cs" Link="Linked/OraFile.cs" />
     <Compile Include="../../PaletteFiles.cs" Link="Linked/PaletteFiles.cs" />
     <Compile Include="../../PaletteLibrary.cs" Link="Linked/PaletteLibrary.cs" />
     <Compile Include="../../PlatformPaths.cs" Link="Linked/PlatformPaths.cs" />

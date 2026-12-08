@@ -5,13 +5,13 @@ using System.Text.Json;
 
 namespace PaintClone
 {
-    internal sealed record BrushPreset(string Name, int Seed = 9421, float Grain = 0, float Scatter = 0,
+    public sealed record BrushPreset(string Name, int Seed = 9421, float Grain = 0, float Scatter = 0,
         float Rotation = 0, float RotationJitter = 0, bool FollowStroke = false,
         float TextureScale = 1, float WetMix = 0, float Taper = 0, bool DualColor = false,
         float Stabilization = .35f, int TipWidth = 0, int TipHeight = 0, byte[] Tip = null,
         int DefaultHardness = -1, float DefaultSize = 0, int DefaultSpacing = 0, float Opacity = 1)
     {
-        internal static readonly BrushPreset[] Builtins =
+        public static readonly BrushPreset[] Builtins =
         {
             new BrushPreset("Round", DefaultHardness: 75),
             new BrushPreset("Fine Inker", Taper: .56f, Stabilization: .60f, DefaultHardness: 100, DefaultSize: 3),
