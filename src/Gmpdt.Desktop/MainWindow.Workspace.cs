@@ -77,7 +77,6 @@ namespace PaintClone
             }
             SelectTool((int)PaintTool.Brush);
 
-            this.FindControl<Image>("DocumentIcon").Source = workspaceIcons["New"];
             this.FindControl<Image>("PaletteIcon").Source = workspaceIcons["Palette"];
             this.FindControl<Image>("ColorWheel").Source = SharedColorWheel.Value;
             view.FitCompleted += SyncZoom;
@@ -86,15 +85,14 @@ namespace PaintClone
 
         private void SyncHistory()
         {
-            if (doc == null) return;
             var history = this.FindControl<ListBox>("HistoryList");
-            var names = doc.Hist.Select(snapshot => snapshot.Name).ToArray();
+            var names = doc?.Hist.Select(snapshot => snapshot.Name).ToArray() ?? Array.Empty<string>();
             syncing = true;
             if (history.ItemsSource is not string[] previous || !previous.SequenceEqual(names))
                 history.ItemsSource = names;
-            history.SelectedIndex = doc.HI;
-            this.FindControl<Button>("UndoAction").IsEnabled = doc.HI > 0;
-            this.FindControl<Button>("RedoAction").IsEnabled = doc.HI + 1 < names.Length;
+            history.SelectedIndex = doc?.HI ?? -1;
+            this.FindControl<Button>("UndoAction").IsEnabled = doc?.HI > 0;
+            this.FindControl<Button>("RedoAction").IsEnabled = doc != null && doc.HI + 1 < names.Length;
             syncing = false;
         }
 
@@ -113,15 +111,25 @@ namespace PaintClone
             workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
             layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
 
-        private static Bitmap CreateLayerThumbnail(SD.Bitmap source)
+        private static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 49, 39);
+
+        private static Bitmap CreateThumbnail(SD.Bitmap source, int previewWidth, int previewHeight, bool checkerboard = false)
         {
-            using var thumbnail = Px.Make(49, 39);
-            float scale = Math.Min(49f / source.Width, 39f / source.Height);
+            using var thumbnail = Px.Make(previewWidth, previewHeight);
+            float scale = Math.Min((float)previewWidth / source.Width, (float)previewHeight / source.Height);
             int width = Math.Max(1, (int)(source.Width * scale)), height = Math.Max(1, (int)(source.Height * scale));
             using (var graphics = SD.Graphics.FromImage(thumbnail))
             {
+                if (checkerboard)
+                {
+                    graphics.Clear(SColor.FromArgb(60, 60, 60));
+                    using var light = new SD.SolidBrush(SColor.FromArgb(87, 87, 87));
+                    for (int y = 0; y < previewHeight; y += 8)
+                        for (int x = y % 16; x < previewWidth; x += 16)
+                            graphics.FillRectangle(light, x, y, 8, 8);
+                }
                 graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                graphics.DrawImage(source, new SD.Rectangle((49 - width) / 2, (39 - height) / 2, width, height));
+                graphics.DrawImage(source, new SD.Rectangle((previewWidth - width) / 2, (previewHeight - height) / 2, width, height));
             }
             using var stream = new MemoryStream();
             thumbnail.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
@@ -136,10 +144,16 @@ namespace PaintClone
 
         private void SyncZoom()
         {
-            if (doc == null) return;
+            var slider = this.FindControl<Slider>("ZoomSlider");
+            slider.IsEnabled = doc != null;
+            if (doc == null)
+            {
+                this.FindControl<TextBlock>("StatusRight").Text = "";
+                return;
+            }
             this.FindControl<TextBlock>("StatusRight").Text = $"{view.Zoom * 100:0}%";
             syncingZoom = true;
-            this.FindControl<Slider>("ZoomSlider").Value = Math.Log(view.Zoom / 0.02) / Math.Log(3200);
+            slider.Value = Math.Log(view.Zoom / 0.02) / Math.Log(3200);
             syncingZoom = false;
         }
 

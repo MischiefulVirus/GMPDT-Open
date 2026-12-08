@@ -17,28 +17,41 @@ namespace PaintClone
             if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("Arguments must be an object.");
             if (command == "get_state") return AutomationState();
             if (command == "list_effects") return AutomationEffects();
+            if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
             if (command == "new_image")
             {
                 var created = new Document(Integer(args, "width", 1, 20000), Integer(args, "height", 1, 20000),
                     !Boolean(args, "transparent", false));
                 created.Name = String(args, "name", "Untitled");
-                var previous = doc;
-                SetDocument(created);
-                previous?.Dispose();
+                AddDocument(created);
                 return new { name = created.Name, width = created.W, height = created.H };
             }
             if (command == "open_image")
             {
                 string path = LocalPath(args);
                 var opened = DocumentIo.Open(path);
-                var previous = doc;
-                SetDocument(opened);
-                previous?.Dispose();
+                AddDocument(opened);
                 return new { name = opened.Name, width = opened.W, height = opened.H };
             }
-            if (command == "get_preview") return AutomationPreview(Integer(args, "maxSize", 32, 1600, 900));
-
             if (doc == null) throw new InvalidOperationException("Open or create an image first.");
+            if (command == "get_preview") return AutomationPreview(Integer(args, "maxSize", 32, 1600, 900));
+            if (command is "select_tab" or "close_tab")
+            {
+                var tab = documents[Integer(args, "index", 0, documents.Count - 1)];
+                if (command == "select_tab") ActivateDocument(tab);
+                else
+                {
+                    if (tab == activeTab)
+                    {
+                        EndInteractions();
+                        CommitLayerOpacity();
+                    }
+                    if (tab.Document.Dirty && !Boolean(args, "discard", false))
+                        throw new InvalidOperationException("Save the tab first or pass discard=true.");
+                    RemoveDocument(tab);
+                }
+                return new { ok = true };
+            }
 
             switch (command)
             {
@@ -123,14 +136,11 @@ namespace PaintClone
             activeTool = ToolValues[(int)tool].ToString(),
             pendingEdit = (object)null,
             gradientPending = false,
-            tabs = doc == null ? Array.Empty<object>() : new object[]
+            tabs = documents.Select((tab, index) => new
             {
-                new
-                {
-                    index = 0, name = doc.Name, path = doc.FilePath, width = doc.W, height = doc.H,
-                    dirty = doc.Dirty, active = true
-                }
-            },
+                index, name = tab.Document.Name, path = tab.Document.FilePath, width = tab.Document.W, height = tab.Document.H,
+                dirty = tab.Document.Dirty, active = tab == activeTab,
+            }).ToArray(),
             layers = doc?.Layers.Select((layer, index) => new
             {
                 index, name = layer.Name, visible = layer.Visible, opacity = layer.Opacity,

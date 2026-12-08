@@ -80,6 +80,7 @@ namespace PaintClone
             layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
             layerOpacity.PointerCaptureLost += (_, _) => CommitLayerOpacity();
 
+            AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             KeyDown += OnWindowKeyDown;
             KeyUp += OnWindowKeyUp;
             Opened += (_, _) =>
@@ -88,15 +89,9 @@ namespace PaintClone
                 view.Focus();
                 UpdateStatus();
             };
-            Closing += (_, _) =>
-            {
-                automation?.Dispose();
-                doc?.Dispose();
-                doc = null;
-                view.DisposeSurface();
-            };
+            Closing += OnEditorClosing;
 
-            SetDocument(new Document(800, 600, true));
+            AddDocument(new Document(800, 600, true));
             automation = new AutomationServer(this);
         }
 
@@ -138,6 +133,8 @@ namespace PaintClone
             view.SelectionPreview = null;
             view.DisposeSurface();
             view.Fit(shrinkOnly: true);
+            this.FindControl<TextBlock>("EmptyDocumentStrip").IsVisible = doc == null;
+            this.FindControl<TextBlock>("StatusPosition").Text = "";
             View.Refresh();
             RebuildLayerList();
             SyncHistory();
@@ -158,17 +155,17 @@ namespace PaintClone
 
         private void RebuildLayerList()
         {
-            if (doc == null) return;
             syncing = true;
-            var rows = doc.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
             var list = this.FindControl<ListBox>("LayerList");
-            list.ItemsSource = rows;
-            list.SelectedIndex = Math.Clamp(doc.Layers.Count - 1 - doc.Cur, 0, rows.Length - 1);
+            list.ItemsSource = doc?.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
+            list.SelectedIndex = doc == null ? -1 : doc.Layers.Count - 1 - doc.Cur;
             syncing = false;
         }
 
         private void SyncLayerControls()
         {
+            this.FindControl<StackPanel>("LayerControls").IsEnabled = doc != null;
+            layerOpacityDirty = false;
             if (doc == null) return;
             syncing = true;
             var layer = doc.Active;
@@ -176,25 +173,20 @@ namespace PaintClone
             this.FindControl<ComboBox>("BlendBox").SelectedIndex = (int)layer.Blend;
             this.FindControl<CheckBox>("LayerVisible").IsChecked = layer.Visible;
             syncing = false;
-            layerOpacityDirty = false;
         }
 
         private void UpdateTitle()
         {
-            if (doc == null) return;
-            string name = doc.Name + (doc.Dirty ? "*" : "");
-            Title = $"{name} - GMPDT";
-            this.FindControl<TextBlock>("DocumentName").Text = name;
-            this.FindControl<TextBlock>("DocumentSize").Text = $"{doc.W} × {doc.H}";
+            Title = doc == null ? "GMPDT" : $"{doc.Name}{(doc.Dirty ? "*" : "")} - GMPDT";
+            RefreshDocumentTab(activeTab);
         }
 
         private void UpdateStatus()
         {
-            if (doc == null) return;
-            this.FindControl<TextBlock>("StatusLeft").Text = ToolNames[(int)tool];
-            var selection = doc.HasSel ? doc.SelBounds() : default;
-            this.FindControl<TextBlock>("StatusSelection").Text = doc.HasSel ? $"Selection: {selection.Width} × {selection.Height}" : "";
-            this.FindControl<TextBlock>("StatusSize").Text = $"{doc.W} × {doc.H}";
+            this.FindControl<TextBlock>("StatusLeft").Text = doc == null ? "" : ToolNames[(int)tool];
+            var selection = doc?.HasSel == true ? doc.SelBounds() : default;
+            this.FindControl<TextBlock>("StatusSelection").Text = doc?.HasSel == true ? $"Selection: {selection.Width} × {selection.Height}" : "";
+            this.FindControl<TextBlock>("StatusSize").Text = doc == null ? "" : $"{doc.W} × {doc.H}";
             SyncZoom();
         }
 
@@ -742,8 +734,9 @@ namespace PaintClone
         private async void OnResize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (doc == null) return;
+            var document = doc;
             var size = await Dialogs.SizePicker(this, "Resize Image", doc.W, doc.H);
-            if (size is not { } target) return;
+            if (size is not { } target || doc != document) return;
             doc.Resize(target.Width, target.Height);
             view.Fit();
             view.Refresh();
@@ -753,8 +746,9 @@ namespace PaintClone
         private async void OnCanvasSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (doc == null) return;
+            var document = doc;
             var size = await Dialogs.SizePicker(this, "Canvas Size", doc.W, doc.H);
-            if (size is not { } target) return;
+            if (size is not { } target || doc != document) return;
             doc.CanvasSize(target.Width, target.Height, 1, 1);
             view.Fit();
             view.Refresh();
@@ -787,27 +781,39 @@ namespace PaintClone
         // ------------------------------------------------------------ effects
         private async Task ApplyEffect(Effect effect)
         {
-            if (doc == null) return;
+            var tab = activeTab;
+            if (tab == null) return;
             var values = await Dialogs.EffectParameters(this, effect);
-            if (values == null) return;
-            var source = Px.Get(doc.Active.Bmp);
+            if (values == null || !documents.Contains(tab)) return;
+            var document = tab.Document;
+            var layer = document.Active;
+            var snapshot = document.Hist[document.HI];
+            int width = document.W, height = document.H;
+            var source = Px.Get(layer.Bmp);
             this.FindControl<TextBlock>("StatusLeft").Text = $"Applying {effect.Name}…";
             try
             {
-                var result = await Task.Run(() => effect.Run(source, doc.W, doc.H, values));
+                var result = await Task.Run(() => effect.Run(source, width, height, values));
+                if (!documents.Contains(tab)) return;
+                if (document.Active != layer || document.Hist[document.HI] != snapshot ||
+                    (activeTab == tab && painting))
+                {
+                    await Dialogs.Info(this, "Effect Cancelled", "The document changed while the effect was running.");
+                    return;
+                }
                 if (result == null || result.Length != source.Length)
                 {
                     await Dialogs.Info(this, "Effect Failed", "The effect did not produce a full-size image.");
                     return;
                 }
-                result = doc.ApplyMask(source, result);
-                Px.Set(doc.Active.Bmp, result);
-                doc.Commit(effect.Name);
-                view.Refresh();
+                result = document.ApplyMask(source, result);
+                Px.Set(layer.Bmp, result);
+                document.Commit(effect.Name);
+                if (activeTab != tab) RefreshDocumentTab(tab);
             }
             catch (Exception error)
             {
-                await Dialogs.Info(this, "Effect Failed", error.Message);
+                if (!windowClosed) await Dialogs.Info(this, "Effect Failed", error.Message);
             }
             finally
             {
@@ -836,13 +842,11 @@ namespace PaintClone
 
         private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            if (doc != null && !await Dialogs.Confirm(this, "New Image", "Close the current image without saving a copy?"))
-                return;
-            var size = await Dialogs.SizePicker(this, "New Image", 1024, 768);
+            var size = await Dialogs.NewImage(this);
             if (size is not { } target) return;
             try
             {
-                SetDocument(new Document(target.Width, target.Height, true));
+                AddDocument(new Document(target.Width, target.Height, target.White));
             }
             catch (Exception error)
             {
@@ -857,73 +861,97 @@ namespace PaintClone
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "Open Image or OpenRaster",
-                AllowMultiple = false,
+                AllowMultiple = true,
                 FileTypeFilter = OpenTypes(),
             });
-            if (files == null || files.Count == 0) return;
-            string path = files[0].TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
-            if (!DocumentIo.CanOpen(path))
+            foreach (var file in files)
             {
-                await Dialogs.Info(this, "Unsupported Format", "This file type cannot be opened. Choose a raster image or an OpenRaster (.ora) file.");
-                return;
-            }
-            try
-            {
-                var loaded = await Task.Run(() => DocumentIo.Open(path));
-                SetDocument(loaded);
-            }
-            catch (Exception error)
-            {
-                await Dialogs.Info(this, "Open Failed", error.Message);
+                if (windowClosed) return;
+                string path = file.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path)) continue;
+                try
+                {
+                    if (!DocumentIo.CanOpen(path)) throw new NotSupportedException($"GMPDT cannot open {Path.GetFileName(path)}.");
+                    AddDocument(await Task.Run(() => DocumentIo.Open(path)));
+                }
+                catch (Exception error)
+                {
+                    if (!windowClosed) await Dialogs.Info(this, "Open Failed", error.Message);
+                }
             }
         }
 
         private async void OnSave(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(false);
         private async void OnSaveAs(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(true);
 
-        private async Task SaveAsync(bool saveAs)
+        private Task<bool> SaveAsync(bool saveAs) => SaveDocumentAsync(doc, saveAs);
+
+        private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
         {
-            if (doc == null) return;
-            string path = doc.FilePath;
-            if (saveAs || string.IsNullOrEmpty(path))
+            if (document == null) return false;
+            string path = document.FilePath;
+            bool layeredOnly = document.Layers.Count > 1;
+            if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !IsOpenRaster(path)))
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = "Save Image",
-                    SuggestedFileName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(doc.Name) ? "Untitled" : doc.Name),
+                    SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
-                    FileTypeChoices = SaveTypes(),
+                    FileTypeChoices = layeredOnly ? SaveTypes().Take(1).ToArray() : SaveTypes(),
                 });
-                if (file == null) return;
+                if (file == null) return false;
                 path = file.TryGetLocalPath();
-                if (string.IsNullOrEmpty(path)) return;
+                if (string.IsNullOrEmpty(path)) return false;
                 if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".ora";
+            }
+            var tab = documents.Find(item => item.Document == document);
+            if (tab == null) return false;
+            if (document.Layers.Count > 1 && !IsOpenRaster(path))
+            {
+                await Dialogs.Info(this, "Save Layered Image", "Use .ora to save all layers, or choose Export to write a flattened copy.");
+                return false;
             }
             if (!DocumentIo.CanSave(Path.GetExtension(path)))
             {
                 await Dialogs.Info(this, "Unsupported Format", "Choose OpenRaster or one of the listed image formats.");
-                return;
+                return false;
             }
             try
             {
-                await Task.Run(() => DocumentIo.Save(doc, path));
-                UpdateTitle();
-                this.FindControl<TextBlock>("StatusLeft").Text = "Saved " + Path.GetFileName(path);
+                if (IsOpenRaster(path)) DocumentIo.Save(document, path);
+                else
+                {
+                    DocumentIo.Export(document.Composite(), path);
+                    document.FilePath = path;
+                    document.Name = Path.GetFileName(path);
+                    document.MarkSaved();
+                }
+                if (tab == activeTab)
+                {
+                    UpdateTitle();
+                    this.FindControl<TextBlock>("StatusLeft").Text = "Saved " + Path.GetFileName(path);
+                }
+                else RefreshDocumentTab(tab);
+                return true;
             }
             catch (Exception error)
             {
                 await Dialogs.Info(this, "Save Failed", error.Message);
+                return false;
             }
         }
 
+        private static bool IsOpenRaster(string path) => Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase);
+
         private async void OnExport(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            if (doc == null) return;
+            var document = doc;
+            if (document == null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Export Flattened Image",
-                SuggestedFileName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(doc.Name) ? "Untitled" : doc.Name),
+                SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 DefaultExtension = "png",
                 FileTypeChoices = SaveTypes().Skip(1).ToArray(),
             });
@@ -931,18 +959,16 @@ namespace PaintClone
             string path = file.TryGetLocalPath();
             if (string.IsNullOrEmpty(path)) return;
             if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
+            if (!documents.Any(tab => tab.Document == document)) return;
             try
             {
-                await Task.Run(() =>
-                {
-                    using var flat = Px.Clone(doc.Composite());
-                    DocumentIo.Export(flat, path);
-                });
-                this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
+                using var flat = Px.Clone(document.Composite());
+                await Task.Run(() => DocumentIo.Export(flat, path));
+                if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }
             catch (Exception error)
             {
-                await Dialogs.Info(this, "Export Failed", error.Message);
+                if (!windowClosed) await Dialogs.Info(this, "Export Failed", error.Message);
             }
         }
 
@@ -1004,6 +1030,7 @@ namespace PaintClone
                     case Key.N: OnNew(this, null); e.Handled = true; return;
                     case Key.O: await OpenAsync(); e.Handled = true; return;
                     case Key.S: await SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;
+                    case Key.W: e.Handled = true; await RequestTabCloseAsync(activeTab); return;
                     case Key.A: OnSelectAll(this, null); e.Handled = true; return;
                     case Key.D: Deselect(); e.Handled = true; return;
                     case Key.I when e.KeyModifiers == KeyModifiers.Control: OnInvertSelection(this, null); e.Handled = true; return;
@@ -1040,12 +1067,5 @@ namespace PaintClone
             this.FindControl<ListBox>("ToolBox").SelectedIndex = Array.IndexOf(WorkspaceToolOrder, index);
         }
 
-        protected override void OnClosed(EventArgs e)
-        {
-            doc?.Dispose();
-            doc = null;
-            view.DisposeSurface();
-            base.OnClosed(e);
-        }
     }
 }

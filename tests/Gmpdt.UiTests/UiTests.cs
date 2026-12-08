@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -37,8 +38,22 @@ public class UiTests
             Dispatcher.UIThread.RunJobs();
         }
 
-        public void Dispose() => Window.Close();
+        public void Dispose()
+        {
+            foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (!Window.IsVisible) return;
+            int count = State(Window).GetProperty("tabs").GetArrayLength();
+            for (int index = count - 1; index >= 0; index--)
+                Execute(Window, "close_tab", new { index, discard = true });
+            Window.Close();
+        }
     }
+
+    private static JsonElement Execute(MainWindow window, string command, object args = null) =>
+        JsonSerializer.SerializeToElement(window.ExecuteAutomation(command, JsonSerializer.SerializeToElement(args ?? new { })));
+
+    private static JsonElement State(MainWindow window) => Execute(window, "get_state");
 
     private static Point ToWindow(DocumentView view, Window window, float ix, float iy)
     {
@@ -91,6 +106,17 @@ public class UiTests
     private static void ClickButton(Window window, string name) => ClickControl(window,
         window.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == name));
 
+    private static Window OpenDialog(Window owner, string title)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var dialog = Assert.Single(owner.OwnedWindows, window => window.Title == title);
+        using var frame = dialog.CaptureRenderedFrame();
+        return dialog;
+    }
+
+    private static void ClickDialogButton(Window dialog, string label) => ClickControl(dialog,
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, label)));
+
     [AvaloniaFact]
     public void Window_Shows_Document_With_Layout()
     {
@@ -112,6 +138,95 @@ public class UiTests
         Assert.True(Origin(tools).X < Origin(view).X && Origin(view).X < Origin(history).X);
         Assert.True(Origin(history).Y < Origin(layers).Y && Origin(layers).Y < Origin(colors).Y);
         Assert.True(Origin(window.FindControl<StackPanel>("ActionStrip")).Y < Origin(tools).Y);
+    }
+
+    [AvaloniaFact]
+    public void New_Image_Tab_Keeps_Pixels_History_And_Viewport_Per_Document()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var first = view.Document;
+        var point = ToWindow(view, window, 400, 300);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        var firstPixel = PixelAt(view, 400, 300);
+        Assert.NotEqual(-1, firstPixel);
+        Assert.True(first.Dirty);
+        ClickButton(window, "Zoom In");
+        var viewport = (view.Zoom, view.PanX, view.PanY);
+
+        window.KeyPressQwerty(PhysicalKey.N, RawInputModifiers.Control);
+        var dialog = OpenDialog(window, "New Image");
+        dialog.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = 1;
+        ClickDialogButton(dialog, "OK");
+        Assert.NotSame(first, view.Document);
+        Assert.Equal(0, PixelAt(view, 400, 300));
+        Assert.Equal(2, State(window).GetProperty("tabs").GetArrayLength());
+
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Assert.Same(first, view.Document);
+        Assert.Equal(viewport, (view.Zoom, view.PanX, view.PanY));
+        Assert.Equal(firstPixel, PixelAt(view, 400, 300));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 400, 300));
+
+        ClickButton(window, "Untitled");
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.NotSame(first, view.Document);
+        Assert.Equal(0, PixelAt(view, 400, 300));
+        Assert.Single(view.Document.Hist);
+    }
+
+    [AvaloniaFact]
+    public void Open_Tab_Close_Can_Cancel_Then_Save_Without_Losing_The_Other_Tab()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var first = s.View.Document;
+        string path = Path.Combine(Path.GetTempPath(), $"gmpdt-tabs-{Guid.NewGuid():N}.png");
+        try
+        {
+            using (var bitmap = Px.Make(32, 24)) DocumentIo.Export(bitmap, path);
+            Execute(window, "open_image", new { path });
+            var opened = s.View.Document;
+            Assert.NotSame(first, opened);
+            Assert.Equal(32, opened.W);
+            window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+            Assert.True(opened.Dirty);
+            Assert.Throws<InvalidOperationException>(() => Execute(window, "close_tab", new { index = 1 }));
+
+            window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+            ClickDialogButton(OpenDialog(window, "Unsaved changes"), "Cancel");
+            Assert.Same(opened, s.View.Document);
+
+            ClickButton(window, "Close " + Path.GetFileName(path));
+            ClickDialogButton(OpenDialog(window, "Unsaved changes"), "Save");
+            Assert.Same(first, s.View.Document);
+            Assert.Equal(1, State(window).GetProperty("tabs").GetArrayLength());
+            using var saved = DocumentIo.Open(path);
+            Assert.Equal(unchecked((int)0xff000000), saved.Active.Bmp.GetPixel(0, 0).ToArgb());
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void Dirty_Tab_Discard_Clears_The_Empty_Editor_And_Window_Close_Can_Cancel()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        window.Close();
+        ClickDialogButton(OpenDialog(window, "Unsaved changes"), "Cancel");
+        Assert.True(window.IsVisible);
+        Assert.True(s.View.Document.Dirty);
+
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        ClickDialogButton(OpenDialog(window, "Unsaved changes"), "Discard");
+        Assert.Null(s.View.Document);
+        Assert.Equal(0, State(window).GetProperty("tabs").GetArrayLength());
+        Assert.True(window.FindControl<TextBlock>("EmptyDocumentStrip").IsVisible);
+        Assert.Empty(window.FindControl<ListBox>("HistoryList").Items);
     }
 
     [AvaloniaFact]

@@ -10,6 +10,8 @@ using Avalonia.Media;
 
 namespace PaintClone
 {
+    internal enum SaveDecision { Cancel, Save, Discard }
+
     internal static class Dialogs
     {
         private static Window Shell(string title, double width, double height)
@@ -76,6 +78,28 @@ namespace PaintClone
             return result;
         }
 
+        public static async Task<SaveDecision> ConfirmSave(Window owner, string name)
+        {
+            var window = Shell("Unsaved changes", 450, 152);
+            var save = Button("Save", true);
+            var discard = Button("Discard");
+            var cancel = Button("Cancel");
+            cancel.IsCancel = true;
+            var buttons = Buttons(cancel, null);
+            buttons.Children.Insert(0, discard);
+            buttons.Children.Insert(0, save);
+            var panel = new StackPanel { Spacing = 14, Margin = new Thickness(18) };
+            panel.Children.Add(new TextBlock { Text = $"Save changes to {name}?", TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(buttons);
+            window.Content = panel;
+            SaveDecision result = SaveDecision.Cancel;
+            save.Click += (_, _) => { result = SaveDecision.Save; window.Close(); };
+            discard.Click += (_, _) => { result = SaveDecision.Discard; window.Close(); };
+            cancel.Click += (_, _) => window.Close();
+            await window.ShowDialog(owner);
+            return result;
+        }
+
         public static async Task<string> Prompt(Window owner, string title, string label, string initial)
         {
             var window = Shell(title, 420, 210);
@@ -98,7 +122,17 @@ namespace PaintClone
         public static async Task<(int Width, int Height)?> SizePicker(Window owner, string title,
             int width, int height, int max = 20000)
         {
-            var window = Shell(title, 380, 230);
+            var size = await ImageSizePicker(owner, title, width, height, max, chooseBackground: false);
+            return size is { } selected ? (selected.Width, selected.Height) : null;
+        }
+
+        public static Task<(int Width, int Height, bool White)?> NewImage(Window owner) =>
+            ImageSizePicker(owner, "New Image", 800, 600, 20000, chooseBackground: true);
+
+        private static async Task<(int Width, int Height, bool White)?> ImageSizePicker(Window owner, string title,
+            int width, int height, int max, bool chooseBackground)
+        {
+            var window = Shell(title, 380, chooseBackground ? 265 : 230);
             var w = new NumericUpDown { Minimum = 1, Maximum = max, Value = Math.Clamp(width, 1, max), Increment = 1 };
             var h = new NumericUpDown { Minimum = 1, Maximum = max, Value = Math.Clamp(height, 1, max), Increment = 1 };
             var ok = Button("OK", true);
@@ -119,14 +153,26 @@ namespace PaintClone
             Grid.SetColumn(h, 1);
             Grid.SetRow(h, 1);
             grid.Children.Add(h);
+            ComboBox background = null;
+            if (chooseBackground)
+            {
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                background = new ComboBox { ItemsSource = new[] { "White", "Transparent" }, SelectedIndex = 0 };
+                var label = new TextBlock { Text = "Background", VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetRow(label, 2);
+                Grid.SetRow(background, 2);
+                Grid.SetColumn(background, 1);
+                grid.Children.Add(label);
+                grid.Children.Add(background);
+            }
             var panel = new StackPanel { Spacing = 12, Margin = new Thickness(18) };
             panel.Children.Add(grid);
             panel.Children.Add(Buttons(ok, cancel));
             window.Content = panel;
-            (int, int)? result = null;
+            (int, int, bool)? result = null;
             ok.Click += (_, _) =>
             {
-                result = ((int)(w.Value ?? 1), (int)(h.Value ?? 1));
+                result = ((int)(w.Value ?? 1), (int)(h.Value ?? 1), background?.SelectedIndex != 1);
                 window.Close();
             };
             cancel.Click += (_, _) => window.Close();

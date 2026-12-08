@@ -139,12 +139,23 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Eraser. The headless tests and Linux X11 session verified width changes and antialiasing against
   painted pixels. Linux continues to use its round-dab renderer.
 - [ ] **Remaining workspace differences.** The WinForms brush browser, full tool grid and
-  tool-specific options, multiple thumbnail tabs, and extended palette and theme controls remain
-  open. Linux uses a single document header, inline layer properties, and its native window frame.
+  tool-specific options, and extended palette and theme controls remain open. Linux uses inline
+  layer properties and its native window frame.
 - [ ] **Remaining brush options.** WinForms preset collections and stroke previews, custom tips,
   dynamics, hardness, spacing, patterns, stabilization, brush blend modes, and selection clipping
   controls remain open. Linux keeps its existing opacity slider for Paintbrush, Pencil and Paint
   Bucket.
+- [x] **Document tabs.** The 54-unit strip now uses the WinForms thumbnail and tab sizes from
+  [`WorkspaceUi.cs`](../WorkspaceUi.cs). New and Open add tabs, and each tab retains its own
+  content, history, selection, zoom and pan. The tab strip supports clicks and Ctrl+Tab /
+  Ctrl+Shift+Tab. Dirty tabs prompt for Save, Discard or Cancel. X11 checks exercised the native
+  Open picker, New dialog, keyboard switching, independent pixels and history, all three dirty-tab
+  choices, and PNG save readback. Headless tests also verified transparent New, viewport restoration,
+  cancellation on window close, and the empty workspace after closing the last document.
+- [ ] **Remaining document behavior.** Linux uses a scrollable tab strip in place of WinForms
+  ToolStrip overflow and opens files through the picker or automation. Startup file arguments and
+  drag-and-drop remain open. Linux uses a separate Export command for flattened copies of
+  multilayer files. Exact tab rendering and platform picker behavior still need Windows comparison.
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
   `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
   runtime and screenshot comparison still requires a running Windows build.
@@ -153,8 +164,6 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
   makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
-- **Single document.** The Avalonia shell edits one document at a time (the Windows app has tabs).
-  `select_tab`/`close_tab` are not implemented.
 - **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring; brush tips,
   spacing patterns, pressure/dynamics, text and shape tools, and the gradient tool are not exposed in
   the UI. MCP `paint_stroke` and a linear-only `draw_gradient` are available.
@@ -162,7 +171,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
   size; there is no system clipboard image interop or drag-and-drop.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
-  `open_image`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
+  `open_image`, `select_tab`, `close_tab`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
   `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,
   `list_effects`. Other tool names return an explicit “Unknown editor command” error. Plugin,
   palette, text/shape/warp/QR/newsprint and timelapse automation tools are not wired to the Linux UI.

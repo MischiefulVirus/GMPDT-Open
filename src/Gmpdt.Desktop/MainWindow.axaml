@@ -30,6 +30,10 @@
     <Style Selector="Button.workspaceAction:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="#303030" />
     </Style>
+    <Style Selector="Border.documentTab.selected">
+      <Setter Property="Background" Value="#303030" />
+      <Setter Property="BorderBrush" Value="#DADADA" />
+    </Style>
     <Style Selector="ToggleButton.brushOption">
       <Setter Property="Width" Value="29" />
       <Setter Property="Height" Value="27" />
@@ -98,6 +102,7 @@
         <MenuItem Header="Save _As…" InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
         <MenuItem Header="_Export…" Click="OnExport" />
         <Separator />
+        <MenuItem Header="_Close" InputGesture="Ctrl+W" Click="OnCloseDocument" />
         <MenuItem Header="E_xit" Click="OnExit" />
       </MenuItem>
       <MenuItem Header="_Edit">
@@ -242,16 +247,13 @@
       <DockPanel Grid.Column="2">
         <Border DockPanel.Dock="Top" Height="54" Background="#000000"
                 BorderBrush="#363636" BorderThickness="0,0,0,1">
-          <Border Background="#303030" BorderBrush="#DADADA" BorderThickness="0,0,0,2" Margin="4,4,0,0"
-                  HorizontalAlignment="Left" MinWidth="170" MaxWidth="280" Padding="8,3">
-            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-              <Image x:Name="DocumentIcon" Width="20" Height="20" />
-              <StackPanel Spacing="2">
-                <TextBlock x:Name="DocumentName" TextTrimming="CharacterEllipsis" MaxWidth="220" FontWeight="Bold" />
-                <TextBlock x:Name="DocumentSize" Foreground="#AAAAAA" FontSize="11" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
+          <Panel>
+            <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="#AAAAAA"
+                       Margin="8,0" VerticalAlignment="Center" />
+            <ScrollViewer x:Name="DocumentTabScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="DocumentTabs" Orientation="Horizontal" Margin="8,0" Spacing="6" />
+            </ScrollViewer>
+          </Panel>
         </Border>
         <local:DocumentView x:Name="View" />
       </DockPanel>
@@ -271,7 +273,7 @@
         </DockPanel>
         <DockPanel Grid.Row="1">
           <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Layers" />
-          <StackPanel DockPanel.Dock="Bottom" Background="#101010" Margin="5,0">
+          <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="#101010" Margin="5,0">
             <StackPanel Orientation="Horizontal" Height="33">
               <Button Classes="workspaceAction" Tag="Add New Layer" Click="OnAddLayer" />
               <Button Classes="workspaceAction" Tag="Delete Layer" Click="OnDeleteLayer" />

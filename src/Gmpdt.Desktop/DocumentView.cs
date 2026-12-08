@@ -62,6 +62,15 @@ namespace PaintClone
         public Rect ImageRect => Document == null ? default
             : new Rect(PanX, PanY, Document.W * Zoom, Document.H * Zoom);
 
+        internal (double Zoom, double PanX, double PanY)? Viewport => fitPending ? null : (Zoom, PanX, PanY);
+
+        internal void RestoreViewport((double Zoom, double PanX, double PanY) viewport)
+        {
+            fitPending = false;
+            (Zoom, PanX, PanY) = viewport;
+            InvalidateVisual();
+        }
+
         public void Fit(bool shrinkOnly = false)
         {
             fitPending = true;
