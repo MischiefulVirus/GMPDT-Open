@@ -28,11 +28,13 @@ namespace PaintClone
         private static readonly IPen RingShadow = new Pen(new SolidColorBrush(Color.Parse("#202020")), 1);
         private static readonly IPen GradientOutline = new Pen(Brushes.Black, 3);
         private static readonly IPen GradientLine = new Pen(Brushes.White, 1);
+        private static readonly IPen CurveGuide = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0));
 
         private WriteableBitmap surface;
-        private WriteableBitmap gradientSurface;
-        private SD.Rectangle gradientBounds;
+        private WriteableBitmap editSurface;
+        private SD.Rectangle editBounds;
         private (PointF Start, PointF End)? gradientGuide;
+        private (PointF[] Points, bool Curve)? lineGuide;
         private bool dirty = true;
         private bool fitPending = true;
         private bool fitShrinkOnly;
@@ -98,24 +100,39 @@ namespace PaintClone
             InvalidateVisual();
         }
 
-        internal void SetGradientFrame(SD.Bitmap image, SD.Rectangle bounds)
+        internal void SetLineGuide(PointF[] points, bool curve)
         {
-            var size = new PixelSize(image.Width, image.Height);
-            if (gradientSurface == null || gradientSurface.PixelSize != size)
-            {
-                gradientSurface?.Dispose();
-                gradientSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
-            }
-            gradientBounds = bounds;
-            CopyToSurface(gradientSurface, image);
+            lineGuide = (points, curve);
             InvalidateVisual();
         }
 
-        internal void ClearGradientFrame()
+        internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size)
         {
-            gradientSurface?.Dispose();
-            gradientSurface = null;
+            var image = ImageRect;
+            var visible = new SD.Rectangle(0, 0, (int)Bounds.Width, (int)Bounds.Height);
+            var imageBounds = SD.Rectangle.Round(new SD.RectangleF((float)image.X, (float)image.Y, (float)image.Width, (float)image.Height));
+            return CanvasViewport.TryCreate(visible, imageBounds, Document.W, Document.H, 262144, out bounds, out size);
+        }
+
+        internal void SetEditFrame(SD.Bitmap image, SD.Rectangle bounds)
+        {
+            var size = new PixelSize(image.Width, image.Height);
+            if (editSurface == null || editSurface.PixelSize != size)
+            {
+                editSurface?.Dispose();
+                editSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+            }
+            editBounds = bounds;
+            CopyToSurface(editSurface, image);
+            InvalidateVisual();
+        }
+
+        internal void ClearEditFrame()
+        {
+            editSurface?.Dispose();
+            editSurface = null;
             gradientGuide = null;
+            lineGuide = null;
             InvalidateVisual();
         }
 
@@ -206,13 +223,13 @@ namespace PaintClone
             DrawCheckerboard(context, imageRect);
             EnsureSurface();
             if (surface != null) context.DrawImage(surface, imageRect);
-            if (gradientSurface != null)
+            if (editSurface != null)
             {
-                var bounds = gradientBounds;
+                var bounds = editBounds;
                 var destination = new Rect(PanX + bounds.X * Zoom, PanY + bounds.Y * Zoom, bounds.Width * Zoom, bounds.Height * Zoom);
                 // The preview is a complete composite for this region, including any transparency.
                 DrawCheckerboard(context, destination, imageRect);
-                context.DrawImage(gradientSurface, destination);
+                context.DrawImage(editSurface, destination);
             }
             context.DrawRectangle(null, Border, imageRect);
 
@@ -235,6 +252,19 @@ namespace PaintClone
                 context.DrawEllipse(Brushes.Black, GradientLine, start, 4, 4);
                 if (start != end) context.DrawEllipse(Brushes.Black, GradientLine, end, 4, 4);
             }
+            if (lineGuide is { } line)
+            {
+                if (line.Curve)
+                {
+                    context.DrawLine(CurveGuide, ToScreen(line.Points[0]), ToScreen(line.Points[2]));
+                    context.DrawLine(CurveGuide, ToScreen(line.Points[1]), ToScreen(line.Points[3]));
+                }
+                for (int index = 0; index < (line.Curve ? 4 : 2); index++)
+                {
+                    var handle = ToScreen(line.Points[index]);
+                    context.DrawRectangle(Brushes.Black, GradientLine, new Rect(handle.X - 4, handle.Y - 4, 8, 8));
+                }
+            }
 
             if (ShowBrushCursor && pointerInside && BrushRadius > 0 && imageRect.Contains(pointer))
             {
@@ -243,6 +273,8 @@ namespace PaintClone
                 context.DrawEllipse(null, Ring, pointer, r, r);
             }
         }
+
+        private Point ToScreen(PointF point) => new(PanX + point.X * Zoom, PanY + point.Y * Zoom);
 
         private StreamGeometry GetSelectionGeometry()
         {

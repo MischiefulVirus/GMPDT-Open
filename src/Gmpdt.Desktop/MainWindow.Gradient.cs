@@ -49,7 +49,7 @@ namespace PaintClone
             gradient.ReleaseButton = rightButton ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
             e.Pointer.Capture(view);
             view.SetGradientGuide(gradient.Start, gradient.End);
-            SyncGradientActions();
+            SyncCanvasEditActions();
         }
 
         private static bool NearGradientHandle(SD.PointF handle, SD.PointF point, float radius) =>
@@ -83,25 +83,22 @@ namespace PaintClone
 
             if (current.Preview == null)
             {
-                var image = view.ImageRect;
-                var visible = new SD.Rectangle(0, 0, (int)view.Bounds.Width, (int)view.Bounds.Height);
-                var imageBounds = SD.Rectangle.Round(new SD.RectangleF((float)image.X, (float)image.Y, (float)image.Width, (float)image.Height));
-                if (!CanvasViewport.TryCreate(visible, imageBounds, doc.W, doc.H, 262144, out var bounds, out var size)) return;
+                if (!view.TryEditPreviewViewport(out var bounds, out var size)) return;
                 current.Preview = new GradientPreview(doc, bounds, size);
             }
 
             var (first, second) = GradientColors(current);
             using var frame = current.Preview.Render(current.Start, current.End, GradientModeIndex, first, second);
-            view.SetGradientFrame(frame, current.Preview.Bounds);
+            view.SetEditFrame(frame, current.Preview.Bounds);
         }
 
         private (int First, int Second) GradientColors(PendingGradient current) => current.Reverse
             ? (secondary.ToArgb(), primary.ToArgb()) : (primary.ToArgb(), secondary.ToArgb());
 
-        private void SyncGradientActions()
+        private void SyncCanvasEditActions()
         {
-            this.FindControl<Button>("FinishGradientAction").IsEnabled = gradient != null;
-            this.FindControl<Button>("CancelGradientAction").IsEnabled = gradient != null;
+            this.FindControl<Button>("FinishEditAction").IsEnabled = HasCanvasDraft;
+            this.FindControl<Button>("CancelEditAction").IsEnabled = HasCanvasDraft;
         }
 
         private void FinishGradient()
@@ -120,22 +117,22 @@ namespace PaintClone
             if (current == null) return;
             gradient = null;
             current.Preview?.Dispose();
-            view.ClearGradientFrame();
-            SyncGradientActions();
+            view.ClearEditFrame();
+            SyncCanvasEditActions();
             if (current.Pointer?.Captured == view) current.Pointer.Capture(null);
         }
 
         private void OnGradientModeChanged(object sender, SelectionChangedEventArgs e) => RefreshGradientPreview();
 
-        private void OnFinishGradient(object sender, RoutedEventArgs e)
+        private void OnFinishEdit(object sender, RoutedEventArgs e)
         {
-            FinishGradient();
+            FinishCanvasDraft();
             view.Focus();
         }
 
-        private void OnCancelGradient(object sender, RoutedEventArgs e)
+        private void OnCancelEdit(object sender, RoutedEventArgs e)
         {
-            CancelGradient();
+            CancelCanvasDraft();
             view.Focus();
         }
     }

@@ -15,20 +15,20 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, Gradient }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, Gradient, Line }
 
     public sealed partial class MainWindow : Window
     {
         private static readonly PaintTool[] ToolValues =
         {
             PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
-            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.Gradient,
+            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.Gradient, PaintTool.Line,
         };
 
         private static readonly string[] ToolNames =
         {
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
-            "Color Picker", "Rectangle Select", "Ellipse Select", "Gradient",
+            "Color Picker", "Rectangle Select", "Ellipse Select", "Gradient", "Line",
         };
 
         private readonly DocumentView view;
@@ -77,9 +77,10 @@ namespace PaintClone
             view.PointerCaptureLost += (_, _) =>
             {
                 if (gradient != null) gradient.Pointer = null;
+                ReleaseLine();
                 EndInteractions();
             };
-            view.SizeChanged += (_, _) => CancelGradient();
+            view.SizeChanged += (_, _) => CancelCanvasDraft();
 
             var layerOpacity = this.FindControl<Slider>("LayerOpacity");
             layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
@@ -131,7 +132,7 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
-            CancelGradient();
+            CancelCanvasDraft();
             if (doc != null) doc.Changed -= OnDocumentChanged;
             doc = document;
             if (doc != null) doc.Changed += OnDocumentChanged;
@@ -151,7 +152,7 @@ namespace PaintClone
 
         private void OnDocumentChanged()
         {
-            CancelGradient();
+            CancelCanvasDraft();
             View.Refresh();
             RebuildLayerList();
             SyncHistory();
@@ -210,6 +211,7 @@ namespace PaintClone
             this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
             this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
             RefreshGradientPreview();
+            RefreshLinePreview();
         }
 
         private static IBrush ToBrush(SColor color) =>
@@ -226,12 +228,14 @@ namespace PaintClone
         {
             if (syncing) return;
             if (this.FindControl<ListBox>("ToolBox").SelectedItem is not ListBoxItem { Tag: int index }) return;
-            if (tool != ToolValues[index]) FinishGradient();
+            if (tool != ToolValues[index]) FinishCanvasDraft();
             tool = ToolValues[index];
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
-            this.FindControl<StackPanel>("BrushOptions").IsVisible = HasBrushOptions;
+            this.FindControl<StackPanel>("BrushOptions").IsVisible = HasWidthOptions;
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
+            this.FindControl<StackPanel>("LineOptions").IsVisible = tool == PaintTool.Line;
+            this.FindControl<StackPanel>("CanvasEditActions").IsVisible = tool is PaintTool.Gradient or PaintTool.Line;
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
             view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
             view.RefreshCursor();
@@ -239,7 +243,7 @@ namespace PaintClone
             if (IsVisible) view.Focus();
         }
 
-        private bool HasBrushOptions => tool is PaintTool.Brush or PaintTool.Eraser;
+        private bool HasWidthOptions => tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Line;
 
         private void OnSizeChanged(object sender, NumericUpDownValueChangedEventArgs e)
         {
@@ -247,6 +251,7 @@ namespace PaintClone
             {
                 brushSize = (double)size;
                 if (view != null) UpdateBrushSize();
+                RefreshLinePreview();
             }
         }
 
@@ -261,7 +266,11 @@ namespace PaintClone
 
         private void OnIncreaseBrushSize(object sender, Avalonia.Interactivity.RoutedEventArgs e) => ChangeBrushSize(1);
 
-        private void OnBrushAntialiasClick(object sender, Avalonia.Interactivity.RoutedEventArgs e) => view.Focus();
+        private void OnBrushAntialiasClick(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            RefreshLinePreview();
+            view.Focus();
+        }
 
         private void OnOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
         {
@@ -295,7 +304,7 @@ namespace PaintClone
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed))
             {
-                CancelGradient();
+                CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
@@ -303,17 +312,24 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
-            bool rightGradient = tool == PaintTool.Gradient && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
-            if (!properties.IsLeftButtonPressed && !rightGradient) return;
+            bool rightEdit = tool is PaintTool.Gradient or PaintTool.Line && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
+            if (!properties.IsLeftButtonPressed && !rightEdit) return;
             var image = view.ToImage(point);
-            if (image is not { } at) return;
+            if (image is not { } at)
+            {
+                FinishLine();
+                return;
+            }
             view.Focus();
             e.Handled = true;
 
             switch (tool)
             {
+                case PaintTool.Line:
+                    BeginLine(e, at, rightEdit);
+                    break;
                 case PaintTool.Gradient:
-                    BeginGradient(e, at, rightGradient);
+                    BeginGradient(e, at, rightEdit);
                     break;
                 case PaintTool.Brush:
                 case PaintTool.Eraser:
@@ -341,6 +357,12 @@ namespace PaintClone
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
             if (doc == null) return;
+            if (lineDraft?.Pointer == e.Pointer)
+            {
+                MoveLine(point, e.KeyModifiers);
+                e.Handled = true;
+                return;
+            }
             if (gradient?.Pointer == e.Pointer)
             {
                 MoveGradient(point, e.KeyModifiers);
@@ -374,6 +396,14 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (lineDraft?.Pointer == e.Pointer && lineDraft.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
+            {
+                MoveLine(e.GetPosition(view), e.KeyModifiers);
+                ReleaseLine();
+                e.Pointer.Capture(null);
+                e.Handled = true;
+                return;
+            }
             if (gradient?.Pointer == e.Pointer && gradient.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
             {
                 MoveGradient(e.GetPosition(view), e.KeyModifiers);
@@ -394,7 +424,7 @@ namespace PaintClone
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || gradient != null) return;
+            if (doc == null || HasCanvasDraft) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -419,7 +449,7 @@ namespace PaintClone
             painting = true;
             strokeOriginal = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
             strokeGraphics = SD.Graphics.FromImage(doc.Active.Bmp);
-            strokeGraphics.SmoothingMode = HasBrushOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
+            strokeGraphics.SmoothingMode = HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
                 ? SD.Drawing2D.SmoothingMode.AntiAlias
                 : SD.Drawing2D.SmoothingMode.None;
             strokeGraphics.CompositingMode = tool == PaintTool.Eraser
@@ -568,7 +598,7 @@ namespace PaintClone
             if (syncing || doc == null) return;
             int index = this.FindControl<ListBox>("LayerList").SelectedIndex;
             if (index < 0) return;
-            CancelGradient();
+            CancelCanvasDraft();
             doc.Cur = Math.Clamp(doc.Layers.Count - 1 - index, 0, doc.Layers.Count - 1);
             SyncLayerControls();
             view.Refresh();
@@ -1010,7 +1040,7 @@ namespace PaintClone
 
         private void Zoom(double factor)
         {
-            CancelGradient();
+            CancelCanvasDraft();
             view.ZoomAt(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), factor);
             view.RefreshCursor();
             UpdateStatus();
@@ -1018,14 +1048,14 @@ namespace PaintClone
 
         private void OnFit(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            CancelGradient();
+            CancelCanvasDraft();
             view.Fit();
             UpdateStatus();
         }
 
         private void OnActualSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            CancelGradient();
+            CancelCanvasDraft();
             view.SetActualSize(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2));
             view.RefreshCursor();
             UpdateStatus();
@@ -1044,7 +1074,7 @@ namespace PaintClone
         {
             if (e.Source is TextBox) return;
             bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-            if (HasBrushOptions && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
+            if (HasWidthOptions && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
             {
                 int step = control ? 5 : 1;
                 ChangeBrushSize(e.Key == Key.OemOpenBrackets ? -step : step);
@@ -1083,10 +1113,11 @@ namespace PaintClone
                 case Key.G: SelectTool((int)PaintTool.Gradient); e.Handled = true; break;
                 case Key.I: SelectTool(4); e.Handled = true; break;
                 case Key.R: SelectTool(5); e.Handled = true; break;
-                case Key.O: SelectTool(6); e.Handled = true; break;
+                case Key.S: SelectTool((int)(tool == PaintTool.RectSelect ? PaintTool.EllipseSelect : PaintTool.RectSelect)); e.Handled = true; break;
+                case Key.O: SelectTool((int)PaintTool.Line); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
-                case Key.Enter when gradient != null: FinishGradient(); e.Handled = true; break;
-                case Key.Escape when gradient != null: CancelGradient(); e.Handled = true; break;
+                case Key.Enter when HasCanvasDraft: FinishCanvasDraft(); e.Handled = true; break;
+                case Key.Escape when HasCanvasDraft: CancelCanvasDraft(); e.Handled = true; break;
                 case Key.Escape: Deselect(); e.Handled = true; break;
                 case Key.Delete when e.KeyModifiers == KeyModifiers.None: OnEraseSelection(this, null); e.Handled = true; break;
                 case Key.Back when e.KeyModifiers == KeyModifiers.None: OnFillSelection(this, null); e.Handled = true; break;

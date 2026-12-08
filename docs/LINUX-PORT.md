@@ -159,6 +159,17 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   uses a larger asynchronous preview and can use Direct3D acceleration. The Linux MCP
   `draw_gradient` command remains linear-only. Windows runtime appearance and responsiveness
   still need comparison.
+- [x] **Line and Bézier curve.** The original Line icon follows the painting tools, and O opens
+  the first supported tool from the WinForms Shapes shortcut group. The options strip offers
+  Straight and Bézier curve modes, width, antialiasing, and all five line styles. Shift snaps the
+  initial drag in 45° steps. Endpoints and curve control points remain editable until Finish or
+  Enter. Cancel or Escape discards the draft. Preview and commit respect the active selection,
+  and the commit creates one Line history entry. The running X11 editor verified clipping, Shift
+  snapping, both Bézier control handles, pixel readback, Cancel, and undo. Headless UI tests also
+  checked visible dashed gaps. S cycles the available Rectangle and Ellipse selection tools.
+- [ ] **Remaining shape behavior.** The wider Shapes family and editable vector shape layers
+  remain open. Linux uses the drawing shim's flat caps for dashed lines, including their two end
+  caps. Exact antialiasing and dash appearance still need a Windows runtime comparison.
 - [x] **Document tabs.** The 54-unit strip now uses the WinForms thumbnail and tab sizes from
   [`WorkspaceUi.cs`](../WorkspaceUi.cs). New and Open add tabs, and each tab retains its own
   content, history, selection, zoom and pan. The tab strip supports clicks and Ctrl+Tab /
@@ -184,7 +195,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
   makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
 - **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring. Brush tips,
-  spacing patterns, pressure/dynamics, text and shape tools are not exposed in the UI. MCP
+  spacing patterns, pressure/dynamics, text and the remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas

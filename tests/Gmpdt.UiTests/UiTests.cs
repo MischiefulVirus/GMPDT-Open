@@ -458,7 +458,7 @@ public class UiTests
         var gradient = tools.Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == "Gradient");
         ClickControl(window, gradient);
         Assert.True(window.FindControl<StackPanel>("GradientOptions").IsVisible);
-        DragGradient(window, view, 200, 300, 600, 300);
+        DragCanvas(window, view, 200, 300, 600, 300);
 
         Assert.True(State(window).GetProperty("gradientPending").GetBoolean());
         Assert.False(view.Document.Dirty);
@@ -493,7 +493,7 @@ public class UiTests
         for (int index = 0; index < samples.Length; index++)
         {
             mode.SelectedIndex = index;
-            DragGradient(window, view, 300, 300, 400, 300);
+            DragCanvas(window, view, 300, 300, 400, 300);
             ClickButton(window, "Finish");
             Assert.InRange(PixelAt(view, 250, 350) & 255, Math.Max(0, samples[index] - 2), Math.Min(255, samples[index] + 2));
             Assert.Equal(-1, PixelAt(view, 100, 350));
@@ -501,14 +501,14 @@ public class UiTests
         }
 
         mode.SelectedIndex = 0;
-        DragGradient(window, view, 300, 300, 400, 300, MouseButton.Right);
-        DragGradient(window, view, 400, 300, 500, 300);
+        DragCanvas(window, view, 300, 300, 400, 300, MouseButton.Right);
+        DragCanvas(window, view, 400, 300, 500, 300);
         ClickButton(window, "Finish");
         Assert.Equal(-1, PixelAt(view, 250, 300));
         Assert.InRange(PixelAt(view, 400, 300) & 255, 126, 130);
         Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 530, 300));
 
-        DragGradient(window, view, 300, 300, 400, 300);
+        DragCanvas(window, view, 300, 300, 400, 300);
         int history = view.Document.HI;
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Assert.False(State(window).GetProperty("gradientPending").GetBoolean());
@@ -516,15 +516,81 @@ public class UiTests
         Assert.Equal(history, view.Document.HI);
     }
 
-    private static void DragGradient(Window window, DocumentView view, int x0, int y0, int x1, int y1,
-        MouseButton button = MouseButton.Left)
+    private static void DragCanvas(Window window, DocumentView view, int x0, int y0, int x1, int y1,
+        MouseButton button = MouseButton.Left, RawInputModifiers modifiers = RawInputModifiers.None)
     {
         var start = ToWindow(view, window, x0, y0);
         var end = ToWindow(view, window, x1, y1);
-        window.MouseDown(start, button);
-        window.MouseMove(end, button == MouseButton.Right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton);
-        window.MouseUp(end, button);
+        window.MouseDown(start, button, modifiers);
+        var pressed = button == MouseButton.Right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton;
+        window.MouseMove(end, pressed | modifiers);
+        window.MouseUp(end, button, modifiers);
         Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public void Line_Preview_And_Commit_Respect_Selection_And_Shift_Snapping()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        Execute(window, "select_rectangle", new { x = 300, y = 260, width = 200, height = 100 });
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        Assert.Equal("Line", State(window).GetProperty("activeTool").GetString());
+        DragCanvas(window, view, 200, 300, 570, 325, modifiers: RawInputModifiers.Shift);
+
+        Assert.Equal("Line", State(window).GetProperty("pendingEdit").GetProperty("name").GetString());
+        Assert.False(view.Document.Dirty);
+        Assert.Equal(-1, PixelAt(view, 400, 300));
+        using var frame = CaptureFrame(window);
+        var inside = ToWindow(view, window, 400, 300);
+        var outside = ToWindow(view, window, 250, 300);
+        Assert.InRange(frame.GetPixel((int)inside.X, (int)inside.Y).Red, (byte)0, (byte)64);
+        Assert.Equal(255, frame.GetPixel((int)outside.X, (int)outside.Y).Red);
+
+        int history = view.Document.HI;
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal(history + 1, view.Document.HI);
+        Assert.Equal("Line", view.Document.Hist[view.Document.HI].Name);
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 400, 300));
+        Assert.Equal(-1, PixelAt(view, 250, 300));
+        Assert.Equal(-1, PixelAt(view, 400, 314));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 400, 300));
+        Assert.True(view.Document.HasSel);
+    }
+
+    [AvaloniaFact]
+    public void Bezier_Control_Handle_Modifies_The_Curve_And_Line_Style_Can_Be_Changed()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var tools = window.FindControl<ListBox>("ToolBox");
+        ClickControl(window, tools.Items.OfType<ListBoxItem>().Single(item => AutomationProperties.GetName(item) == "Line"));
+        var mode = window.FindControl<ComboBox>("LineMode");
+        mode.SelectedIndex = 1;
+        window.FindControl<NumericUpDown>("BrushSize").Value = 8;
+        DragCanvas(window, view, 200, 300, 600, 300);
+        DragCanvas(window, view, 333, 300, 333, 160);
+        ClickButton(window, "Finish");
+        Assert.InRange(PixelAt(view, 333, 238) & 255, 0, 32);
+        Assert.Equal(-1, PixelAt(view, 333, 300));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 333, 238));
+
+        mode.SelectedIndex = 0;
+        window.FindControl<ComboBox>("LineStyle").SelectedIndex = 1;
+        DragCanvas(window, view, 200, 300, 600, 300);
+        ClickButton(window, "Finish");
+        var dashedPixels = Px.Get(view.Document.Active.Bmp).AsSpan(300 * view.Document.W + 220, 350).ToArray();
+        Assert.Contains(-1, dashedPixels);
+        Assert.Contains(unchecked((int)0xff000000), dashedPixels);
+
+        DragCanvas(window, view, 200, 350, 600, 350);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.Equal(JsonValueKind.Null, State(window).GetProperty("pendingEdit").ValueKind);
+        Assert.Equal(-1, PixelAt(view, 400, 350));
     }
 
     [AvaloniaFact]
@@ -568,7 +634,8 @@ public class UiTests
         var curve = ToWindow(view, window, x - 85, y - 57);
         var imageEdge = ToWindow(view, window, x, 0);
 
-        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         using var preview = CaptureFrame(window);

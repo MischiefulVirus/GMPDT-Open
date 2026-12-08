@@ -221,7 +221,7 @@ namespace PaintClone
             if (tab == null || tabDialogOpen || !documents.Contains(tab)) return;
             if (tab == activeTab)
             {
-                FinishGradient();
+                FinishCanvasDraft();
                 EndInteractions();
                 CommitLayerOpacity();
             }
@@ -254,7 +254,7 @@ namespace PaintClone
                 e.Cancel = true;
                 return;
             }
-            FinishGradient();
+            FinishCanvasDraft();
             EndInteractions();
             CommitLayerOpacity();
             var dirtyTabs = documents.Where(tab => tab.Document.Dirty).ToArray();
@@ -282,7 +282,7 @@ namespace PaintClone
         {
             windowClosed = true;
             automation?.Dispose();
-            CancelGradient();
+            CancelCanvasDraft();
             if (doc != null) doc.Changed -= OnDocumentChanged;
             view.Document = doc = null;
             view.DisposeSurface();

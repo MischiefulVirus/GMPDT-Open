@@ -187,8 +187,6 @@
             <ComboBoxItem Content="Diamond" />
             <ComboBoxItem Content="Radial" />
           </ComboBox>
-          <Button x:Name="FinishGradientAction" Classes="workspaceAction" Tag="Finish" IsEnabled="False" Click="OnFinishGradient" />
-          <Button x:Name="CancelGradientAction" Classes="workspaceAction" Tag="Cancel" IsEnabled="False" Click="OnCancelGradient" />
         </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="4">
           <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
@@ -209,6 +207,25 @@
                   ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
           <Button Classes="workspaceAction" Content="+" Click="OnIncreaseBrushSize"
                   ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
+        </StackPanel>
+        <StackPanel x:Name="LineOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <ComboBox x:Name="LineMode" Width="116" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnLineOptionChanged" AutomationProperties.Name="Line type">
+            <ComboBoxItem Content="Straight" />
+            <ComboBoxItem Content="Bézier curve" />
+          </ComboBox>
+          <ComboBox x:Name="LineStyle" Width="125" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    SelectionChanged="OnLineOptionChanged" AutomationProperties.Name="Line style">
+            <ComboBoxItem Content="Solid line" />
+            <ComboBoxItem Content="Dashed" />
+            <ComboBoxItem Content="Dotted" />
+            <ComboBoxItem Content="Dash dot" />
+            <ComboBoxItem Content="Dash dot dot" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="CanvasEditActions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <Button x:Name="FinishEditAction" Classes="workspaceAction" Tag="Finish" IsEnabled="False" Click="OnFinishEdit" />
+          <Button x:Name="CancelEditAction" Classes="workspaceAction" Tag="Cancel" IsEnabled="False" Click="OnCancelEdit" />
         </StackPanel>
         <StackPanel x:Name="PaintOpacityOptions" Orientation="Horizontal" Spacing="6">
           <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
