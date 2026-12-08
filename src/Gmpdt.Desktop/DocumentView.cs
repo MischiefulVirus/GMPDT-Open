@@ -12,7 +12,7 @@ using Avalonia.Platform;
 namespace PaintClone
 {
     /// <summary>Zoomable, pannable canvas rendering the document composite.</summary>
-    internal sealed class DocumentView : Control
+    public sealed class DocumentView : Control
     {
         private static readonly IBrush Backdrop = new SolidColorBrush(Color.Parse("#151515"));
         private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#9a9a9a"));
