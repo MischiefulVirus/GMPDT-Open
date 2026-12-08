@@ -635,7 +635,7 @@ public class UiTests
         var window = s.Window;
         var view = s.View;
         window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
-        window.FindControl<ComboBox>("ShapePreset").SelectedIndex = 2;
+        window.FindControl<ComboBox>("ShapePreset").SelectedIndex = 3;
         Assert.Equal("Ellipse", State(window).GetProperty("activeTool").GetString());
         ClickButton(window, "#F70808");
         ClickButton(window, "Swap");
@@ -654,6 +654,55 @@ public class UiTests
         Assert.Equal(-1, PixelAt(view, 380, 480));
         window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
         Assert.Equal(-1, PixelAt(view, 380, 320));
+    }
+
+    [AvaloniaFact]
+    public void Rounded_Rectangle_Uses_The_WinForms_Radius_And_Clamps_It_For_Small_Bounds()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        for (int index = 0; index < 3; index++) window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        Assert.Equal("RoundedRectangle", State(window).GetProperty("activeTool").GetString());
+        var preset = window.FindControl<ComboBox>("ShapePreset");
+        Assert.Equal("Rounded Rectangle", ((ComboBoxItem)preset.SelectedItem).Content);
+        ClickButton(window, "#F70808");
+        ClickButton(window, "Swap");
+        ClickButton(window, "#000000");
+        var fill = window.FindControl<ComboBox>("ShapeFill");
+        fill.SelectedIndex = 2;
+        DragCanvas(window, view, 200, 200, 380, 320);
+
+        Assert.Equal("Rounded Rectangle", State(window).GetProperty("pendingEdit").GetProperty("name").GetString());
+        using var preview = CaptureFrame(window);
+        var center = ToWindow(view, window, 260, 260);
+        Assert.Equal(new SKColor(247, 8, 8), preview.GetPixel((int)center.X, (int)center.Y));
+        Assert.Equal(-1, PixelAt(view, 260, 260));
+
+        ClickButton(window, "Finish");
+        Assert.Equal("Rounded Rectangle", view.Document.Hist[view.Document.HI].Name);
+        Assert.Equal(unchecked((int)0xfff70808), PixelAt(view, 260, 260));
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 260, 200));
+        Assert.Equal(-1, PixelAt(view, 202, 202));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(-1, PixelAt(view, 260, 260));
+
+        fill.SelectedIndex = 1;
+        DragCanvas(window, view, 200, 220, 300, 240);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal(-1, PixelAt(view, 200, 220));
+        Assert.Equal(unchecked((int)0xff000000), PixelAt(view, 215, 222));
+        Assert.Equal(-1, PixelAt(view, 215, 242));
+
+        window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
+        Assert.Equal("Ellipse", State(window).GetProperty("activeTool").GetString());
+        preset.SelectedIndex = 2;
+        window.Width = window.MinWidth;
+        using var compactFrame = CaptureFrame(window);
+        var cancel = window.FindControl<Button>("CancelEditAction");
+        var rightEdge = cancel.TranslatePoint(new Point(cancel.Bounds.Width, 0), window);
+        Assert.NotNull(rightEdge);
+        Assert.InRange(rightEdge.Value.X, 0, window.Bounds.Width);
     }
 
     [AvaloniaFact]

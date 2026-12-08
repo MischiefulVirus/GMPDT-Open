@@ -68,9 +68,9 @@ namespace PaintClone
 
         private PendingShape shapeDraft;
         private bool IsCurve => this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
-        private bool IsShapeTool => tool is PaintTool.Line or PaintTool.Rectangle or PaintTool.Ellipse;
+        private bool IsShapeTool => tool is PaintTool.Line or PaintTool.Rectangle or PaintTool.RoundedRectangle or PaintTool.Ellipse;
         private bool HasCanvasDraft => gradient != null || shapeDraft != null;
-        private static readonly PaintTool[] ShapeTools = { PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse };
+        private static readonly PaintTool[] ShapeTools = { PaintTool.Line, PaintTool.Rectangle, PaintTool.RoundedRectangle, PaintTool.Ellipse };
 
         private void OnShapePresetChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -208,8 +208,24 @@ namespace PaintClone
             }
 
             using var path = new SD2D.GraphicsPath();
-            if (current.Tool == PaintTool.Rectangle) path.AddRectangle(current.Bounds);
-            else path.AddEllipse(current.Bounds);
+            var bounds = current.Bounds;
+            switch (current.Tool)
+            {
+                case PaintTool.Rectangle:
+                    path.AddRectangle(bounds);
+                    break;
+                case PaintTool.RoundedRectangle:
+                    float diameter = Math.Min(40f, Math.Min(bounds.Width, bounds.Height));
+                    path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+                    path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+                    path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+                    path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+                    path.CloseFigure();
+                    break;
+                case PaintTool.Ellipse:
+                    path.AddEllipse(bounds);
+                    break;
+            }
             int fill = this.FindControl<ComboBox>("ShapeFill").SelectedIndex;
             if (fill >= 1)
             {

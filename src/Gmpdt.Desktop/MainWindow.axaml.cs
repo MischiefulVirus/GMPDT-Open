@@ -15,20 +15,20 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, Gradient, Line, Rectangle, Ellipse }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, Gradient, Line, Rectangle, Ellipse, RoundedRectangle }
 
     public sealed partial class MainWindow : Window
     {
         private static readonly PaintTool[] ToolValues =
         {
             PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
-            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse,
+            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
         };
 
         private static readonly string[] ToolNames =
         {
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
-            "Color Picker", "Rectangle Select", "Ellipse Select", "Gradient", "Line", "Rectangle", "Ellipse",
+            "Color Picker", "Rectangle Select", "Ellipse Select", "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
         };
 
         private readonly DocumentView view;
@@ -329,6 +329,7 @@ namespace PaintClone
             switch (tool)
             {
                 case PaintTool.Rectangle:
+                case PaintTool.RoundedRectangle:
                 case PaintTool.Ellipse:
                 case PaintTool.Line:
                     BeginShape(e, at, rightEdit);
