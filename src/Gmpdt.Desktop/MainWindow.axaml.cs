@@ -416,13 +416,11 @@ namespace PaintClone
                 return;
             }
             SColor color = tool == PaintTool.Eraser
-                ? SColor.FromArgb(alpha, 0, 0, 0)
+                ? SColor.FromArgb(0, 0, 0, 0)
                 : SColor.FromArgb(alpha, primary.R, primary.G, primary.B);
-            if (brushSize >= 6)
+            if (brushSize >= 6 && tool != PaintTool.Eraser)
             {
-                SColor softColor = tool == PaintTool.Eraser
-                    ? SColor.FromArgb((int)(alpha * 0.3), 0, 0, 0)
-                    : SColor.FromArgb((int)(alpha * 0.3), primary.R, primary.G, primary.B);
+                SColor softColor = SColor.FromArgb((int)(alpha * 0.3), primary.R, primary.G, primary.B);
                 using var soft = new SD.SolidBrush(softColor);
                 float outer = radius * 1.35f;
                 strokeGraphics.FillEllipse(soft, at.X - outer, at.Y - outer, outer * 2, outer * 2);
@@ -466,7 +464,7 @@ namespace PaintClone
             {
                 if (region[i] == 0) continue;
                 if (doc.Mask != null && doc.Mask[i] == 0) continue;
-                pixels[i] = Px.Over(color, pixels[i]);
+                pixels[i] = Px.Over(pixels[i], color);
             }
             Px.Set(doc.Active.Bmp, pixels);
             doc.Touch();

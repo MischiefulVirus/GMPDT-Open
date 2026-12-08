@@ -212,6 +212,77 @@ public class UiTests
         Assert.Equal(0, (pasted[5] >> 24) & 255);
     }
 
+    private static void DragLine(Session s, float x1, float y1, float x2, float y2)
+    {
+        var p1 = ToWindow(s.View, s.Window, x1, y1);
+        var p2 = ToWindow(s.View, s.Window, x2, y2);
+        s.Window.MouseDown(p1, MouseButton.Left);
+        s.Window.MouseMove(new Point((p1.X + p2.X) / 2, (p1.Y + p2.Y) / 2), RawInputModifiers.LeftMouseButton);
+        s.Window.MouseMove(p2, RawInputModifiers.LeftMouseButton);
+        s.Window.MouseUp(p2, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public void Eraser_Removes_Painted_Stroke()
+    {
+        using var s = new Session();
+        var c = CenterOf(s.View);
+        int cx = (int)c.X, cy = (int)c.Y;
+        int before = PixelAt(s.View, cx, cy);
+
+        DragLine(s, c.X - 40, c.Y, c.X + 40, c.Y);
+        Assert.NotEqual(before, PixelAt(s.View, cx, cy));
+
+        s.Window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
+        DragLine(s, c.X - 40, c.Y, c.X + 40, c.Y);
+        Assert.Equal(0, (PixelAt(s.View, cx, cy) >> 24) & 255);
+    }
+
+    [AvaloniaFact]
+    public void Pencil_Click_Paints_A_Pixel()
+    {
+        using var s = new Session();
+        var c = CenterOf(s.View);
+        int before = PixelAt(s.View, (int)c.X, (int)c.Y);
+        s.Window.KeyPressQwerty(PhysicalKey.P, RawInputModifiers.None);
+        var p = ToWindow(s.View, s.Window, c.X, c.Y);
+        s.Window.MouseDown(p, MouseButton.Left);
+        s.Window.MouseUp(p, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(before, PixelAt(s.View, (int)c.X, (int)c.Y));
+    }
+
+    [AvaloniaFact]
+    public void Paint_Bucket_Fills_White_Background()
+    {
+        using var s = new Session();
+        var c = CenterOf(s.View);
+        s.Window.KeyPressQwerty(PhysicalKey.F, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        var p = ToWindow(s.View, s.Window, c.X, c.Y);
+        s.Window.MouseDown(p, MouseButton.Left);
+        s.Window.MouseUp(p, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        int filled = PixelAt(s.View, 3, 3);
+        Assert.Equal(unchecked((int)0xFF000000), filled);
+    }
+
+    [Fact]
+    public void Flood_Fill_Core_Marks_White_Region()
+    {
+        using var doc = new Document(64, 64, true);
+        var pixels = Px.Get(doc.Active.Bmp);
+        Assert.Equal(-1, pixels[0]);
+        var region = Px.Flood(pixels, 64, 64, 32, 32, 0, true);
+        Assert.Equal(255, region[0]);
+        int color = unchecked((int)0xFF000000);
+        for (int i = 0; i < pixels.Length; i++)
+            if (region[i] != 0) pixels[i] = Px.Over(pixels[i], color);
+        Px.Set(doc.Active.Bmp, pixels);
+        Assert.Equal(color, Px.Get(doc.Active.Bmp)[0]);
+    }
+
     [Fact]
     public void Ora_RoundTrip_Preserves_Layers_And_Pixels()
     {
