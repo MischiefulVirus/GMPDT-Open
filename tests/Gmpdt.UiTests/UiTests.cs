@@ -218,8 +218,7 @@ public class UiTests
         string path = Path.Combine(Path.GetTempPath(), "gmpdt-test-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
-            using (var flat = doc.Composite())
-                DocumentIo.Export(flat, path);
+            DocumentIo.Export(doc.Composite(), path);
             using var loaded = DocumentIo.Open(path);
             Assert.Equal(32, loaded.W);
             Assert.Equal(24, loaded.H);

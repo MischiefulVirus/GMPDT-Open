@@ -171,7 +171,7 @@ static class Program
         }
         catch (TimeoutException)
         {
-            throw new InvalidOperationException("The editor did not respond. Enable Automation > Enable local MCP control in GMPDT.");
+            throw new InvalidOperationException("The editor did not respond. Start GMPDT and retry.");
         }
 
         using var reader = new StreamReader(pipe, Utf8, false, 4096, true);
@@ -186,9 +186,18 @@ static class Program
 
     private static int FindEditor()
     {
-        var processes = Process.GetProcessesByName("GMPDT").Concat(Process.GetProcessesByName("PaintClone")).ToArray();
+        string[] names = OperatingSystem.IsWindows()
+            ? new[] { "GMPDT", "PaintClone" }
+            : new[] { "GMPDT.Linux", "GMPDT" };
+        var processes = names.SelectMany(Process.GetProcessesByName).ToArray();
         try
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                if (processes.Length == 1) return processes[0].Id;
+                if (processes.Length > 1) throw new InvalidOperationException("Multiple GMPDT windows are running. Pass --pid.");
+                throw new InvalidOperationException("Start GMPDT.Linux first, or pass --pid.");
+            }
             string exe = Path.Combine(AppContext.BaseDirectory, "GMPDT.exe");
             string legacy = Path.Combine(AppContext.BaseDirectory, "PaintClone.exe");
             int[] matching = processes.Where(p =>
