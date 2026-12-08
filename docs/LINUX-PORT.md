@@ -89,9 +89,10 @@ Additional manual/integration checks on the running window:
 
 - App launches and renders on a Hyprland/Wayland session; menus, toolbar, canvas, layer panel,
   status bar and zoom indicator are visible and laid out correctly.
-- MCP end-to-end over the Linux pipe: `get_state`, `paint_stroke`, `sample_pixel`, `get_preview`,
-  `apply_effect` (“Invert Colors”, sampled result `#FF00FFFF`), `save_as` to ORA, `open_image`
-  back, `save_as` to PNG, `add_layer`, `set_layer` (opacity/blend), `select_rectangle`,
+- MCP end-to-end over the Linux pipe: `get_state`, `get_preview`, `paint_stroke` (color verified by
+  `sample_pixel`), `draw_gradient`, `apply_effect` (“Invert Colors”, sampled `#FF00FFFF`; “Drop
+  Shadow”), `save_as` to ORA, `open_image` back, `save_as` to PNG, `new_image`, `add_layer`,
+  `select_layer`, `set_layer` (opacity/blend), `select_rectangle` (dashed outline visible),
   `clear_selection`, `resize_canvas`, `history undo`.
 - Effects/adjustment menus are populated from the engine: 214 effects were reported by
   `list_effects` in this build.
