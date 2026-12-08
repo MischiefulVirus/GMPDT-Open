@@ -156,6 +156,14 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   shows the pane and a 45% startup fit versus the reference's 44%. Preset opacity is applied in the
   renderer without resetting the user control. The full library, imported tips, stabilization,
   live clipped brush preview, and dynamics UI remain open.
+- [x] **Lasso and Magic Wand.** The Tools grid shows the original-style glyphs after Rectangle
+  and Ellipse Select. S cycles all four. Freehand lasso uses a polygon preview; Magic Wand uses
+  the shared flood selection with the default tolerance and active-layer sampling. Selection edits
+  preserve the saved state and can be undone. Wand tolerance, sampling, and mode UI remain open.
+- [x] **Studio workspace controls.** WinForms-style panel placement is the default. Studio can
+  hide Tools or Inspector, select Wide Canvas, and restore the default arrangement. Headless
+  tests verified real canvas width changes, restoring widths, and resetting the layout.
+  Studio changes are currently in-session only; named/persistent layouts and undocking are open.
 - [x] **Gradient tool.** The original Gradient icon appears after Paint Bucket in the Tools grid.
   The G shortcut and Linear, Reflected, Diamond and Radial options follow the WinForms tool.
   A drag starts a preview with adjustable endpoints. Shift snaps direction in 45° steps, and a
@@ -253,7 +261,7 @@ current Brushes milestone was not part of that run.
 - **Simplified painting UI.** A first subset of three brush presets is exposed. Imported tips,
   spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
-- **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
+- **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Transform, feather, and extended options are not fully ported.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
   size; there is no system clipboard image interop. File drops currently open image tabs only.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,

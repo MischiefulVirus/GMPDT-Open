@@ -23,6 +23,9 @@ namespace PaintClone
                 // Avalonia window already exists here, so hand the classic lifetime
                 // argument vector over for the same sequential startup intake.
                 window.BeginStartupFileIntake(desktop.Args);
+                // Install the Studio layout menu after the classic handoffs are wired, but
+                // before the desktop lifetime shows the window.
+                window.InitializeStudioLayout();
             }
             base.OnFrameworkInitializationCompleted();
         }
