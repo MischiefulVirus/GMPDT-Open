@@ -124,17 +124,23 @@ namespace PaintClone
             foreach (var effect in Fx.Adjust)
                 adjust.Items.Add(EffectItem(effect));
 
-            var groups = new Dictionary<string, MenuItem>();
-            foreach (var effect in Fx.Effects)
+            // Match the WinForms menu: sorted root categories, registration order within them.
+            foreach (var section in Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key))
             {
-                string category = string.IsNullOrEmpty(effect.Cat) ? "Render" : effect.Cat;
-                if (!groups.TryGetValue(category, out var submenu))
+                var category = new MenuItem { Header = section.Key };
+                foreach (var group in section.GroupBy(effect => effect.Cat))
                 {
-                    submenu = new MenuItem { Header = category };
-                    groups[category] = submenu;
-                    effects.Items.Add(submenu);
+                    int slash = group.Key.IndexOf('/');
+                    var parent = category;
+                    if (slash >= 0)
+                    {
+                        parent = new MenuItem { Header = group.Key[(slash + 1)..] };
+                        category.Items.Add(parent);
+                    }
+                    foreach (var effect in group)
+                        parent.Items.Add(EffectItem(effect));
                 }
-                submenu.Items.Add(EffectItem(effect));
+                effects.Items.Add(category);
             }
         }
 
