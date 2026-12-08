@@ -302,6 +302,20 @@
             </Button>
           </Grid>
         </Border>
+        <DockPanel DockPanel.Dock="Left" x:Name="BrushPane" Width="220" Background="#101010"
+                   IsVisible="False" AutomationProperties.Name="Brush browser">
+          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Brushes" />
+          <Border DockPanel.Dock="Top" Background="#000000" BorderBrush="#9A9A9A"
+                  BorderThickness="1" Margin="2,0,6,0" Padding="8,3">
+            <TextBlock Text="Digital illustration" FontSize="11" />
+          </Border>
+          <TextBlock DockPanel.Dock="Bottom" x:Name="BrushPaneDetails" Height="44"
+                     Margin="10,4" FontSize="11" />
+          <ListBox x:Name="BrushPaneList" Classes="workspaceList" Margin="2,2,6,0"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="Brush presets" SelectionChanged="OnBrushPresetSelectionChanged" />
+        </DockPanel>
         <local:DocumentView x:Name="View" />
       </DockPanel>
 

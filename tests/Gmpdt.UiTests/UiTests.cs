@@ -449,6 +449,75 @@ public class UiTests
     }
 
     [AvaloniaFact]
+    public void Brush_Pane_Is_Visible_Only_For_Paintbrush_And_Lists_Presets()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var pane = window.FindControl<DockPanel>("BrushPane");
+        var list = window.FindControl<ListBox>("BrushPaneList");
+        Assert.NotNull(pane);
+        Assert.NotNull(list);
+        Assert.True(pane.IsVisible);
+        Assert.Equal(new[] { "Round", "Soft Airbrush", "Hard Overlay Glaze" },
+            list.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName));
+        Assert.Equal(220, pane.Bounds.Width);
+        Assert.All(list.Items.OfType<ListBoxItem>(), item =>
+            Assert.True(((DockPanel)item.Content).Children.OfType<Image>().Single().Source != null));
+
+        window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(pane.IsVisible);
+
+        window.KeyPressQwerty(PhysicalKey.P, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(pane.IsVisible);
+
+        window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(pane.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public void Selecting_A_Brush_Preset_Changes_Defaults_And_Painted_Pixels()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var view = s.View;
+        var size = window.FindControl<NumericUpDown>("BrushSize");
+        var list = window.FindControl<ListBox>("BrushPaneList");
+        var (x, y) = CenterOf(view);
+        int cx = (int)x, cy = (int)y;
+        var point = ToWindow(view, window, x, y);
+
+        size.Value = 40m;
+        Assert.Equal(20.0, view.BrushRadius);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(unchecked((int)0xFF000000), PixelAt(view, cx, cy));
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(-1, PixelAt(view, cx, cy));
+
+        list.SelectedItem = list.Items.OfType<ListBoxItem>()
+            .Single(item => AutomationProperties.GetName(item) == "Soft Airbrush");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(78m, size.Value);
+        Assert.Equal(39.0, view.BrushRadius);
+
+        size.Value = 50m;
+        Assert.Equal(25.0, view.BrushRadius);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        int soft = PixelAt(view, cx, cy);
+        Assert.NotEqual(-1, soft);
+        Assert.NotEqual(unchecked((int)0xFF000000), soft);
+        Assert.InRange((soft >> 16) & 255, 120, 220);
+    }
+
+    [AvaloniaFact]
     public void Gradient_Previews_Before_Enter_And_Creates_One_Undoable_Edit()
     {
         using var s = new Session();
@@ -740,14 +809,15 @@ public class UiTests
         Array.Fill(pixels, unchecked((int)0xffa0a0a0));
         Px.Set(doc.Active.Bmp, pixels);
         doc.Commit("Gray background");
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame();
         var (x, y) = CenterOf(view);
         var start = ToWindow(view, window, x - 120, y - 80);
         var end = ToWindow(view, window, x + 120, y + 80);
         var curve = ToWindow(view, window, x - 85, y - 57);
         var imageEdge = ToWindow(view, window, x, 0);
-
-        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
-        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         using var preview = CaptureFrame(window);

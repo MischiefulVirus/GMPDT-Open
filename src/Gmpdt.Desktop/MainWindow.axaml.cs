@@ -49,6 +49,9 @@ namespace PaintClone
         private SD.Graphics strokeGraphics;
         private SD.PointF lastPaint;
         private int[] strokeOriginal;
+        private Layer strokeLayer;
+        private BrushPresetRaster brushRaster;
+        private double brushHardness = 75;
 
         private bool panning;
         private Point panStart;
@@ -62,6 +65,7 @@ namespace PaintClone
         {
             InitializeComponent();
             view = this.FindControl<DocumentView>("View");
+            InitializeBrushPane();
 
             InitializeWorkspace();
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
@@ -240,6 +244,8 @@ namespace PaintClone
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
             this.FindControl<StackPanel>("CanvasEditActions").IsVisible = (tool == PaintTool.Gradient || IsShapeTool);
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
+            var brushPane = this.FindControl<Control>("BrushPane");
+            if (brushPane != null) brushPane.IsVisible = tool == PaintTool.Brush;
             view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
             view.RefreshCursor();
             UpdateStatus();
@@ -279,6 +285,19 @@ namespace PaintClone
         {
             opacity = Math.Clamp(e.NewValue / 100.0, 0.01, 1);
             this.FindControl<TextBlock>("OpacityLabel").Text = $"{(int)e.NewValue}%";
+        }
+
+        private void OnBrushPresetSelected(BrushPreset preset)
+        {
+            if (tool != PaintTool.Brush) return;
+            if (preset.DefaultHardness >= 0) brushHardness = preset.DefaultHardness;
+            if (preset.DefaultSize >= 0.25f)
+            {
+                var size = this.FindControl<NumericUpDown>("BrushSize");
+                if (size != null)
+                    size.Value = (decimal)Math.Clamp(preset.DefaultSize, (double)size.Minimum, (double)size.Maximum);
+            }
+            view.RefreshCursor();
         }
 
         private async void OnPickPrimary(object sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -453,8 +472,18 @@ namespace PaintClone
         private void BeginStroke(SD.PointF at)
         {
             painting = true;
-            strokeOriginal = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
-            strokeGraphics = SD.Graphics.FromImage(doc.Active.Bmp);
+            strokeLayer = doc.Active;
+            strokeOriginal = doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
+            if (tool == PaintTool.Brush)
+            {
+                brushRaster = new BrushPresetRaster(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
+                    brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true);
+                brushRaster.Add(at);
+                if (doc.Active == strokeLayer) doc.Touch();
+                view.Refresh();
+                return;
+            }
+            strokeGraphics = SD.Graphics.FromImage(strokeLayer.Bmp);
             strokeGraphics.SmoothingMode = HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
                 ? SD.Drawing2D.SmoothingMode.AntiAlias
                 : SD.Drawing2D.SmoothingMode.None;
@@ -468,6 +497,14 @@ namespace PaintClone
 
         private void PaintTo(SD.PointF at)
         {
+            if (brushRaster != null)
+            {
+                if (doc == null || doc.Active != strokeLayer) return;
+                brushRaster.Add(at);
+                doc.Touch();
+                view.Refresh();
+                return;
+            }
             double dx = at.X - lastPaint.X, dy = at.Y - lastPaint.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             double step = Math.Max(0.5, brushSize * 0.25);
@@ -509,21 +546,25 @@ namespace PaintClone
         private void FinishStroke()
         {
             painting = false;
+            brushRaster = null;
             strokeGraphics?.Dispose();
             strokeGraphics = null;
-            if (doc != null)
+            var layer = strokeLayer;
+            strokeLayer = null;
+            if (doc != null && layer != null)
             {
                 if (strokeOriginal != null && doc.Mask != null)
                 {
-                    var current = Px.Get(doc.Active.Bmp);
+                    var current = Px.Get(layer.Bmp);
                     for (int i = 0; i < current.Length; i++)
                     {
                         int m = doc.Mask[i];
                         if (m == 255) continue;
                         current[i] = m == 0 ? strokeOriginal[i] : Px.Lerp(strokeOriginal[i], current[i], m);
                     }
-                    Px.Set(doc.Active.Bmp, current);
+                    Px.Set(layer.Bmp, current);
                 }
+                layer.Dirty = true;
                 doc.Touch();
                 doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
             }

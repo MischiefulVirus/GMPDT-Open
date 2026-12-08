@@ -137,7 +137,8 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   It offers a two-decimal width field (0.25–500, default 4), minus and plus buttons, an antialiasing
   toggle, and bracket shortcuts (1 pixel, or 5 with Ctrl). These controls appear for Paintbrush and
   Eraser. The headless tests and Linux X11 session verified width changes and antialiasing against
-  painted pixels. Linux continues to use its round-dab renderer.
+  painted pixels. Paintbrush now uses the portable preset rasterizer described below; Eraser and
+  Pencil retain their previous renderers.
 - [ ] **Remaining workspace differences.** The WinForms brush browser, full tool grid and
   tool-specific options, and extended palette and theme controls remain open. Linux uses inline
   layer properties and its native window frame.
@@ -147,6 +148,13 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Bucket. The browser previews and Paintbrush both depend on the original `BrushStroke` renderer,
   which currently shares a source file with the WinForms tool adapter. The built-in preset data
   already compiles on Linux.
+- [x] **Brushes pane, first functional subset.** While Paintbrush is selected, a 220-pixel pane
+  sits below the document tabs and to the left of the viewport, as in WinForms. Round, Soft
+  Airbrush, and Hard Overlay Glaze display actual previews from the portable stroke renderer.
+  Headless tests verified pane visibility, name-based preset selection, default size, soft brush
+  pixels, and undo. Selecting a preset keeps the existing user opacity; preset opacity is applied
+  in the rasterizer. This does not establish parity for the rest of the presets, imported tips,
+  stabilization, live clipped brush preview, or dynamics UI.
 - [x] **Gradient tool.** The original Gradient icon appears after Paint Bucket in the Tools grid.
   The G shortcut and Linear, Reflected, Diamond and Radial options follow the WinForms tool.
   A drag starts a preview with adjustable endpoints. Shift snaps direction in 45° steps, and a
@@ -195,14 +203,15 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   layout, refreshed entries after selection, and expansion on resize. The running X11 build
   verified repeated selection from the menu and resizing between 1390 × 880 and 840 × 620.
 - [ ] **Remaining document behavior.** Linux opens files through the picker or automation.
-  Startup file arguments and drag-and-drop remain open. Linux uses a separate Export command
+  Startup file arguments now open supported files into separate tabs, verified with two paths
+  containing spaces; drag-and-drop remains open. Linux uses a separate Export command
   for flattened copies of multilayer files. Exact overflow ordering, tab rendering, and platform
   picker behavior still need comparison with WinForms.
-- [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
-  `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
-  runtime and screenshot comparison still requires a running Windows build.
-  `.github/workflows/windows-parity.yml` now builds both editors on Windows and records launch and
-  screenshot evidence (see below), but it has not run yet and does not assert parity.
+- [ ] **Windows runtime comparison.** [Run 48182287467](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48182287467)
+  built and launched WinForms and Avalonia on the same Windows runner. Captures were inspected at
+  1044 × 788 and 96 DPI. The then-missing Brushes pane, sparse Tools grid, and initial canvas zoom
+  were visibly different. That baseline predates the new Brushes pane; matching the full UI and
+  behavior still requires manual comparison.
 
 ## Windows visual-parity evidence
 
@@ -212,7 +221,9 @@ editors on `windows-latest` from the same commit and runs
 pushes to `linux-port`, requests read-only repository access, and uploads its artifacts
 unconditionally.
 
-Expected evidence (not yet collected; no Windows runtime checks have been completed):
+Evidence produced by the workflow. Run **48182287467** is verified to exist and produced the
+artifacts described here; they are candidate visual evidence only, not a parity assertion. The
+current Brushes milestone was not part of that run.
 
 - `summary.json` records runtime launch separately from screenshot status for the WinForms
   (`GMPDT.exe`) and Avalonia (`GMPDT.Linux.exe`) editors: process id, window title, the DPI the API
@@ -236,8 +247,8 @@ Expected evidence (not yet collected; no Windows runtime checks have been comple
 
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
   makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
-- **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring. Brush tips,
-  spacing patterns, pressure/dynamics, text and the remaining shape tools are not exposed in the UI. MCP
+- **Simplified painting UI.** A first subset of three brush presets is exposed. Imported tips,
+  spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
