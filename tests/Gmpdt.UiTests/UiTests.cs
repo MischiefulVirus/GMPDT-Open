@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -220,6 +221,65 @@ public class UiTests
         double zoom = view.Zoom;
         ClickButton(window, "Zoom In");
         Assert.Equal(zoom * 1.25, view.Zoom, precision: 8);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Size_Field_Buttons_And_Brackets_Update_The_Brush_And_Eraser()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var size = window.FindControl<NumericUpDown>("BrushSize");
+        var options = window.FindControl<StackPanel>("BrushOptions");
+        Assert.Equal(4m, size.Value);
+        ClickButton(window, "Increase brush size");
+        Assert.Equal(5m, size.Value);
+        window.KeyPressQwerty(PhysicalKey.BracketRight, RawInputModifiers.Control);
+        Assert.Equal(10m, size.Value);
+        window.KeyPressQwerty(PhysicalKey.BracketLeft, RawInputModifiers.None);
+        Assert.Equal(9m, size.Value);
+
+        var entry = size.GetVisualDescendants().OfType<TextBox>().Single();
+        ClickControl(window, entry);
+        window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+        window.KeyTextInput("0.25");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal(0.25m, size.Value);
+        ClickButton(window, "Decrease brush size");
+        Assert.Equal(0.25m, size.Value);
+
+        window.KeyPressQwerty(PhysicalKey.P, RawInputModifiers.None);
+        Assert.False(options.IsVisible);
+        Assert.True(window.FindControl<StackPanel>("PaintOpacityOptions").IsVisible);
+        window.KeyPressQwerty(PhysicalKey.BracketRight, RawInputModifiers.None);
+        Assert.Equal(0.25m, size.Value);
+
+        window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.None);
+        Assert.True(options.IsVisible);
+        window.KeyPressQwerty(PhysicalKey.BracketRight, RawInputModifiers.None);
+        Assert.Equal(1.25m, size.Value);
+        Assert.Equal(0.625, s.View.BrushRadius);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Antialias_Toggle_Changes_Stroke_Edge_Coverage()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var doc = s.View.Document;
+        var point = ToWindow(s.View, window, 300.25f, 250.25f);
+        int black = unchecked((int)0xFF000000);
+
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Assert.Contains(Px.Get(doc.Active.Bmp), pixel => pixel != -1 && pixel != black);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+
+        ClickControl(window, window.FindControl<ToggleButton>("BrushAntialias"));
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        var pixels = Px.Get(doc.Active.Bmp);
+        Assert.Contains(black, pixels);
+        Assert.DoesNotContain(pixels, pixel => pixel != -1 && pixel != black);
     }
 
     [AvaloniaFact]

@@ -30,6 +30,17 @@
     <Style Selector="Button.workspaceAction:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="#303030" />
     </Style>
+    <Style Selector="ToggleButton.brushOption">
+      <Setter Property="Width" Value="29" />
+      <Setter Property="Height" Value="27" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.brushOption:checked /template/ ContentPresenter">
+      <Setter Property="Background" Value="#303030" />
+    </Style>
     <Style Selector="ListBox.workspaceList">
       <Setter Property="Background" Value="#000000" />
       <Setter Property="BorderThickness" Value="0" />
@@ -162,13 +173,32 @@
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Image x:Name="CurrentToolIcon" Width="20" Height="20" />
         <TextBlock x:Name="CurrentTool" FontWeight="Bold" VerticalAlignment="Center" />
-        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
-        <TextBlock Text="Brush size" VerticalAlignment="Center" />
-        <Slider x:Name="SizeSlider" Classes="workspaceSlider" Width="100" Height="22" Minimum="1" Maximum="300" Value="12" ValueChanged="OnSizeChanged" VerticalAlignment="Center" />
-        <TextBlock x:Name="SizeLabel" Width="28" VerticalAlignment="Center" />
-        <TextBlock Text="Opacity" VerticalAlignment="Center" />
-        <Slider x:Name="OpacitySlider" Classes="workspaceSlider" Width="94" Height="22" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
-        <TextBlock x:Name="OpacityLabel" Width="38" Text="100%" VerticalAlignment="Center" />
+        <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="4">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <TextBlock Text="Brush size" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="BrushSize" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
+                         Minimum="0.25" Maximum="500" Value="4" Increment="1" FormatString="0.00"
+                         ClipValueToMinMax="True" ValueChanged="OnSizeChanged" VerticalAlignment="Center"
+                         AutomationProperties.Name="Brush size" />
+          <ToggleButton x:Name="BrushAntialias" Classes="brushOption" IsChecked="True" Click="OnBrushAntialiasClick"
+                        ToolTip.Tip="Antialiasing" AutomationProperties.Name="Antialiasing">
+            <Grid Width="20" Height="20">
+              <Path Data="M2,15 L6,15 L6,11 L10,11 L10,7 L14,7 L14,3 L18,3"
+                    Stroke="#C2B1FF" StrokeThickness="1.35" />
+              <Path Data="M2,17 L17,2" Stroke="#DADADA" StrokeThickness="1.6" />
+            </Grid>
+          </ToggleButton>
+          <Button Classes="workspaceAction" Content="−" Click="OnDecreaseBrushSize"
+                  ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
+          <Button Classes="workspaceAction" Content="+" Click="OnIncreaseBrushSize"
+                  ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
+        </StackPanel>
+        <StackPanel x:Name="PaintOpacityOptions" Orientation="Horizontal" Spacing="6">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <TextBlock Text="Opacity" VerticalAlignment="Center" />
+          <Slider x:Name="OpacitySlider" Classes="workspaceSlider" Width="94" Height="22" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
+          <TextBlock x:Name="OpacityLabel" Width="38" Text="100%" VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Border>
 

@@ -132,9 +132,19 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   when space permits. Toolbar and tool icons come from the WinForms artwork. The running Linux
   X11 build verified tool selection, palette-to-pencil pixel output, layer creation, history
   navigation, and zoom via the status button and slider.
+- [x] **Paintbrush and eraser width and antialiasing.** The options strip follows `BuildUI` and
+  `ToolKey` in [`App.cs`](../App.cs) and the width buttons in [`ToolOptions.cs`](../ToolOptions.cs).
+  It offers a two-decimal width field (0.25–500, default 4), minus and plus buttons, an antialiasing
+  toggle, and bracket shortcuts (1 pixel, or 5 with Ctrl). These controls appear for Paintbrush and
+  Eraser. The headless tests and Linux X11 session verified width changes and antialiasing against
+  painted pixels. Linux continues to use its round-dab renderer.
 - [ ] **Remaining workspace differences.** The WinForms brush browser, full tool grid and
   tool-specific options, multiple thumbnail tabs, and extended palette and theme controls remain
   open. Linux uses a single document header, inline layer properties, and its native window frame.
+- [ ] **Remaining brush options.** WinForms preset collections and stroke previews, custom tips,
+  dynamics, hardness, spacing, patterns, stabilization, brush blend modes, and selection clipping
+  controls remain open. Linux keeps its existing opacity slider for Paintbrush, Pencil and Paint
+  Bucket.
 - [ ] **Windows runtime comparison.** The WinForms project cross-built on Linux with
   `EnableWindowsTargeting=true`. The workspace comparison used source code. A side-by-side
   runtime and screenshot comparison still requires a running Windows build.

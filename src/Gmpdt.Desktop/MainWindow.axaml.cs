@@ -37,7 +37,7 @@ namespace PaintClone
         private PaintTool tool = PaintTool.Brush;
         private SColor primary = SColor.Black;
         private SColor secondary = SColor.White;
-        private double brushSize = 12;
+        private double brushSize = 4;
         private double opacity = 1;
         private bool syncing;
         private bool layerOpacityDirty;
@@ -217,7 +217,6 @@ namespace PaintClone
 
         private void UpdateBrushSize()
         {
-            this.FindControl<TextBlock>("SizeLabel").Text = ((int)brushSize).ToString();
             view.BrushRadius = brushSize / 2;
             view.RefreshCursor();
         }
@@ -230,17 +229,37 @@ namespace PaintClone
             tool = ToolValues[index];
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
+            this.FindControl<StackPanel>("BrushOptions").IsVisible = HasBrushOptions;
+            this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
             view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
             view.RefreshCursor();
             UpdateStatus();
             if (IsVisible) view.Focus();
         }
 
-        private void OnSizeChanged(object sender, RangeBaseValueChangedEventArgs e)
+        private bool HasBrushOptions => tool is PaintTool.Brush or PaintTool.Eraser;
+
+        private void OnSizeChanged(object sender, NumericUpDownValueChangedEventArgs e)
         {
-            brushSize = e.NewValue;
-            UpdateBrushSize();
+            if (e.NewValue is decimal size)
+            {
+                brushSize = (double)size;
+                if (view != null) UpdateBrushSize();
+            }
         }
+
+        private void ChangeBrushSize(decimal delta)
+        {
+            var size = this.FindControl<NumericUpDown>("BrushSize");
+            size.Value = Math.Clamp((decimal)brushSize + delta, size.Minimum, size.Maximum);
+            view.Focus();
+        }
+
+        private void OnDecreaseBrushSize(object sender, Avalonia.Interactivity.RoutedEventArgs e) => ChangeBrushSize(-1);
+
+        private void OnIncreaseBrushSize(object sender, Avalonia.Interactivity.RoutedEventArgs e) => ChangeBrushSize(1);
+
+        private void OnBrushAntialiasClick(object sender, Avalonia.Interactivity.RoutedEventArgs e) => view.Focus();
 
         private void OnOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
         {
@@ -379,9 +398,9 @@ namespace PaintClone
             painting = true;
             strokeOriginal = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
             strokeGraphics = SD.Graphics.FromImage(doc.Active.Bmp);
-            strokeGraphics.SmoothingMode = tool == PaintTool.Pencil
-                ? SD.Drawing2D.SmoothingMode.None
-                : SD.Drawing2D.SmoothingMode.AntiAlias;
+            strokeGraphics.SmoothingMode = HasBrushOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
+                ? SD.Drawing2D.SmoothingMode.AntiAlias
+                : SD.Drawing2D.SmoothingMode.None;
             strokeGraphics.CompositingMode = tool == PaintTool.Eraser
                 ? SD.Drawing2D.CompositingMode.SourceCopy
                 : SD.Drawing2D.CompositingMode.SourceOver;
@@ -408,7 +427,7 @@ namespace PaintClone
         private void Dab(SD.PointF at)
         {
             if (strokeGraphics == null) return;
-            float radius = (float)Math.Max(0.5, brushSize / 2);
+            float radius = (float)(brushSize / 2);
             int alpha = (int)Math.Round(255 * opacity);
             if (tool == PaintTool.Pencil)
             {
@@ -966,6 +985,13 @@ namespace PaintClone
         {
             if (e.Source is TextBox) return;
             bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (HasBrushOptions && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
+            {
+                int step = control ? 5 : 1;
+                ChangeBrushSize(e.Key == Key.OemOpenBrackets ? -step : step);
+                e.Handled = true;
+                return;
+            }
             if (control)
             {
                 switch (e.Key)
