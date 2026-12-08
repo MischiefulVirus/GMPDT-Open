@@ -15,6 +15,10 @@ namespace PaintClone
             {
                 var window = new MainWindow();
                 desktop.MainWindow = window;
+                // The WinForms window registered its DragEnter/DragDrop handlers in the
+                // constructor. The Avalonia window is created here, so install the local
+                // file drop lane before the desktop lifetime opens the main window.
+                window.EnableLocalFileDrop();
                 // WinForms opens its startup arguments from the Shown handler. The
                 // Avalonia window already exists here, so hand the classic lifetime
                 // argument vector over for the same sequential startup intake.

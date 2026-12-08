@@ -152,9 +152,10 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   sits below the document tabs and to the left of the viewport, as in WinForms. Round, Soft
   Airbrush, and Hard Overlay Glaze display actual previews from the portable stroke renderer.
   Headless tests verified pane visibility, name-based preset selection, default size, soft brush
-  pixels, and undo. Selecting a preset keeps the existing user opacity; preset opacity is applied
-  in the rasterizer. This does not establish parity for the rest of the presets, imported tips,
-  stabilization, live clipped brush preview, or dynamics UI.
+  pixels, and undo. The next [Windows capture](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48185398829)
+  shows the pane and a 45% startup fit versus the reference's 44%. Preset opacity is applied in the
+  renderer without resetting the user control. The full library, imported tips, stabilization,
+  live clipped brush preview, and dynamics UI remain open.
 - [x] **Gradient tool.** The original Gradient icon appears after Paint Bucket in the Tools grid.
   The G shortcut and Linear, Reflected, Diamond and Radial options follow the WinForms tool.
   A drag starts a preview with adjustable endpoints. Shift snaps direction in 45° steps, and a
@@ -204,7 +205,9 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   verified repeated selection from the menu and resizing between 1390 × 880 and 840 × 620.
 - [ ] **Remaining document behavior.** Linux opens files through the picker or automation.
   Startup file arguments now open supported files into separate tabs, verified with two paths
-  containing spaces; drag-and-drop remains open. Linux uses a separate Export command
+  containing spaces. Supported local file drops open in new image tabs; headless tests verify the
+  registration, filtering, and new-tab behavior. Native desktop drag gestures and the WinForms
+  New layer/Active layer placement dialog remain unverified or unported. Linux uses a separate Export command
   for flattened copies of multilayer files. Exact overflow ordering, tab rendering, and platform
   picker behavior still need comparison with WinForms.
 - [ ] **Windows runtime comparison.** [Run 48182287467](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48182287467)
@@ -252,7 +255,7 @@ current Brushes milestone was not part of that run.
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform or feather.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
-  size; there is no system clipboard image interop or drag-and-drop.
+  size; there is no system clipboard image interop. File drops currently open image tabs only.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
   `open_image`, `select_tab`, `close_tab`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
   `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,
