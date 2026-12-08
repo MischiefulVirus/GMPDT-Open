@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PaintClone.Core</AssemblyName>
+    <RootNamespace>PaintClone</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);MAGICK_CODECS</DefineConstants>
+    <NoWarn>$(NoWarn);CS0618;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../AdvancedDither.cs" Link="Linked/AdvancedDither.cs" />
+    <Compile Include="../../BrushPreset.cs" Link="Linked/BrushPreset.cs" />
+    <Compile Include="../../BrushTipLibrary.cs" Link="Linked/BrushTipLibrary.cs" />
+    <Compile Include="../../Core.cs" Link="Linked/Core.cs" />
+    <Compile Include="../../EditTimelapseCore.cs" Link="Linked/EditTimelapseCore.cs" />
+    <Compile Include="../../DenpaComputationalEffects.cs" Link="Linked/DenpaComputationalEffects.cs" />
+    <Compile Include="../../DenpaEffects.cs" Link="Linked/DenpaEffects.cs" />
+    <Compile Include="../../DenpaFineArtEffects.cs" Link="Linked/DenpaFineArtEffects.cs" />
+    <Compile Include="../../DenpaGlyphMosaic.cs" Link="Linked/DenpaGlyphMosaic.cs" />
+    <Compile Include="../../DenpaGrowthEffects.cs" Link="Linked/DenpaGrowthEffects.cs" />
+    <Compile Include="../../DenpaOpticsEffects.cs" Link="Linked/DenpaOpticsEffects.cs" />
+    <Compile Include="../../DenpaPowerlines.cs" Link="Linked/DenpaPowerlines.cs" />
+    <Compile Include="../../DenpaPsychEffects.cs" Link="Linked/DenpaPsychEffects.cs" />
+    <Compile Include="../../ExperimentalGlitch.cs" Link="Linked/ExperimentalGlitch.cs" />
+    <Compile Include="../../ExtendedEffects.cs" Link="Linked/ExtendedEffects.cs" />
+    <Compile Include="../../GlitchCompression.cs" Link="Linked/GlitchCompression.cs" />
+    <Compile Include="../../GlitchEffects.cs" Link="Linked/GlitchEffects.cs" />
+    <Compile Include="../../GlitchFeedback.cs" Link="Linked/GlitchFeedback.cs" />
+    <Compile Include="../../GlitchPixelData.cs" Link="Linked/GlitchPixelData.cs" />
+    <Compile Include="../../GlitchSignal.cs" Link="Linked/GlitchSignal.cs" />
+    <Compile Include="../../GlitchStacks.cs" Link="Linked/GlitchStacks.cs" />
+    <Compile Include="../../GifTimeline.cs" Link="Linked/GifTimeline.cs" />
+    <Compile Include="../../GradientRendering.cs" Link="Linked/GradientRendering.cs" />
+    <Compile Include="../../ImageCodecs.cs" Link="Linked/ImageCodecs.cs" />
+    <Compile Include="../../ImageResampling.cs" Link="Linked/ImageResampling.cs" />
+    <Compile Include="../../LargeRasterPreview.cs" Link="Linked/LargeRasterPreview.cs" />
+    <Compile Include="../../LayerBlending.cs" Link="Linked/LayerBlending.cs" />
+    <Compile Include="../../ObjectEffects.cs" Link="Linked/ObjectEffects.cs" />
+    <Compile Include="../../PaletteFiles.cs" Link="Linked/PaletteFiles.cs" />
+    <Compile Include="../../PaletteLibrary.cs" Link="Linked/PaletteLibrary.cs" />
+    <Compile Include="../../PlatformPaths.cs" Link="Linked/PlatformPaths.cs" />
+    <Compile Include="../../PluginHost.cs" Link="Linked/PluginHost.cs" />
+    <Compile Include="../../SelectionMask.cs" Link="Linked/SelectionMask.cs" />
+    <Compile Include="../../StudioEffects.cs" Link="Linked/StudioEffects.cs" />
+    <Compile Include="../../TextLayerData.cs" Link="Linked/TextLayerData.cs" />
+    <Compile Include="../../TimelapseFrames.cs" Link="Linked/TimelapseFrames.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
+    <ProjectReference Include="../../PluginSdk/PaintClone.PluginSdk.csproj" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+  </ItemGroup>
+</Project>

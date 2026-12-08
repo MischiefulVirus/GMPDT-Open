@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Gmpdt.Drawing</AssemblyName>
+    <RootNamespace>System.Drawing</RootNamespace>
+    <Product>GMPDT cross-platform System.Drawing compatibility layer</Product>
+    <Description>SkiaSharp-backed implementation of the GDI+ surface used by GMPDT.</Description>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <NoWarn>$(NoWarn);CS0618;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+  </ItemGroup>
+
+</Project>

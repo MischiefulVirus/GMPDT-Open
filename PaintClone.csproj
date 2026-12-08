@@ -21,7 +21,7 @@
   <ItemGroup>
     <Compile Remove="Mcp/**/*.cs" />
     <Compile Include="Mcp/BoundedLineReader.cs" />
-    <Compile Remove="PluginSdk/**/*.cs;PluginStarter/**/*.cs" />
+    <Compile Remove="PluginSdk/**/*.cs;PluginStarter/**/*.cs;src/**/*.cs" />
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" GeneratePathProperty="true"
           Condition="'$(EnableMagickCodecs)' == 'true'" />
     <None Include="$(PkgMagick_NET-Q8-x64)/Notice.txt" Link="Magick.NET-Notice.txt"
