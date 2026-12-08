@@ -10,6 +10,13 @@ GMPDT is a Windows raster graphics editor with a local [Model Context Protocol](
 - Use 53 MCP tools for editing, inspection, export, and palette management. Build custom filters or generators with the plugin SDK.
 - [Read the editor guide](docs/PAINTCLONE-GUIDE.md) or browse the [full feature reference](docs/REFERENCE.md).
 
+## Linux build
+
+The `linux-port` branch contains a native Linux editor (Avalonia + SkiaSharp, no Wine or GDI+). It
+builds from the same engine sources and includes a headless UI test suite and MCP automation over a
+Unix domain socket. See [Linux port notes](docs/LINUX-PORT.md) for architecture, verified features,
+build commands and current limitations.
+
 ## Install on Windows
 
 Install Microsoft's [Windows x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) version 10.0.15 or later. Download **GMPDT-win-x64.zip** from [GitHub Releases](https://github.com/MischiefulVirus/GMPDT-Open/releases) and extract it. Run `GMPDT.exe`. The ZIP includes `GMPDT.Mcp.exe` and a plugin starter. The standalone `GMPDT.exe` asset runs the editor. See each release's checksums and matching source archive.

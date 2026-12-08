@@ -1,0 +1,131 @@
+# GMPDT on Linux (`linux-port` branch)
+
+This branch adds a native Linux desktop build of GMPDT. It does not use Wine, Proton, WinForms or
+GDI+: the editor UI is Avalonia, rasterization is SkiaSharp, and only the Windows-specific shell
+(rendering backend, dialogs, file pickers, clipboard, automation transport) was replaced. The image
+engine—document/layer model, history, selections, blend modes, OpenRaster IO, effects and codecs—is
+compiled from the original sources unchanged.
+
+Status: builds, launches, and passes an automated UI/IO test suite on Arch/CachyOS with .NET 10.
+The Windows build still compiles from the same tree (`PaintClone.csproj`).
+
+## Architecture
+
+```
+src/Gmpdt.Drawing/     System.Drawing-compatible shim on SkiaSharp (namespace-preserving)
+src/Gmpdt.Core/        Platform-independent engine, compiled from the repository sources in place
+src/Gmpdt.Desktop/     Avalonia 11 application (GMPDT.Linux)
+tests/Gmpdt.UiTests/   Avalonia.Headless tests that drive real pointer/keyboard input
+Mcp/                   Unchanged MCP stdio bridge, now able to locate the Linux editor
+```
+
+- **Gmpdt.Drawing** implements the GDI+ subset the engine uses: `Bitmap`, `Graphics`, `Matrix`,
+  `GraphicsPath`, pens/brushes (solid, hatch, linear/radial/texture gradients), fonts, `StringFormat`,
+  regions, image codecs. Bitmaps are straight-alpha BGRA `SKBitmap`s with stride `width * 4`.
+  `CompositingMode.SourceCopy` maps to `SKBlendMode.Src`, interpolation modes map to Skia sampling,
+  and destination-point image draws use a three-point affine (`Matrix.TryAffine`).
+- **Gmpdt.Core** links the original engine files (`Core.cs`, `LayerBlending.cs`, `SelectionMask.cs`,
+  `ImageCodecs.cs`, `OraFile.cs`, the Denpa/glitch/studio effect files, palettes, timelapse, plugin
+  host, …) via `Compile Include` links. Only one file is replaced: `GpuEffects.Linux.cs` stubs the
+  Direct3D helpers so effects and gradients take their existing CPU fallback paths.
+- **Gmpdt.Desktop** hosts a custom `DocumentView` control that composites the document into a
+  `WriteableBitmap`, plus the tool/layer/effect UI, file dialogs over Avalonia `StorageProvider`,
+  in-app clipboard, and a Unix-domain-socket automation server using the same JSON protocol as the
+  Windows named pipe.
+- **Automation/MCP** runs automatically on Linux on `paintclone.editor.<pid>`. The unchanged
+  `GMPDT.Mcp` client finds the running `GMPDT.Linux` process (or accepts `--pid`).
+
+## Dependencies
+
+| Component | Package |
+| --- | --- |
+| Runtime | .NET 10 (`net10.0`, SDK 10.0.404 tested) |
+| UI | Avalonia 11.3.23, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter (MIT) |
+| 2D rasterization | SkiaSharp 2.88.x via Avalonia and the shim (MIT) |
+| Extra codecs | Magick.NET-Q8-AnyCPU 15.1.1 (Apache-2.0) |
+| Plugin SDK | PaintClone.PluginSdk (`net8.0`, unchanged) |
+| Tests | xunit, Avalonia.Headless.XUnit 11.3.23 |
+
+The upstream GPL-3.0-or-later license and third-party notices are unchanged. The Windows build still
+copies `Magick.NET-Notice.txt` when the extended codec profile is enabled.
+
+## Build and run
+
+```bash
+# from the repository root, on the linux-port branch
+dotnet build src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release
+./src/Gmpdt.Desktop/bin/Release/net10.0/GMPDT.Linux
+
+# build the MCP stdio bridge (framework-dependent)
+dotnet build Mcp/PaintClone.Mcp.csproj -c Release
+
+# run the automated UI tests (headless Skia; no display required)
+dotnet test tests/Gmpdt.UiTests/Gmpdt.UiTests.csproj -c Release
+```
+
+Publish a folder you can copy elsewhere:
+
+```bash
+dotnet publish src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release -r linux-x64 --self-contained false
+dotnet publish Mcp/PaintClone.Mcp.csproj -c Release -r linux-x64 --self-contained false
+```
+
+Point an MCP client at the published `GMPDT.Mcp` executable (stdio transport). On Linux the editor’s
+automation endpoint is always available; there is no enable toggle.
+
+## What was verified
+
+Automated tests (`tests/Gmpdt.UiTests`) exercise real input events in a headless window:
+
+- Window creation, document fit/zoom layout, menu and layer panel construction.
+- Brush strokes change pixels; undo restores them; redo reapplies them.
+- Pencil single clicks, eraser strokes (erase to transparent), paint-bucket flood fill.
+- Tool keyboard shortcuts (B/E/P/F), rectangle selection and Escape-deselect.
+- Layer Add/Duplicate/Delete/Merge buttons.
+- In-app copy/paste of a rectangular selection as a new `Pasted` layer.
+- OpenRaster round trip preserving two layers and an exact pixel; PNG export/import round trip.
+
+Additional manual/integration checks on the running window:
+
+- App launches and renders on a Hyprland/Wayland session; menus, toolbar, canvas, layer panel,
+  status bar and zoom indicator are visible and laid out correctly.
+- MCP end-to-end over the Linux pipe: `get_state`, `paint_stroke`, `sample_pixel`, `get_preview`,
+  `apply_effect` (“Invert Colors”, sampled result `#FF00FFFF`), `save_as` to ORA, `open_image`
+  back, `save_as` to PNG, `add_layer`, `set_layer` (opacity/blend), `select_rectangle`,
+  `clear_selection`, `resize_canvas`, `history undo`.
+- Effects/adjustment menus are populated from the engine: 214 effects were reported by
+  `list_effects` in this build.
+- Earlier headless engine smoke tests covered gradient/ellipse/text/path rendering, blur, blend and
+  opacity compositing, resize/rotate/flip, and PNG/JPEG/GIF/BMP encode/decode.
+
+## Known limitations
+
+- **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
+  makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
+- **Single document.** The Avalonia shell edits one document at a time (the Windows app has tabs).
+  `select_tab`/`close_tab` are not implemented.
+- **Simplified painting UI.** Brush dabs are round ellipses with a soft outer ring; brush tips,
+  spacing patterns, pressure/dynamics, text and shape tools, and the gradient tool are not exposed in
+  the UI. MCP `paint_stroke` and a linear-only `draw_gradient` are available.
+- **Selection tools.** Rectangle and ellipse marquee only; no lasso, magic wand, transform, feather
+  or marching-ants animation (the dashed outline is static).
+- **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
+  size; there is no system clipboard image interop or drag-and-drop.
+- **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
+  `open_image`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
+  `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,
+  `list_effects`. Other tool names return an explicit “Unknown editor command” error. Plugin,
+  palette, text/shape/warp/QR/newsprint and timelapse automation tools are not wired to the Linux UI.
+- **No plugin manager UI.** The plugin host and SDK compile and remain part of the engine; there is
+  no Linux UI for installing/toggling plugins, and plugin discovery was not exercised in this port.
+- **Formats.** Skia handles PNG/JPEG/BMP/GIF; Magick.NET adds TIFF and others. TIFF and less common
+  formats were not exercised on Linux. ORA is the only layered format.
+- **Dialogs** are basic Avalonia equivalents (message, confirm, prompt, size, color). Effect
+  parameters use simple sliders/combos/hex fields.
+- **Printing, CMYK export, palette/brush library management, animation/timelapse manager, recent
+  files** are absent from the Linux shell.
+
+## Git policy
+
+All work is confined to the `linux-port` branch. `main` is untouched, history is not rewritten, and
+commits are incremental. Existing licensing and third-party notices are preserved.
