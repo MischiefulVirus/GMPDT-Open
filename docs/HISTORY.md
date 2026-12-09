@@ -1,6 +1,6 @@
 # Project history
 
-GMPDT is a Windows raster graphics editor with a local Model Context Protocol (MCP) bridge and a .NET plugin SDK. This document records the project's development from private work through the public open-source release, and explains why the public repository begins with a source snapshot instead of the original commit history.
+GMPDT is a raster graphics editor for Windows and Linux with a local Model Context Protocol (MCP) bridge and a .NET plugin SDK. It began as a Windows-only editor. This document traces the private development, public Windows launch, and move to a shared Windows and Linux application.
 
 ## At a glance
 
@@ -10,17 +10,18 @@ GMPDT is a Windows raster graphics editor with a local Model Context Protocol (M
 | First commit in the private repository | 2026-11-29 |
 | Last commit before publication | 2026-12-06 |
 | Private commits on `main` | 27 |
-| Merge commits | 0 |
+| Merge commits in the private repository | 0 |
 | Published private build releases | 22 |
 | Private build tags (`build-<commit>`) | 22 |
 | Public repository opened | 2026-12-06 |
 | Public commits at opening | 2 |
 | Public Windows releases at opening | 2 |
 | MCP tools at public release | 53 |
+| First unified Windows and Linux release | 2026-12-08 (2026-12-09 UTC) |
 | Editor license | GPL-3.0-or-later |
 | MCP bridge, plugin SDK, starter license | MIT |
 
-Dates are author-local (UTC-06:00). Private counts were verified on 2026-12-06 against the private repository's `main` branch and its GitHub release metadata. Public counts come from the GMPDT-Open repository.
+Dates are author-local (UTC-06:00). Private counts were verified on 2026-12-06 against the private repository's `main` branch and its GitHub release metadata. Public opening counts describe the launch snapshot, not the current repository total.
 
 ## Private development, November-December 2026
 
@@ -77,7 +78,7 @@ Direct3D 11 paths for supported effects and gradient previews, with CPU fallback
 
 ### MCP integration
 
-The local stdio JSON-RPC 2.0 bridge was present at the initial import. It forwards requests over a same-user Windows named pipe to a running editor. Release preparation added MCP verification, schema documentation, and smoke tests. The public release exposes 53 tools for editing, inspection, export, and palette management.
+The local stdio JSON-RPC 2.0 bridge was present at the initial import. In the original editor, it forwarded requests over a same-user Windows named pipe. The unified app supports Windows and Linux; the editor must explicitly enable local MCP control. Release preparation added MCP verification, schema documentation, and smoke tests. The original public release advertised 53 tools for editing, inspection, export, and palette management. The unified editor now routes all 53.
 
 ### Plugin SDK
 
@@ -85,11 +86,33 @@ The .NET plugin SDK and starter were present at the initial import. Plugins add 
 
 ### Public release preparation
 
-The launch work established the component licensing split, the provenance record, and the release profile. The Windows package uses the installed .NET 10 Desktop Runtime and Windows image codecs, ships single-file editor and MCP executables with a source-matched archive and notices, and is verified by Windows CI. See [provenance and licensing](LICENSING.md) and [build and release](BUILD.md) for the current rules.
+The launch work established the component licensing split, the provenance record, and the release profile. The original WinForms package uses the installed .NET 10 Desktop Runtime and Windows image codecs, ships single-file editor and MCP executables with a source-matched archive and notices, and is verified by Windows CI. See [provenance and licensing](LICENSING.md) and [build and release](BUILD.md) for the current rules.
 
 ## Public release, 2026-12-06
 
 GMPDT-Open was created as a new repository with two commits: the reviewed source snapshot and a CI adjustment that verifies framework-dependent output after runner restore. Two commit-tagged Windows x64 releases were published at launch, built from the snapshot. The repository includes Windows verification and release workflows, contributor documentation, MCP setup and schema references, and the GPL/MIT license split. Public development continues from this snapshot.
+
+## Unified Windows and Linux release, 2026-12-08
+
+The [first unified release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302)
+was published December 8 (December 9 UTC), from commit `9b40302`. Windows x64 and Linux x64
+now ship from the same Avalonia application, with a shared canvas, document engine, and local
+MCP bridge.
+
+- The port restored many familiar workflows, including the WinForms tool rail and effect icons,
+  editable text and shapes, floating paste and image placement, live previews, and Studio tools
+  such as animation and timelapse. The new build is not a claim of exact WinForms parity.
+- MCP gained the missing editing, brush and palette, layer, export, and plugin catalog operations.
+  Shared headless tests use a disposable editor and the production bridge for representative
+  workflows. Local MCP control stays off until explicitly enabled.
+- The Windows and Linux packages include separate platform launchers, the MCP bridge, project
+  source, dependency notices, and SHA-256 checksums. The portable build retains GIF animation,
+  OpenRaster, and standalone CMYK TIFF export. It does not bundle Magick.NET; standard TIFF
+  import and Save As are not part of this build.
+- The original Windows-only release was not replaced or deleted. Its last pre-unification
+  source is pinned at [legacy-winforms](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms),
+  and the [original Windows download](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde)
+  remains available.
 
 ## Why the public history begins with a snapshot
 
@@ -101,4 +124,5 @@ The public repository intentionally does not import the private commit history. 
 - Private tags: 22, all named `build-<commit>`.
 - Private releases: 22 published, non-draft GitHub releases between 2026-11-29 and 2026-12-05 (author-local dates).
 - Public repository at opening: 2 commits and 2 published Windows releases on 2026-12-06.
-- MCP tool count: 53 entries in `Mcp/tools.json`.
+- MCP tool count: 53 entries in `Mcp/tools.json`. Routing all 53 does not imply that every option matches WinForms.
+- Unified release: the [Windows and Linux CI jobs](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48217041925) ran headless tests and launched the extracted packages with MCP. The [required legacy Windows smoke check](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48217041909) also passed on the released commit.
