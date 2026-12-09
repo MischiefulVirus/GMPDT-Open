@@ -13,6 +13,13 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.1" />
+    <!-- Use the portable PNG QR implementation, without the GDI+ assembly
+         dependency of QRCoder's desktop targets. -->
+    <PackageDownload Include="QRCoder" Version="[1.7.0]" />
+    <Reference Include="QRCoder">
+      <HintPath>$(NuGetPackageRoot)qrcoder/1.7.0/lib/netstandard1.3/QRCoder.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Wayland" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />

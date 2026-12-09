@@ -57,6 +57,17 @@ take precedence. The ledger below retains its original baseline for comparison.
   remains the reference; the cross-platform workflow does not publish a release. See
   [Avalonia packaging](AVALONIA-PACKAGING.md) for test build limits.
 
+- **Studio motion and output:** Animation Timeline supports capture, timing, reordering,
+  playback and GIF import/export; Timelapse records document edits and exports GIFs.
+  Paper Preview is screen-only, QR placement uses the normal draft lifecycle, and
+  CMYK export writes the flattened canvas to TIFF. Development builds use the same
+  portable PNG QR generator as the reference; release previews may omit native GIF codecs.
+- **Brushes and plugins:** Custom brush presets and tips can be imported, edited,
+  persisted and exported. Manage Plugins lists local packages and stages enabled
+  changes; install explicitly picks a folder and asks for consent before executing
+  third-party code. Automatic plugin-folder drops and startup override switches are
+  still separate items. Native pickers and real plugin binaries need a side-by-side audit.
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar

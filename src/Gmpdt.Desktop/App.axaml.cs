@@ -1,3 +1,5 @@
+using System.IO;
+using Avalonia.Platform.Storage;
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -13,8 +15,17 @@ namespace PaintClone
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
+                // Only real desktop startup restores the per-user trusted plugin catalog.
+                PluginHost.Refresh();
                 var window = new MainWindow();
                 desktop.MainWindow = window;
+                window.PluginPathLauncher = async path =>
+                {
+                    if (Directory.Exists(path))
+                        await window.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+                    else if (File.Exists(path))
+                        await window.Launcher.LaunchFileInfoAsync(new FileInfo(path));
+                };
                 // The WinForms window registered its DragEnter/DragDrop handlers in the
                 // constructor. The Avalonia window is created here, so install the local
                 // file drop lane before the desktop lifetime opens the main window.

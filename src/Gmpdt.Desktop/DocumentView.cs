@@ -96,6 +96,7 @@ namespace PaintClone
         internal Action<DrawingContext> RenderRulerGuide { get; set; }
         internal Action<DrawingContext> RenderWarpGuide { get; set; }
         internal Action<DrawingContext, Rect> RenderComicGuides { get; set; }
+        internal Action<DrawingContext, Rect> RenderPaperPreview { get; set; }
         private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
         public event Action FitCompleted;
 
@@ -298,6 +299,7 @@ namespace PaintClone
                 DrawCheckerboard(context, destination, imageRect);
                 context.DrawImage(editSurface, destination);
             }
+            RenderPaperPreview?.Invoke(context, imageRect);
             if (ShowPixelGrid && Zoom >= 8)
                 DrawPixelGrid(context, imageRect);
             context.DrawRectangle(null, Border, imageRect);

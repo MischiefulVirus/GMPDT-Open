@@ -88,6 +88,7 @@ namespace PaintClone
             view.RenderRulerGuide = DrawRulerGuide;
             view.RenderWarpGuide = DrawWarpGuide;
             view.RenderComicGuides = DrawComicGuides;
+            view.RenderPaperPreview = DrawPaperPreview;
             InitializeBrushPane();
             InitializeTextTool();
             var shapePresets = this.FindControl<ComboBox>("ShapePreset");
@@ -98,6 +99,13 @@ namespace PaintClone
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
+            SyncPluginEffectMenu();
+            PluginsRefreshed += () =>
+            {
+                SyncPluginEffectMenu();
+                foreach (var tab in documents) tab.Document.InvalidateComposite();
+                view.Refresh();
+            };
             var repeatMenu = this.FindControl<MenuItem>("RepeatEffectMenu");
             SyncRepeatEffectMenu(repeatMenu);
             RepeatEffectStateChanged += () => SyncRepeatEffectMenu(repeatMenu);

@@ -18,7 +18,7 @@ public class EffectsMenuTests
             var repeat = Assert.IsType<MenuItem>(effects.Items[0]);
             Assert.Equal("RepeatEffectMenu", repeat.Name);
             Assert.IsType<Separator>(effects.Items[1]);
-            var categories = effects.Items.OfType<MenuItem>().Where(item => item != repeat).ToArray();
+            var categories = effects.Items.OfType<MenuItem>().Where(item => item != repeat && !item.Classes.Contains("pluginEffectMenu")).ToArray();
             var expected = Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key);
             Assert.Equal(expected.Select(group => group.Key), categories.Select(item => (string)item.Header!));
             var glitch = Assert.Single(categories, item => (string)item.Header! == "Glitch");
@@ -63,6 +63,6 @@ public class EffectsMenuTests
     }
 
     private static System.Collections.Generic.IEnumerable<MenuItem> LeafItems(MenuItem menu) =>
-        menu.Items.OfType<MenuItem>().SelectMany(child => child.Items.Count == 0 ? new[] { child } : LeafItems(child));
+        menu.Items.OfType<MenuItem>().Where(child => !child.Classes.Contains("pluginEffectMenu")).SelectMany(child => child.Items.Count == 0 ? new[] { child } : LeafItems(child));
 
 }

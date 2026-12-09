@@ -256,10 +256,14 @@ namespace PaintClone
             var artwork = new MenuItem { Header = "Local Artwork _Gallery…" };
             AutomationProperties.SetName(artwork, "Local Artwork Gallery");
             artwork.Click += OnBrowseArtwork;
+            foreach (var motion in CreateStudioMotionMenuItems()) studio.Items.Add(motion);
             studio.Items.Add(artwork);
             AddStudioCommand("Create _Comic Page…", "Create Comic Page", OnCreateComicPage);
             AddStudioCommand("Export Open Tabs as Comic _Pages…", "Export Open Tabs as Comic Pages", OnExportComicPages);
             AddStudioCommand("Toggle _Manuscript Guides", "Toggle Manuscript Guides", OnToggleManuscriptGuides);
+            AddStudioCommand("Toggle _Paper Preview", "Toggle Paper Preview", OnTogglePaperPreview);
+            AddStudioCommand("Place _QR Code…", "Place QR Code", OnPlaceQrCode);
+            AddStudioCommand("Export _CMYK TIFF…", "Export CMYK TIFF", OnExportCmyk);
 
             void AddStudioCommand(string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
             {

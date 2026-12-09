@@ -281,6 +281,9 @@ namespace PaintClone
         protected override void OnClosed(EventArgs e)
         {
             windowClosed = true;
+            paperTexture?.Dispose();
+            paperTexture = null;
+            CloseAnimationTimeline();
             automation?.Dispose();
             CancelCanvasDraft();
             if (doc != null) doc.Changed -= OnDocumentChanged;

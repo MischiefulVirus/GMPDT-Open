@@ -61,9 +61,8 @@ public class BrushLibraryTests
         Assert.Same(combo, pane.Children.OfType<ComboBox>().Single());
         Assert.DoesNotContain(pane.Children.OfType<Border>(),
             border => border.Child is TextBlock text && text.Text == "Digital illustration");
-        Assert.Equal(new[] { "Digital illustration", "Other brushes" },
+        Assert.Equal(new[] { "Digital illustration", "Other brushes", "Custom" },
             combo.Items.Cast<object>().Select(item => item?.ToString()).ToArray());
-        Assert.DoesNotContain("Custom", combo.Items.Cast<object>().Select(item => item?.ToString()));
         Assert.Equal(0, combo.SelectedIndex);
 
         var list = Presets(window);

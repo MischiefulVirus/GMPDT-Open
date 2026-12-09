@@ -34,6 +34,7 @@ namespace PaintClone
             if (list == null) return;
 
             InstallBrushCollectionSwitch();
+            InstallCustomBrushActions();
 
             Closed += (_, _) =>
             {
@@ -65,6 +66,7 @@ namespace PaintClone
             AutomationProperties.SetName(combo, "Brush collection");
             combo.Items.Add("Digital illustration");
             combo.Items.Add("Other brushes");
+            combo.Items.Add("Custom");
             combo.SelectedIndex = 0;
             DockPanel.SetDock(combo, Dock.Top);
             combo.SelectionChanged += OnBrushCollectionChanged;
@@ -83,6 +85,33 @@ namespace PaintClone
             }
         }
 
+        private void InstallCustomBrushActions()
+        {
+            var pane = this.FindControl<DockPanel>("BrushPane");
+            if (pane == null || brushCollectionBox == null) return;
+            var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4) };
+            DockPanel.SetDock(commands, Dock.Top);
+            pane.Children.Insert(pane.Children.IndexOf(brushCollectionBox) + 1, commands);
+            Add("Import", ImportBrushPresetAsync, true);
+            Add("Edit", async () => { await EditBrushDynamicsAsync(); }, true);
+            Add("Export", async () => await ExportBrushPresetAsync(), false);
+
+            void Add(string label, Func<System.Threading.Tasks.Task> run, bool revealCustom)
+            {
+                var button = new Button { Content = label, Padding = new Thickness(6, 3) };
+                ToolTip.SetTip(button, label + " brush preset");
+                button.Click += async (_, _) =>
+                {
+                    var original = brushPreset;
+                    await run();
+                    if (windowClosed || !revealCustom || ReferenceEquals(original, brushPreset)) return;
+                    brushCollectionBox.SelectedIndex = 2;
+                    RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
+                };
+                commands.Children.Add(button);
+            }
+        }
+
         private void OnBrushCollectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (syncingBrushList) return;
@@ -92,7 +121,12 @@ namespace PaintClone
         private void RebuildBrushList(ListBox list)
         {
             if (list == null) return;
-            var presets = brushCollectionBox?.SelectedIndex == 1 ? OtherBrushPresets : DigitalIllustrationPresets;
+            var presets = brushCollectionBox?.SelectedIndex switch
+            {
+                1 => OtherBrushPresets,
+                2 => CustomBrushPresets.ToArray(),
+                _ => DigitalIllustrationPresets,
+            };
 
             // Repopulating while a preset is selected must not load brush defaults again:
             // track selection through the Tag and suppress the SelectionChanged handler.
@@ -149,6 +183,7 @@ namespace PaintClone
         {
             if (syncingBrushList) return;
             if ((sender as ListBox)?.SelectedItem is not ListBoxItem { Tag: BrushPreset preset }) return;
+            if (brushCollectionBox?.SelectedIndex == 2) { SelectCustomBrushPreset(preset); return; }
             brushPreset = preset;
             UpdateBrushDetails();
             OnBrushPresetSelected(preset);
