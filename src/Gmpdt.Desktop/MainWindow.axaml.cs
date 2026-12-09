@@ -124,14 +124,15 @@ namespace PaintClone
             // Match the WinForms menu: sorted root categories, registration order within them.
             foreach (var section in Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key))
             {
-                var category = new MenuItem { Header = section.Key };
+                var category = new MenuItem { Header = section.Key, Icon = OriginalMenuIcon(EditorIcons.ForCategory(section.Key)) };
                 foreach (var group in section.GroupBy(effect => effect.Cat))
                 {
                     int slash = group.Key.IndexOf('/');
                     var parent = category;
                     if (slash >= 0)
                     {
-                        parent = new MenuItem { Header = group.Key[(slash + 1)..] };
+                        string name = group.Key[(slash + 1)..];
+                        parent = new MenuItem { Header = name, Icon = OriginalMenuIcon(EditorIcons.ForCategory(name)) };
                         category.Items.Add(parent);
                     }
                     foreach (var effect in group)
@@ -143,7 +144,7 @@ namespace PaintClone
 
         private MenuItem EffectItem(Effect effect)
         {
-            var item = new MenuItem { Header = effect.Name };
+            var item = new MenuItem { Header = effect.Name, Icon = OriginalMenuIcon(EditorIcons.ForEffect(effect.Name)) };
             item.Click += async (_, _) => await ApplyEffect(effect);
             return item;
         }

@@ -27,4 +27,39 @@ public class EffectsMenuTests
         }
         finally { window.Close(); }
     }
+    [AvaloniaFact]
+    public void Every_Registered_Effect_And_Adjustment_Displays_The_Original_Artwork()
+    {
+        var window = new MainWindow();
+        try
+        {
+            var effectItems = LeafItems(window.FindControl<MenuItem>("EffectsMenu")!).ToArray();
+            var adjustments = LeafItems(window.FindControl<MenuItem>("AdjustMenu")!).ToArray();
+            Assert.Equal(Fx.Effects.Count(), effectItems.Length);
+            Assert.Equal(Fx.Adjust.Count(), adjustments.Length);
+            foreach (var item in effectItems.Concat(adjustments))
+            {
+                var actual = Assert.IsType<Image>(item.Icon);
+                var icon = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(actual.Source);
+                using var nativeImage = new System.IO.MemoryStream();
+                icon.Save(nativeImage, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                nativeImage.Position = 0;
+                using var decoded = new System.Drawing.Bitmap(nativeImage);
+                var expected = Px.Get(EditorIcons.ForEffect((string)item.Header!));
+                var actualPixels = Px.Get(decoded);
+                Assert.Equal((20, 20), (decoded.Width, decoded.Height));
+                Assert.Contains(actualPixels, pixel => (uint)pixel >> 24 != 0);
+                // Different platform alpha premultiplication may round color channels on edges.
+                Assert.Equal(expected.Select(pixel => (uint)pixel >> 24), actualPixels.Select(pixel => (uint)pixel >> 24));
+            }
+            Assert.NotSame(
+                Assert.IsType<Image>(effectItems.Single(item => (string)item.Header! == "Datamosh Motion Vectors").Icon).Source,
+                Assert.IsType<Image>(effectItems.Single(item => (string)item.Header! == "JPEG DCT Damage").Icon).Source);
+        }
+        finally { window.Close(); }
+    }
+
+    private static System.Collections.Generic.IEnumerable<MenuItem> LeafItems(MenuItem menu) =>
+        menu.Items.OfType<MenuItem>().SelectMany(child => child.Items.Count == 0 ? new[] { child } : LeafItems(child));
+
 }
