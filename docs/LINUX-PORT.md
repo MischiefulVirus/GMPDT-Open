@@ -272,9 +272,14 @@ current Brushes milestone was not part of that run.
 
 - **CPU only.** The Direct3D 11 effect/gradient acceleration has no Linux counterpart; the stub
   makes all effects use their CPU fallbacks. Large radii/effects are slower than on Windows.
-- **Simplified painting UI.** A first subset of three brush presets is exposed. Imported tips,
-  spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
-  `paint_stroke` and a linear-only `draw_gradient` are available.
+- **Painting tools.** Built-in brush collections and previews are present. Paintbrush defaults to
+  smoothing with preset stabilization, and Pencil renders contiguous aliased one-pixel strokes
+  using the secondary swatch on right-click. Custom tip workflows, complete brush dynamics, text
+  and additional shapes remain in the parity backlog.
+- **Workspace controls.** Use Ctrl+B for Best Fit, Ctrl+0 for Actual Size, Ctrl+` for Pixel Grid
+  (visible at 800% or above), and F6 to hide or show the side panels. View can open a separate
+  reference image. Resize has aspect lock and resampling controls; Canvas Size has nine
+  anchors. Layers can import a raster as a floating placement and flip the active layer.
 - **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Move Selected Pixels
   and Move Selection (`M`) show a floating transform with resize handles, Ctrl-copy for pixels,
   and explicit Finish/Cancel; selection-only transforms do not dirty image pixels.

@@ -126,30 +126,40 @@
       <MenuItem Header="_View">
         <MenuItem Header="Zoom _In" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
         <MenuItem Header="Zoom _Out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
-        <MenuItem Header="_Fit to Window" InputGesture="Ctrl+0" Click="OnFit" />
-        <MenuItem Header="_Actual Size" InputGesture="Ctrl+1" Click="OnActualSize" />
+        <MenuItem Header="_Best Fit" InputGesture="Ctrl+B" Click="OnFit" />
+        <MenuItem Header="_Actual Size" InputGesture="Ctrl+0" Click="OnActualSize" />
+        <Separator />
+        <MenuItem x:Name="PixelGridMenu" Header="_Pixel Grid" InputGesture="Ctrl+OemTilde"
+                  ToggleType="CheckBox" Click="OnTogglePixelGrid" />
+        <MenuItem x:Name="WorkspacePanelsMenu" Header="Show _Workspace Panels" InputGesture="F6"
+                  ToggleType="CheckBox" IsChecked="True" Click="OnToggleWorkspacePanels" />
+        <MenuItem Header="Open _Reference Image…" Click="OnOpenReferenceImage" />
       </MenuItem>
       <MenuItem Header="_Image">
-        <MenuItem Header="_Resize…" Click="OnResize" />
-        <MenuItem Header="Canvas _Size…" Click="OnCanvasSize" />
+        <MenuItem Header="_Crop to Selection" InputGesture="Ctrl+Shift+X" Click="OnCropSelection" />
+        <MenuItem Header="_Resize…" InputGesture="Ctrl+R" Click="OnResize" />
+        <MenuItem Header="Canvas _Size…" InputGesture="Ctrl+Shift+R" Click="OnCanvasSize" />
         <Separator />
-        <MenuItem Header="Rotate 90° _Clockwise" Click="OnRotateCw" />
-        <MenuItem Header="Rotate 90° C_ounter-clockwise" Click="OnRotateCcw" />
-        <MenuItem Header="Rotate _180°" Click="OnRotate180" />
         <MenuItem Header="_Flip Horizontal" Click="OnFlipH" />
         <MenuItem Header="Flip _Vertical" Click="OnFlipV" />
+        <MenuItem Header="Rotate 90° _Left" InputGesture="Ctrl+H" Click="OnRotateCcw" />
+        <MenuItem Header="Rotate 90° _Right" InputGesture="Ctrl+J" Click="OnRotateCw" />
+        <MenuItem Header="Rotate _180°" InputGesture="Ctrl+K" Click="OnRotate180" />
         <Separator />
-        <MenuItem Header="_Flatten Image" Click="OnFlatten" />
+        <MenuItem Header="_Flatten" InputGesture="Ctrl+Shift+F" Click="OnFlatten" />
       </MenuItem>
       <MenuItem Header="_Layers">
-        <MenuItem Header="_Add Layer" Click="OnAddLayer" />
-        <MenuItem Header="_Duplicate Layer" Click="OnDuplicateLayer" />
-        <MenuItem Header="_Delete Layer" Click="OnDeleteLayer" />
+        <MenuItem Header="_Add New Layer" InputGesture="Ctrl+Shift+N" Click="OnAddLayer" />
+        <MenuItem Header="_Delete Layer" InputGesture="Ctrl+Shift+Delete" Click="OnDeleteLayer" />
+        <MenuItem Header="D_uplicate Layer" InputGesture="Ctrl+Shift+D" Click="OnDuplicateLayer" />
+        <MenuItem Header="_Merge Layer Down" InputGesture="Ctrl+M" Click="OnMergeDown" />
+        <MenuItem Header="_Import From File…" Click="OnImportLayer" />
         <Separator />
-        <MenuItem Header="Move _Up" Click="OnLayerUp" />
-        <MenuItem Header="Move _Down" Click="OnLayerDown" />
-        <MenuItem Header="_Merge Down" Click="OnMergeDown" />
+        <MenuItem Header="Flip Layer _Horizontal" Click="OnFlipLayerHorizontal" />
+        <MenuItem Header="Flip Layer _Vertical" Click="OnFlipLayerVertical" />
         <Separator />
+        <MenuItem Header="Move Layer _Up" Click="OnLayerUp" />
+        <MenuItem Header="Move Layer _Down" Click="OnLayerDown" />
         <MenuItem x:Name="LayerPropertiesMenu" Header="Layer _Properties…" InputGesture="F4" Click="OnLayerProperties" />
       </MenuItem>
       <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
@@ -240,6 +250,10 @@
                     Stroke="#C2B1FF" StrokeThickness="1.35" />
               <Path Data="M2,17 L17,2" Stroke="#DADADA" StrokeThickness="1.6" />
             </Grid>
+          </ToggleButton>
+          <ToggleButton x:Name="BrushSmoothing" Classes="brushOption" IsChecked="True" Click="OnBrushSmoothingClick"
+                        ToolTip.Tip="Smooth stroke (preset stabilization)" AutomationProperties.Name="Smooth stroke">
+            <TextBlock Text="Smooth" FontSize="10" />
           </ToggleButton>
           <Button Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
                   ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />

@@ -348,17 +348,22 @@ namespace PaintClone
             float sx = (float)size.Width / bounds.Width, sy = (float)size.Height / bounds.Height;
             using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -bounds.X * sx, -bounds.Y * sy);
             graphics.Transform = mapping;
-            DrawPlacement(graphics, current);
+            DrawPlacement(graphics, current, pixelGridAligned: sx == 1 && sy == 1);
             graphics.ResetTransform();
         }
 
-        private static void DrawPlacement(SD.Graphics graphics, PendingPlacement current)
+        private static void DrawPlacement(SD.Graphics graphics, PendingPlacement current, bool pixelGridAligned = true)
         {
-            graphics.InterpolationMode = current.Sampling;
+            var bounds = current.Bounds;
+            // The Skia bicubic sampler otherwise blurs native-size imports, even when
+            // no sampling is needed: an opaque pixel can lose alpha to its neighbours.
+            bool exactPixels = pixelGridAligned && bounds.Width == current.Image.Width &&
+                bounds.Height == current.Image.Height && bounds.Left == MathF.Truncate(bounds.Left) &&
+                bounds.Top == MathF.Truncate(bounds.Top);
+            graphics.InterpolationMode = exactPixels ? SD2D.InterpolationMode.NearestNeighbor : current.Sampling;
             graphics.PixelOffsetMode = SD2D.PixelOffsetMode.Half;
             using var attributes = new System.Drawing.Imaging.ImageAttributes();
             attributes.SetWrapMode(SD2D.WrapMode.TileFlipXY);
-            var bounds = current.Bounds;
             var corners = new[]
             {
                 new SD.PointF(current.FlipX ? bounds.Right : bounds.Left, current.FlipY ? bounds.Bottom : bounds.Top),

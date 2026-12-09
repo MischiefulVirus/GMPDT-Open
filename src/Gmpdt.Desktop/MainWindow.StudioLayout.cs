@@ -418,6 +418,7 @@ namespace PaintClone
         {
             if (studioShowToolsItem != null) studioShowToolsItem.IsChecked = studioToolsVisible;
             if (studioShowInspectorItem != null) studioShowInspectorItem.IsChecked = studioInspectorVisible;
+            SyncWorkspacePanelsCommand();
         }
     }
 }

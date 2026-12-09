@@ -21,6 +21,7 @@ namespace PaintClone
         private static readonly IBrush Backdrop = new SolidColorBrush(Color.Parse("#080808"));
         private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#575757"));
         private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#3C3C3C"));
+        private static readonly IPen PixelGrid = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), 1);
         private static readonly IPen Border = new Pen(Brushes.Black, 1);
         private static readonly IPen AntsLight = new Pen(Brushes.White, 1);
         private static readonly IPen[] AntsDark = CreateAntPens();
@@ -61,6 +62,18 @@ namespace PaintClone
         }
 
         public Document Document { get; set; }
+        private bool showPixelGrid;
+        internal bool ShowPixelGrid
+        {
+            get => showPixelGrid;
+            set
+            {
+                if (showPixelGrid == value) return;
+                showPixelGrid = value;
+                InvalidateVisual();
+            }
+        }
+
         public double Zoom { get; private set; } = 1;
         public double PanX { get; set; }
         public double PanY { get; set; }
@@ -222,6 +235,26 @@ namespace PaintClone
             base.OnPointerExited(e);
         }
 
+        private void DrawPixelGrid(DrawingContext context, Rect image)
+        {
+            var clip = image.Intersect(new Rect(Bounds.Size));
+            if (clip.Width <= 0 || clip.Height <= 0) return;
+            int minX = Math.Max(0, (int)Math.Ceiling((clip.Left - PanX) / Zoom));
+            int maxX = Math.Min(Document.W, (int)Math.Floor((clip.Right - PanX) / Zoom));
+            int minY = Math.Max(0, (int)Math.Ceiling((clip.Top - PanY) / Zoom));
+            int maxY = Math.Min(Document.H, (int)Math.Floor((clip.Bottom - PanY) / Zoom));
+            for (int x = minX; x <= maxX; x++)
+            {
+                var screen = PanX + x * Zoom;
+                context.DrawLine(PixelGrid, new Point(screen, clip.Top), new Point(screen, clip.Bottom));
+            }
+            for (int y = minY; y <= maxY; y++)
+            {
+                var screen = PanY + y * Zoom;
+                context.DrawLine(PixelGrid, new Point(clip.Left, screen), new Point(clip.Right, screen));
+            }
+        }
+
         public override void Render(DrawingContext context)
         {
             context.FillRectangle(Backdrop, new Rect(Bounds.Size));
@@ -249,6 +282,8 @@ namespace PaintClone
                 DrawCheckerboard(context, destination, imageRect);
                 context.DrawImage(editSurface, destination);
             }
+            if (ShowPixelGrid && Zoom >= 8)
+                DrawPixelGrid(context, imageRect);
             context.DrawRectangle(null, Border, imageRect);
 
             var outline = GetSelectionGeometry();

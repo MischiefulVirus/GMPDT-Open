@@ -61,6 +61,8 @@ namespace PaintClone
         private bool painting;
         private SD.Graphics strokeGraphics;
         private SD.PointF lastPaint;
+        private SD.PointF brushFiltered;
+        private SColor strokeColor = SColor.Black;
         private int[] strokeOriginal;
         private Layer strokeLayer;
         private BrushPresetRaster brushRaster;
@@ -273,6 +275,7 @@ namespace PaintClone
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
             this.FindControl<StackPanel>("BrushOptions").IsVisible = HasWidthOptions;
+            this.FindControl<ToggleButton>("BrushSmoothing").IsVisible = tool == PaintTool.Brush;
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
             this.FindControl<StackPanel>("LineOptions").IsVisible = IsShapeTool;
             this.FindControl<ComboBox>("LineMode").IsVisible = tool == PaintTool.Line;
@@ -337,6 +340,12 @@ namespace PaintClone
         private void OnBrushAntialiasClick(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             RefreshShapePreview();
+            view.Focus();
+        }
+
+        private void OnBrushSmoothingClick(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            UpdateBrushDetails();
             view.Focus();
         }
 
@@ -412,8 +421,10 @@ namespace PaintClone
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
             bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool) &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
+            bool pencilRight = tool == PaintTool.Pencil &&
+                properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             bool zoomClick = tool == PaintTool.Zoom && (properties.IsLeftButtonPressed || properties.IsRightButtonPressed);
-            if (!properties.IsLeftButtonPressed && !rightEdit && !zoomClick) return;
+            if (!properties.IsLeftButtonPressed && !rightEdit && !zoomClick && !pencilRight) return;
             var image = view.ToImage(point);
             if (image is not { } at)
             {
@@ -442,8 +453,10 @@ namespace PaintClone
                     break;
                 case PaintTool.Brush:
                 case PaintTool.Eraser:
-                case PaintTool.Pencil:
                     BeginStroke(at);
+                    break;
+                case PaintTool.Pencil:
+                    BeginStroke(at, pencilRight);
                     break;
                 case PaintTool.PaintBucket:
                     FloodFill(at);
@@ -571,6 +584,8 @@ namespace PaintClone
                 lassoPoints ??= new List<SD.PointF>();
                 if (lassoPoints.Count == 0 || lassoPoints[^1] != final) lassoPoints.Add(final);
             }
+            if (painting && brushRaster != null)
+                AddBrushReleasePoint(view.ToImageUnclamped(e.GetPosition(view)));
             EndInteractions();
         }
 
@@ -605,11 +620,13 @@ namespace PaintClone
         }
 
         // ------------------------------------------------------------ painting
-        private void BeginStroke(SD.PointF at)
+        private void BeginStroke(SD.PointF at, bool rightButton = false)
         {
             painting = true;
             strokeLayer = doc.Active;
             strokeOriginal = doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
+            strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
+            brushFiltered = at;
             if (tool == PaintTool.Brush)
             {
                 brushRaster = new BrushPresetRaster(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
@@ -620,14 +637,17 @@ namespace PaintClone
                 return;
             }
             strokeGraphics = SD.Graphics.FromImage(strokeLayer.Bmp);
-            strokeGraphics.SmoothingMode = HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
-                ? SD.Drawing2D.SmoothingMode.AntiAlias
-                : SD.Drawing2D.SmoothingMode.None;
+            strokeGraphics.SmoothingMode = tool == PaintTool.Pencil
+                ? SD.Drawing2D.SmoothingMode.None
+                : HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
+                    ? SD.Drawing2D.SmoothingMode.AntiAlias
+                    : SD.Drawing2D.SmoothingMode.None;
             strokeGraphics.CompositingMode = tool == PaintTool.Eraser
                 ? SD.Drawing2D.CompositingMode.SourceCopy
                 : SD.Drawing2D.CompositingMode.SourceOver;
             lastPaint = at;
-            Dab(at);
+            if (tool == PaintTool.Pencil) PencilDab(at, at);
+            else Dab(at);
             view.Refresh();
         }
 
@@ -636,8 +656,19 @@ namespace PaintClone
             if (brushRaster != null)
             {
                 if (doc == null || doc.Active != strokeLayer) return;
-                brushRaster.Add(at);
+                // PaintBrush.Move: advance (1 - stabilization) toward the raw pointer,
+                // then let the release point through unchanged in AddBrushReleasePoint.
+                brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
+                    this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
+                brushRaster.Add(brushFiltered);
                 doc.Touch();
+                view.Refresh();
+                return;
+            }
+            if (tool == PaintTool.Pencil)
+            {
+                PencilDab(lastPaint, at);
+                lastPaint = at;
                 view.Refresh();
                 return;
             }
@@ -654,17 +685,66 @@ namespace PaintClone
             view.Refresh();
         }
 
+        internal static SD.PointF BrushFilterPoint(SD.PointF filtered, SD.PointF raw, BrushPreset preset, bool smoothing)
+        {
+            if (!smoothing) return raw;
+            float stabilization = Math.Clamp(preset?.Stabilization ?? 0f, 0f, .95f);
+            return new SD.PointF(
+                filtered.X + (raw.X - filtered.X) * (1 - stabilization),
+                filtered.Y + (raw.Y - filtered.Y) * (1 - stabilization));
+        }
+
+        internal static SD.Point PencilPixel(SD.PointF point) =>
+            new((int)Math.Floor(point.X), (int)Math.Floor(point.Y));
+
+        internal static SColor PencilColor(bool rightButton, SColor primaryColor, SColor secondaryColor) =>
+            rightButton ? secondaryColor : primaryColor;
+
+        // Port of Pencil.Dab: floor-snapped, aliased 1px segments that never consult
+        // brush width or antialiasing. Opacity is a Linux-only extension; the default
+        // 100% matches the original opaque pen exactly.
+        internal static void PencilSegment(SD.Graphics graphics, SD.PointF a, SD.PointF b, SColor color)
+        {
+            var smoothing = graphics.SmoothingMode;
+            graphics.SmoothingMode = SD.Drawing2D.SmoothingMode.None;
+            try
+            {
+                var pa = PencilPixel(a);
+                var pb = PencilPixel(b);
+                if (pa == pb)
+                {
+                    using var brush = new SD.SolidBrush(color);
+                    graphics.FillRectangle(brush, pa.X, pa.Y, 1, 1);
+                }
+                else
+                {
+                    using var pen = new SD.Pen(color, 1);
+                    graphics.DrawLine(pen, pa.X + 0.5f, pa.Y + 0.5f, pb.X + 0.5f, pb.Y + 0.5f);
+                }
+            }
+            finally { graphics.SmoothingMode = smoothing; }
+        }
+
+        private void PencilDab(SD.PointF a, SD.PointF b)
+        {
+            if (strokeGraphics == null) return;
+            int alpha = (int)Math.Round(strokeColor.A * opacity);
+            PencilSegment(strokeGraphics, a, b, SColor.FromArgb(alpha, strokeColor.R, strokeColor.G, strokeColor.B));
+        }
+
+        private void AddBrushReleasePoint(SD.PointF at)
+        {
+            if (brushRaster == null) return;
+            brushRaster.Add(at);
+            if (doc != null && doc.Active == strokeLayer) doc.Touch();
+            view.Refresh();
+        }
+
         private void Dab(SD.PointF at)
         {
             if (strokeGraphics == null) return;
             float radius = (float)(brushSize / 2);
             int alpha = (int)Math.Round(255 * opacity);
-            if (tool == PaintTool.Pencil)
-            {
-                using var pencil = new SD.SolidBrush(SColor.FromArgb(alpha, primary.R, primary.G, primary.B));
-                strokeGraphics.FillRectangle(pencil, at.X - 0.5f, at.Y - 0.5f, 1f, 1f);
-                return;
-            }
             SColor color = tool == PaintTool.Eraser
                 ? SColor.FromArgb(0, 0, 0, 0)
                 : SColor.FromArgb(alpha, primary.R, primary.G, primary.B);
@@ -1009,29 +1089,11 @@ namespace PaintClone
         }
 
         // ------------------------------------------------------------ image commands
-        private async void OnResize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            if (doc == null) return;
-            var document = doc;
-            var size = await Dialogs.SizePicker(this, "Resize Image", doc.W, doc.H);
-            if (size is not { } target || doc != document) return;
-            doc.Resize(target.Width, target.Height);
-            view.Fit();
-            view.Refresh();
-            UpdateStatus();
-        }
+        private async void OnResize(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            await ShowResizeDialog();
 
-        private async void OnCanvasSize(object sender, Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            if (doc == null) return;
-            var document = doc;
-            var size = await Dialogs.SizePicker(this, "Canvas Size", doc.W, doc.H);
-            if (size is not { } target || doc != document) return;
-            doc.CanvasSize(target.Width, target.Height, 1, 1);
-            view.Fit();
-            view.Refresh();
-            UpdateStatus();
-        }
+        private async void OnCanvasSize(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            await ShowCanvasSizeDialog();
 
         private void OnRotateCw(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Rotate(90);
         private void OnRotateCcw(object sender, Avalonia.Interactivity.RoutedEventArgs e) => Rotate(270);
@@ -1277,7 +1339,14 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.F4)
+            if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F1 or Key.F6)
+            {
+                e.Handled = true;
+                if (e.Key == Key.F1) OnAbout(this, null);
+                else OnToggleWorkspacePanels(this, null);
+                return;
+            }
+            if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None)
             {
                 e.Handled = true;
                 await ShowLayerProperties();
@@ -1304,6 +1373,24 @@ namespace PaintClone
             }
             if (control)
             {
+                switch (e.KeyModifiers, e.Key)
+                {
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.X): OnCropSelection(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.N): OnAddLayer(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.D): OnDuplicateLayer(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.Delete): OnDeleteLayer(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.F): OnFlatten(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.R): OnCanvasSize(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.R): OnResize(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.H): OnRotateCcw(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.J): OnRotateCw(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.K): OnRotate180(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.M): OnMergeDown(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.B): OnFit(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.D0): OnActualSize(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.OemTilde): OnTogglePixelGrid(this, null); e.Handled = true; return;
+                }
+
                 switch (e.Key)
                 {
                     case Key.Z: Undo(); e.Handled = true; return;
@@ -1320,8 +1407,6 @@ namespace PaintClone
                     case Key.I when e.KeyModifiers == KeyModifiers.Control: OnInvertSelection(this, null); e.Handled = true; return;
                     case Key.OemPlus: Zoom(1.25); e.Handled = true; return;
                     case Key.OemMinus: Zoom(0.8); e.Handled = true; return;
-                    case Key.D0: OnFit(this, null); e.Handled = true; return;
-                    case Key.D1: OnActualSize(this, null); e.Handled = true; return;
                 }
                 return;
             }

@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -137,10 +138,11 @@ namespace PaintClone
         {
             var details = this.FindControl<TextBlock>("BrushPaneDetails");
             if (details == null) return;
+            bool smoothing = this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false;
             details.Text = $"{brushPreset.Name}\nTaper {brushPreset.Taper:P0}  ·  Opacity {brushPreset.Opacity:P0}" +
-                "\nStabilization: not applied";
+                $"\nStabilization: {brushPreset.Stabilization:P0} ({(smoothing ? "Smooth stroke" : "raw")})";
             ToolTip.SetTip(details,
-                "Previews use the Linux brush engine. Stroke stabilization from the Windows presets is not applied here.");
+                "Smooth stroke filters pointer moves by the preset stabilization, then applies the release point raw.");
         }
 
         private void OnBrushPresetSelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -14,6 +14,16 @@ a missing original feature. Record exact test evidence before changing a row to 
 Destination chooser. This is not a WinForms requirement; local and embedded-pixel offers still
 take precedence. The ledger below retains its original baseline for comparison.
 
+## Verified updates since the original inventory
+
+| Surface | Evidence on Avalonia | Still open |
+|---|---|---|
+| View and workspace | Ctrl+B fits; Ctrl+0 returns to actual size; Ctrl+` toggles a canvas-only grid visible from 800%; F6 toggles Tools and inspector without changing the document. Checked via headless keyboard and rendered pixels. | Native keyboard layouts, theme, rulers. |
+| Reference image | Shared raster decoder; modeless owned aspect-fit window; replacement on success only; close clears image; history untouched. Headless lifecycle test. | Native picker and compositor-specific focus/topmost behavior. |
+| Image sizing | Original aspect lock and resampling; canvas-size anchor options; Cancel preserves pixels and history; accepted anchor and nearest-neighbor output tested. WinForms does not preview these canvas changes. | Native dialog appearance and platform-specific keyboard behavior. |
+| Layers | Raster Import From File starts floating placement at (0,0) and follows the original size prompt; accepts or cancels independently of drop. Both flip commands affect only the active layer. Headless menu, input, pixels, history and undo coverage. | Native file picker; advanced layer commands and warps. |
+| Pencil and Paintbrush | Aliased one-pixel Pencil uses the secondary swatch on right-click and no brush-width spacing. Paintbrush uses the preset stabilization when Smooth stroke is on, then the raw release point. Headless raster regression tests. | Matched Windows-versus-Avalonia brush render comparison; complete brush/tip, eraser, and dynamics parity. |
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar
