@@ -175,7 +175,14 @@
         <MenuItem Header="Move Layer _Down" Click="OnLayerDown" />
         <MenuItem x:Name="LayerPropertiesMenu" Header="Layer _Properties…" InputGesture="F4" Click="OnLayerProperties" />
         <MenuItem Header="Illustration _layers">
+          <MenuItem Header="_Add Adjustment Layer…" Click="OnAddAdjustmentLayer" />
+          <MenuItem Header="_Edit Adjustment Layer…" Click="OnEditAdjustmentLayer" />
           <MenuItem Header="Edit _Text Layer…" Click="OnEditTextLayer" />
+          <MenuItem Header="_Set Editable Effect on Layer…" Click="OnSetEditableLayerEffect" />
+          <MenuItem Header="_Remove Editable Layer Effect" Click="OnRemoveEditableLayerEffect" />
+          <MenuItem Header="Toggle _Clip to Layer Below" Click="OnToggleClipping" />
+          <MenuItem Header="Toggle _Alpha Lock" Click="OnToggleAlphaLock" />
+          <MenuItem Header="Rasteri_ze Active Layer" Click="OnRasterizeActiveLayer" />
           <MenuItem Header="_Pick Layer from Canvas" Click="OnPickLayerTool" />
         </MenuItem>
       </MenuItem>

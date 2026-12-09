@@ -37,8 +37,12 @@ take precedence. The ledger below retains its original baseline for comparison.
   and native UI/focus/text-input behavior are still separate checks.
 - **Selection and effects commands:** Illustration selection includes Color Range, Expand/Contract,
   and Fill/Erase Enclosed Areas. Repeat Last Effect reuses the accepted values (not canceled previews);
-  preview and default values that reference a color swatch use the current swatch. Special effect
-  flows and the WinForms Shift+click/Shift+Enter quick-menu interaction are not covered here.
+  preview and default values that reference a color swatch use the current swatch. Random Effect,
+  Meme Maker, Paste Alpha, and Apply Mask follow their WinForms flows; the confirmation dialogs
+  do not preview the canvas. The WinForms Shift+click/Shift+Enter quick-menu interaction remains open.
+- **Illustration layers:** adjustment layers, editable layer effects, clipping, alpha lock, and
+  rasterizing use the shared engine. Changes apply on confirmation and are undoable; the layer
+  effect and adjustment dialogs intentionally do not preview the canvas, matching WinForms.
 
 ## Required handoff for each row
 

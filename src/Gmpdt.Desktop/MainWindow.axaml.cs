@@ -1282,9 +1282,8 @@ namespace PaintClone
 
         private async Task ApplyEffect(Effect effect)
         {
+            if (effect == null || await TryRunSpecialEffectAsync(effect)) return;
             var tab = activeTab;
-            // Special rows (Random, Meme, Paste Alpha, Apply Mask) have no Run handler and
-            // their WinForms-only flows remain unimplemented in the port.
             if (tab == null || effect.Run == null) return;
 
             // Finish painting, gradients, shapes and placements before the immutable source
