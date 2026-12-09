@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
@@ -12,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using SkiaSharp;
 
 namespace PaintClone
@@ -82,19 +82,53 @@ namespace PaintClone
             if (!TryValidate(preset, out var normalized, out string error))
                 throw new InvalidDataException(error);
 
+            string existing = FindCatalogPaths(normalized.Name).FirstOrDefault();
+            if (existing == null) SaveCatalogCopy(normalized);
+            else WritePreset(normalized, existing, overwrite: true);
+            return normalized;
+        }
+
+        // Do not derive a path from imported names. Independent names containing filename
+        // characters or common prefixes must not overwrite each other.
+        internal string SaveCatalogCopy(BrushPreset preset)
+        {
+            string target = Path.Combine(Folder, $"brush-{Guid.NewGuid():N}.json");
+            WritePreset(preset, target, overwrite: false);
+            return target;
+        }
+
+        internal void DeleteCatalogPreset(string name)
+        {
+            foreach (string file in FindCatalogPaths(name)) File.Delete(file);
+        }
+
+        private IEnumerable<string> FindCatalogPaths(string name)
+        {
+            if (!Directory.Exists(Folder)) yield break;
+            foreach (string path in Directory.EnumerateFiles(Folder, "*.json").Order(StringComparer.OrdinalIgnoreCase))
+            {
+                bool match;
+                try
+                {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                    var loaded = BrushPreset.Load(path);
+                    match = StringComparer.OrdinalIgnoreCase.Equals(name, loaded.Name.Trim());
+                }
+                catch (Exception error) when (IsBrushFileError(error)) { continue; }
+                if (match) yield return path;
+            }
+        }
+
+        private void WritePreset(BrushPreset preset, string target, bool overwrite)
+        {
             Directory.CreateDirectory(Folder);
-            string target = Path.Combine(Folder, SafeFileToken(normalized.Name) + ".json");
-            string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string temp = Path.Combine(Folder, $".gmpdt-brush-{Guid.NewGuid():N}.tmp");
             try
             {
-                normalized.Save(temp);
-                File.Move(temp, target, overwrite: true);
+                preset.Save(temp);
+                File.Move(temp, target, overwrite);
             }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
-            return normalized;
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
         /// <summary>True when two presets have the same metadata and identical tip pixels.</summary>
@@ -110,9 +144,17 @@ namespace PaintClone
                 a.Stabilization != b.Stabilization || a.TipWidth != b.TipWidth ||
                 a.TipHeight != b.TipHeight || a.DefaultHardness != b.DefaultHardness ||
                 a.DefaultSize != b.DefaultSize || a.DefaultSpacing != b.DefaultSpacing ||
-                a.Opacity != b.Opacity) return false;
-            if (a.Tip is null || b.Tip is null) return a.Tip is null && b.Tip is null;
-            return a.Tip.SequenceEqual(b.Tip);
+                a.Opacity != b.Opacity || !Equals(a.Advanced, b.Advanced) ||
+                a.MaterialOrder != b.MaterialOrder) return false;
+            if (a.Tip is null || b.Tip is null)
+            {
+                if (a.Tip is not null || b.Tip is not null) return false;
+            }
+            else if (!a.Tip.SequenceEqual(b.Tip)) return false;
+            if (a.Materials is null || b.Materials is null) return a.Materials is null && b.Materials is null;
+            return a.Materials.Length == b.Materials.Length && a.Materials.Zip(b.Materials).All(pair =>
+                pair.First.Width == pair.Second.Width && pair.First.Height == pair.Second.Height &&
+                pair.First.Tint == pair.Second.Tint && pair.First.Rgba.SequenceEqual(pair.Second.Rgba));
         }
 
         /// <summary>
@@ -130,9 +172,9 @@ namespace PaintClone
             }
 
             string name = (input.Name ?? string.Empty).Trim();
-            if (name.Length == 0)
+            if (name.Length == 0 || name.Any(char.IsControl))
             {
-                error = "The brush needs a name.";
+                error = "The brush needs a name without control characters.";
                 return false;
             }
             if (name.Length > MaxNameLength)
@@ -160,6 +202,10 @@ namespace PaintClone
                 return false;
             }
 
+            BrushMaterial[] materials;
+            try { materials = BrushMaterial.Validate(input.Materials); }
+            catch (InvalidDataException exception) { error = exception.Message; return false; }
+
             normalized = input with
             {
                 Name = name,
@@ -175,6 +221,9 @@ namespace PaintClone
                 DefaultSize = Clamp(input.DefaultSize, 0, 500),
                 DefaultSpacing = Math.Clamp(input.DefaultSpacing, 0, 400),
                 Opacity = Clamp(input.Opacity, 0, 1),
+                Advanced = input.Advanced?.Normalize(),
+                Materials = materials,
+                MaterialOrder = Enum.IsDefined(input.MaterialOrder) ? input.MaterialOrder : BrushMaterialOrder.Sequential,
             };
             return true;
         }
@@ -186,30 +235,23 @@ namespace PaintClone
         private static float Clamp(float value, float min, float max) =>
             Math.Clamp(float.IsFinite(value) ? value : 0, min, max);
 
-        private static string SafeFileToken(string name)
-        {
-            var invalid = Path.GetInvalidFileNameChars();
-            var builder = new StringBuilder(name.Length);
-            foreach (char character in name.Trim())
-                builder.Append(character is '/' or '\\' or ':' || Array.IndexOf(invalid, character) >= 0 ||
-                    char.IsControl(character) ? '_' : character);
-            string token = builder.ToString().Trim(' ', '.');
-            if (token.Length == 0) token = "brush";
-            return token.Length > 64 ? token.Substring(0, 64) : token;
-        }
+
     }
 
     /// <summary>Values collected by the ported Brush dynamics dialog, expressed like WinForms.</summary>
     public sealed record BrushDynamicsValues(
         string Name, double GrainPercent, double ScatterPercent, double Rotation, double RotationJitter,
         bool FollowStroke, double TextureScale, double WetMixPercent, double TaperPercent,
-        bool DualColor, double StabilizationPercent, double OpacityPercent, double SpacingPercent)
+        bool DualColor, double StabilizationPercent, double OpacityPercent, double SpacingPercent,
+        double? DefaultSize = null, double? DefaultHardness = null,
+        BrushAdvancedSettings Advanced = null, bool EditAdvanced = false,
+        BrushMaterial[] Materials = null, BrushMaterialOrder MaterialOrder = BrushMaterialOrder.Sequential, bool EditMaterials = false)
     {
         public static BrushDynamicsValues From(BrushPreset brush, double spacingPercent) => new(
             brush.Name, brush.Grain * 100, brush.Scatter * 100, brush.Rotation, brush.RotationJitter,
             brush.FollowStroke, brush.TextureScale, brush.WetMix * 100, brush.Taper * 100,
             brush.DualColor, brush.Stabilization * 100, brush.Opacity * 100,
-            Math.Clamp(spacingPercent, 1, 400));
+            Math.Clamp(spacingPercent, 1, 400), brush.DefaultSize, brush.DefaultHardness, brush.Advanced, Materials: brush.Materials, MaterialOrder: brush.MaterialOrder);
     }
 
     /// <summary>Builds a dynamics editor without showing it so callers can drive the result.</summary>
@@ -254,6 +296,7 @@ namespace PaintClone
                 customBrushStore = value;
                 customBrushPresetsLoaded = false;
                 customBrushPresets.Clear();
+                brushCatalog = null;
             }
         }
 
@@ -441,6 +484,11 @@ namespace PaintClone
                 Stabilization = ClampPercent(values.StabilizationPercent, 0, .95f),
                 Opacity = ClampPercent(values.OpacityPercent, 0, 1),
                 DefaultSpacing = (int)Math.Clamp(values.SpacingPercent, 1, 400),
+                DefaultSize = values.DefaultSize is { } size ? Clamp(size, 0, 500) : source.DefaultSize,
+                DefaultHardness = values.DefaultHardness is { } hardness ? (int)Clamp(hardness, -1, 100) : source.DefaultHardness,
+                Advanced = values.EditAdvanced ? values.Advanced?.Normalize() : source.Advanced,
+                Materials = values.EditMaterials ? BrushMaterial.Validate(values.Materials) : source.Materials,
+                MaterialOrder = values.EditMaterials && Enum.IsDefined(values.MaterialOrder) ? values.MaterialOrder : source.MaterialOrder,
             };
         }
 
@@ -470,82 +518,195 @@ namespace PaintClone
         {
             var window = new Window
             {
-                Title = "Brush dynamics",
-                Width = 420,
-                Height = 620,
-                CanResize = false,
+                Title = "Brush Lab",
+                Width = 810, Height = 685,
+                MinWidth = 665, MinHeight = 485,
                 ShowInTaskbar = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Background = new SolidColorBrush(Color.Parse("#252525")),
             };
+            var baseControls = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 8, 0) };
+            var tracked = new List<Control>();
+
+            NumericUpDown Field(StackPanel panel, string label, double value, decimal low, decimal high, int decimals = 0)
+            {
+                var input = Number(value, low, high, label, decimals);
+                if (decimals == 2) { input.Increment = .05m; input.FormatString = "0.00"; }
+                panel.Children.Add(Label(label));
+                panel.Children.Add(input);
+                tracked.Add(input);
+                return input;
+            }
+
+            CheckBox Switch(StackPanel panel, string label, bool value)
+            {
+                var input = new CheckBox { Content = label, IsChecked = value };
+                AutomationProperties.SetName(input, label);
+                panel.Children.Add(input);
+                tracked.Add(input);
+                return input;
+            }
+
+            ComboBox PressureMode(string label, bool? value, StackPanel panel)
+            {
+                var input = new ComboBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Items = { "Use app setting", "On", "Off" },
+                    SelectedIndex = value == true ? 1 : value == false ? 2 : 0,
+                };
+                AutomationProperties.SetName(input, label);
+                panel.Children.Add(Label(label));
+                panel.Children.Add(input);
+                tracked.Add(input);
+                return input;
+            }
 
             var name = new TextBox { Text = values.Name, MaxLength = CustomBrushLibrary.MaxNameLength };
             AutomationProperties.SetName(name, "Name");
-            var grain = Number(values.GrainPercent, 0, 100, "Grain %");
-            var scatter = Number(values.ScatterPercent, 0, 300, "Scatter %");
-            var rotation = Number(values.Rotation, -360, 360, "Rotation °");
-            var jitter = Number(values.RotationJitter, 0, 360, "Rotation jitter °");
-            var follow = new CheckBox { Content = "Follow stroke", IsChecked = values.FollowStroke };
-            var scale = Number(values.TextureScale, .2m, 20, "Texture scale", decimals: 1);
-            var mix = Number(values.WetMixPercent, 0, 100, "Wet mix %");
-            var taper = Number(values.TaperPercent, 0, 100, "Start taper %");
-            var dual = new CheckBox { Content = "Use both colors", IsChecked = values.DualColor };
-            var stabilize = Number(values.StabilizationPercent, 0, 95, "Stabilization %");
-            var opacity = Number(values.OpacityPercent, 0, 100, "Stroke opacity %");
-            var spacing = Number(values.SpacingPercent, 1, 400, "Preset spacing %");
+            baseControls.Children.Add(Label("Name"));
+            baseControls.Children.Add(name);
+            var size = Field(baseControls, "Default size (0 keeps current)", values.DefaultSize ?? brush.DefaultSize, 0, 500, 2);
+            var hard = Field(baseControls, "Default hardness (-1 keeps current)", values.DefaultHardness ?? brush.DefaultHardness, -1, 100);
+            var grain = Field(baseControls, "Grain %", values.GrainPercent, 0, 100);
+            var scatter = Field(baseControls, "Scatter %", values.ScatterPercent, 0, 300);
+            var rotation = Field(baseControls, "Rotation °", values.Rotation, -360, 360);
+            var jitter = Field(baseControls, "Rotation jitter °", values.RotationJitter, 0, 360);
+            var follow = Switch(baseControls, "Follow stroke", values.FollowStroke);
+            var scale = Field(baseControls, "Texture scale", values.TextureScale, .2m, 20, 1);
+            var mix = Field(baseControls, "Wet mix %", values.WetMixPercent, 0, 100);
+            var taper = Field(baseControls, "Start taper %", values.TaperPercent, 0, 100);
+            var dual = Switch(baseControls, "Use both colors", values.DualColor);
+            var stabilize = Field(baseControls, "Stabilization %", values.StabilizationPercent, 0, 95);
+            var opacity = Field(baseControls, "Stroke opacity %", values.OpacityPercent, 0, 100);
+            var spacing = Field(baseControls, "Preset spacing %", values.SpacingPercent, 1, 400);
 
-            var stack = new StackPanel { Spacing = 8, Margin = new Thickness(18) };
-            stack.Children.Add(Label("Name"));
-            stack.Children.Add(name);
-            stack.Children.Add(Label("Grain %"));
-            stack.Children.Add(grain);
-            stack.Children.Add(Label("Scatter %"));
-            stack.Children.Add(scatter);
-            stack.Children.Add(Label("Rotation °"));
-            stack.Children.Add(rotation);
-            stack.Children.Add(Label("Rotation jitter °"));
-            stack.Children.Add(jitter);
-            stack.Children.Add(follow);
-            stack.Children.Add(Label("Texture scale"));
-            stack.Children.Add(scale);
-            stack.Children.Add(Label("Wet mix %"));
-            stack.Children.Add(mix);
-            stack.Children.Add(Label("Start taper %"));
-            stack.Children.Add(taper);
-            stack.Children.Add(dual);
-            stack.Children.Add(Label("Stabilization %"));
-            stack.Children.Add(stabilize);
-            stack.Children.Add(Label("Stroke opacity %"));
-            stack.Children.Add(opacity);
-            stack.Children.Add(Label("Preset spacing %"));
-            stack.Children.Add(spacing);
+            var advancedPanel = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 8, 0) };
+            var enableAdvanced = Switch(advancedPanel, "Enable advanced dynamics for this preset", values.Advanced != null);
+            var advancedSettings = new StackPanel { Spacing = 8, IsEnabled = values.Advanced != null };
+            advancedPanel.Children.Add(advancedSettings);
+            var existing = values.Advanced ?? new BrushAdvancedSettings();
+            var pressureSize = PressureMode("Size by pressure", existing.PressureSize, advancedSettings);
+            var pressureOpacity = PressureMode("Opacity by pressure", existing.PressureOpacity, advancedSettings);
+            var curve = Field(advancedSettings, "Pressure curve (0 uses app setting)", existing.PressureCurve ?? 0, 0, 4, 2);
+            var minWidth = Field(advancedSettings, "Minimum width %", existing.MinimumWidth * 100, 1, 100);
+            var minOpacity = Field(advancedSettings, "Minimum opacity %", existing.MinimumOpacity * 100, 0, 100);
+            var flow = Field(advancedSettings, "Flow per dab %", existing.Flow * 100, 0, 100);
+            var endTaper = Field(advancedSettings, "End taper %", existing.EndTaper * 100, 0, 100);
+            var endLength = Field(advancedSettings, "End taper length (brush diameters)", existing.EndTaperLength, .25m, 12, 2);
+            var speedWidth = Field(advancedSettings, "Speed → width %", existing.SpeedWidth * 100, -100, 100);
+            var speedOpacity = Field(advancedSettings, "Speed → opacity %", existing.SpeedOpacity * 100, -100, 100);
+            var speedSpacing = Field(advancedSettings, "Speed → spacing %", existing.SpeedSpacing * 100, -100, 100);
+            var scatterSize = Field(advancedSettings, "Scatter particle size %", existing.ScatterSize * 100, 10, 200);
+            var scatterSizeJitter = Field(advancedSettings, "Scatter size variation %", existing.ScatterSizeJitter * 100, 0, 100);
+            var outline = Field(advancedSettings, "Outline width %", existing.Outline * 100, 0, 95);
+            var swap = Switch(advancedSettings, "Swap outline and fill colors", existing.SwapOutlineColors);
+            var materials = new BrushLabMaterialEditor(window, values.Materials, values.MaterialOrder,
+                doc == null ? null : merged => BrushLabMaterialEditor.Capture(doc, merged));
+            var passes = new BrushLabPassEditor(existing.Passes);
+            if (passes.Content is Expander expander) expander.IsExpanded = true;
+
+
+            var tabs = new TabControl
+            {
+                Items =
+                {
+                    new TabItem { Header = "Brush", Content = new ScrollViewer { Content = baseControls } },
+                    new TabItem { Header = "Dynamics", Content = new ScrollViewer { Content = advancedPanel } },
+                    new TabItem { Header = "Materials", Content = new ScrollViewer { Content = materials.Content } },
+                    new TabItem { Header = "Stroke passes", Content = new ScrollViewer { Content = passes.Content } },
+                },
+            };
+
+            var sample = new BrushLabSurface(440, 118, interactive: false);
+            var pad = new BrushLabSurface(440, 176, interactive: true);
+            var feedback = new StackPanel { Spacing = 8, Margin = new Thickness(10, 0, 0, 0) };
+            feedback.Children.Add(new TextBlock { Text = "Live sample", FontWeight = FontWeight.SemiBold });
+            feedback.Children.Add(sample);
+            feedback.Children.Add(new TextBlock { Text = "The sample varies pressure and speed. Drawing here never edits your canvas.", TextWrapping = TextWrapping.Wrap });
+            feedback.Children.Add(new TextBlock { Text = "Test pad", FontWeight = FontWeight.SemiBold });
+            feedback.Children.Add(pad);
+            var mousePressure = Field(feedback, "Mouse test pressure %", 100, 0, 100);
+            mousePressure.ValueChanged += (_, _) => pad.MousePressure = (float)(mousePressure.Value ?? 100) / 100;
+            var clear = new Button { Content = "Clear test pad" };
+            clear.Click += (_, _) => pad.Clear();
+            feedback.Children.Add(clear);
 
             var ok = new Button { Content = "OK", MinWidth = 84, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
             var cancel = new Button { Content = "Cancel", MinWidth = 84, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
             var buttons = new StackPanel
             {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Spacing = 8,
-                Margin = new Thickness(0, 8, 0, 0),
-                Children = { cancel, ok },
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                Spacing = 8, Margin = new Thickness(0, 10, 0, 0), Children = { cancel, ok },
             };
-            stack.Children.Add(buttons);
-            window.Content = new ScrollViewer { Content = stack };
+            var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("290,*"), Children = { tabs } };
+            var feedbackScroll = new ScrollViewer { Content = feedback };
+            Grid.SetColumn(feedbackScroll, 1);
+            layout.Children.Add(feedbackScroll);
+            var frame = new DockPanel { Margin = new Thickness(16), LastChildFill = true, Children = { buttons, layout } };
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            window.Content = frame;
 
             BrushDynamicsValues Read() => new(
                 name.Text ?? string.Empty,
-                (double)(grain.Value ?? 0), (double)(scatter.Value ?? 0),
-                (double)(rotation.Value ?? 0), (double)(jitter.Value ?? 0),
-                follow.IsChecked == true, (double)(scale.Value ?? 1),
-                (double)(mix.Value ?? 0), (double)(taper.Value ?? 0),
-                dual.IsChecked == true, (double)(stabilize.Value ?? 0),
-                (double)(opacity.Value ?? 100), (double)(spacing.Value ?? 1));
+                (double)(grain.Value ?? 0), (double)(scatter.Value ?? 0), (double)(rotation.Value ?? 0), (double)(jitter.Value ?? 0),
+                follow.IsChecked == true, (double)(scale.Value ?? 1), (double)(mix.Value ?? 0), (double)(taper.Value ?? 0),
+                dual.IsChecked == true, (double)(stabilize.Value ?? 0), (double)(opacity.Value ?? 100), (double)(spacing.Value ?? 1),
+                DefaultSize: (double)(size.Value ?? 0), DefaultHardness: (double)(hard.Value ?? -1),
+                Advanced: enableAdvanced.IsChecked == true ? new BrushAdvancedSettings(
+                    PressureSize: PressureValue(pressureSize), PressureOpacity: PressureValue(pressureOpacity),
+                    PressureCurve: curve.Value is > 0 ? Math.Clamp((float)curve.Value.Value, .25f, 4f) : null,
+                    MinimumWidth: Pct(minWidth), MinimumOpacity: Pct(minOpacity), Flow: Pct(flow, 100),
+                    EndTaper: Pct(endTaper), EndTaperLength: (float)(endLength.Value ?? 2.5m),
+                    SpeedWidth: Pct(speedWidth), SpeedOpacity: Pct(speedOpacity), SpeedSpacing: Pct(speedSpacing),
+                    ScatterSize: Pct(scatterSize, 100), ScatterSizeJitter: Pct(scatterSizeJitter),
+                    Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read()) : null,
+                EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true);
+
+            bool pending = false, closed = false;
+            void Refresh()
+            {
+                if (closed) return;
+                var preview = ComposeBrushDynamics(brush, Read());
+                double previewSize = preview.DefaultSize > 0 ? preview.DefaultSize : Math.Clamp(brushSize, 1, 500);
+                double previewHardness = preview.DefaultHardness >= 0 ? preview.DefaultHardness : brushHardness;
+                sample.Configure(preview, penPressureSettings, previewSize, previewHardness);
+                pad.Configure(preview, penPressureSettings, previewSize, previewHardness);
+            }
+            void QueueRefresh()
+            {
+                advancedSettings.IsEnabled = enableAdvanced.IsChecked == true;
+                if (pending || closed) return;
+                pending = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    pending = false;
+                    Refresh();
+                }, DispatcherPriority.Background);
+            }
+            materials.Changed += QueueRefresh;
+            passes.Changed += () =>
+            {
+                if (passes.Read() is { Length: > 0 }) enableAdvanced.IsChecked = true;
+                QueueRefresh();
+            };
+            foreach (var control in tracked)
+                switch (control)
+                {
+                    case NumericUpDown number when control != mousePressure: number.ValueChanged += (_, _) => QueueRefresh(); break;
+                    case CheckBox check: check.IsCheckedChanged += (_, _) => QueueRefresh(); break;
+                    case ComboBox combo: combo.SelectionChanged += (_, _) => QueueRefresh(); break;
+                }
 
             var dialog = new BrushDynamicsDialog(window, ok, Read);
             ok.Click += (_, _) => { dialog.Accept(); window.Close(); };
             cancel.Click += (_, _) => window.Close();
+            window.Closed += (_, _) => { closed = true; sample.Dispose(); pad.Dispose(); };
+            Refresh();
             return dialog;
+
+            static float Pct(NumericUpDown input, decimal fallback = 0) => (float)(input.Value ?? fallback) / 100;
+            static bool? PressureValue(ComboBox combo) => combo.SelectedIndex == 1 ? true : combo.SelectedIndex == 2 ? false : null;
         }
 
         // ------------------------------------------------------------ helpers
@@ -664,7 +825,7 @@ namespace PaintClone
             }
         }
 
-        private static bool TryReadImageSize(string path, out string error)
+        internal static bool TryReadImageSize(string path, out string error)
         {
             error = null;
             try

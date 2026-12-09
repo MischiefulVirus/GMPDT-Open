@@ -52,7 +52,7 @@ public sealed partial class AnimationTimeline
             CheckCelBytes(size, index);
             return File.ReadAllBytes(path);
         });
-        SD.Bitmap image = Px.Clone(document.Composite());
+        SD.Bitmap image = document.CopyExportComposite();
         if (index < 0)
         {
             frames.Add(NewFrame(image, delay, cel));
@@ -140,7 +140,7 @@ public sealed partial class AnimationTimeline
                 if (frame.Layered)
                 {
                     using var document = DecodeCel(data, manifest.Width, manifest.Height);
-                    timeline.frames.Add(NewFrame(Px.Clone(document.Composite()), frame.Delay, data));
+                    timeline.frames.Add(NewFrame(document.CopyExportComposite(), frame.Delay, data));
                 }
                 else
                 {

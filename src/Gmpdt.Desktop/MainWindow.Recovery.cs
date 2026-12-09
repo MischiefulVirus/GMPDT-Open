@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using System.Xml;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace PaintClone;
+
+public sealed partial class MainWindow
+{
+    private const int RecoveryIntervalMinutes = 2;
+    private RecoveryStore recoveryStore;
+    private DispatcherTimer recoveryTimer;
+    private MenuItem recoveryToggle;
+    private bool recoveryWriting;
+    private bool recoveryBrowsing;
+    private bool recoveryReportedFailure;
+    private readonly ConditionalWeakTable<Document, RecoverySlot> recoverySlots = new();
+
+    private sealed class RecoverySlot(string title)
+    {
+        internal string FileName { get; } = RecoveryStore.NewFileName(title);
+        internal long Revision { get; set; } = long.MinValue;
+        internal long LastCheck { get; set; } = long.MinValue;
+    }
+
+    private void InitializeRecovery()
+    {
+        var file = this.GetLogicalDescendants().OfType<MenuItem>().FirstOrDefault(i => Equals(i.Header, "_File"));
+        if (file == null) return;
+
+        var submenu = new MenuItem { Header = "_Recovery" };
+        AutomationProperties.SetName(submenu, "Recovery");
+        recoveryToggle = new MenuItem { Header = "_Auto-save Recovery Copies", ToggleType = MenuItemToggleType.CheckBox };
+        AutomationProperties.SetName(recoveryToggle, "Auto-save Recovery Copies");
+        var snapshot = new MenuItem { Header = "Save Recovery Copy _Now" };
+        AutomationProperties.SetName(snapshot, "Save Recovery Copy Now");
+        var restore = new MenuItem { Header = "_Browse Recovery Copies…" };
+        AutomationProperties.SetName(restore, "Browse Recovery Copies");
+        submenu.Items.Add(recoveryToggle);
+        submenu.Items.Add(snapshot);
+        submenu.Items.Add(restore);
+        file.Items.Insert(Math.Max(0, file.Items.Count - 1), submenu);
+        submenu.SubmenuOpened += (_, _) => snapshot.IsEnabled = doc != null && !recoveryWriting;
+
+        recoveryToggle.Click += async (_, _) =>
+        {
+            if (recoveryStore == null)
+            {
+                recoveryToggle.IsChecked = false;
+                await Dialogs.Info(this, "Recovery copies", "A local recovery folder could not be resolved.");
+                return;
+            }
+            bool enable = !recoveryStore.Enabled;
+            if (enable && !await Dialogs.Confirm(this, "Enable recovery copies?",
+                "GMPDT will keep recent copies of committed edits in its local recovery folder. " +
+                "These copies are separate from your files and do not replace Save. " +
+                "Only the most recent copies are kept within the storage limit."))
+            {
+                recoveryToggle.IsChecked = recoveryStore.Enabled;
+                return;
+            }
+            try
+            {
+                if (windowClosed) return;
+                recoveryStore.SetEnabled(enable);
+                UpdateRecoveryTimer();
+            }
+            catch (Exception error) when (RecoveryFailure(error))
+            {
+                if (!windowClosed) await Dialogs.Info(this, "Could not update recovery settings", error.Message);
+            }
+            finally { recoveryToggle.IsChecked = recoveryStore.Enabled; }
+        };
+
+        snapshot.Click += async (_, _) =>
+        {
+            try
+            {
+                if (doc != null && await TakeRecoveryCopyAsync(doc, skipUnchanged: false) && !windowClosed)
+                    this.FindControl<TextBlock>("StatusLeft").Text = "Saved a local recovery copy";
+            }
+            catch (Exception error) when (RecoveryFailure(error))
+            {
+                if (!windowClosed) await Dialogs.Info(this, "Could not save recovery copy", error.Message);
+            }
+        };
+        restore.Click += async (_, _) => await ShowRecoveryCopiesAsync();
+
+        recoveryTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(RecoveryIntervalMinutes) };
+        recoveryTimer.Tick += async (_, _) => await OnRecoveryTickAsync();
+        Closed += (_, _) => recoveryTimer.Stop();
+        ConfigureRecoveryStore(RecoveryStore.CreateDefault());
+    }
+
+    internal void ConfigureRecoveryStore(RecoveryStore store)
+    {
+        recoveryStore = store;
+        UpdateRecoveryTimer();
+    }
+
+    private void UpdateRecoveryTimer()
+    {
+        bool enable = recoveryStore?.Enabled == true;
+        if (recoveryToggle != null) recoveryToggle.IsChecked = enable;
+        if (enable && !windowClosed) recoveryTimer?.Start();
+        else recoveryTimer?.Stop();
+    }
+
+    internal async Task OnRecoveryTickAsync()
+    {
+        if (windowClosed || recoveryWriting || recoveryStore?.Enabled != true || recoveryBrowsing) return;
+        var candidate = documents.Select(tab => tab.Document)
+            .Where(d => d.Dirty && d.HI >= 0)
+            .Select(d => (Document: d, Slot: GetRecoverySlot(d)))
+            .Where(item => item.Document.Hist[item.Document.HI].Revision != item.Slot.Revision)
+            .OrderBy(item => item.Slot.LastCheck)
+            .FirstOrDefault();
+        if (candidate.Document == null) return;
+
+        try
+        {
+            await TakeRecoveryCopyAsync(candidate.Document, skipUnchanged: true);
+            recoveryReportedFailure = false;
+        }
+        catch (Exception error) when (RecoveryFailure(error))
+        {
+            if (!windowClosed && !recoveryReportedFailure)
+                this.FindControl<TextBlock>("StatusLeft").Text = "Could not refresh a recovery copy. Save this document normally.";
+            recoveryReportedFailure = true;
+        }
+    }
+
+    private RecoverySlot GetRecoverySlot(Document document) =>
+        recoverySlots.GetValue(document, static document => new RecoverySlot(document.Name));
+
+    internal async Task<bool> TakeRecoveryCopyAsync(Document document, bool skipUnchanged)
+    {
+        if (recoveryWriting || windowClosed || document == null) return false;
+        var store = recoveryStore ?? throw new InvalidOperationException("A local recovery folder could not be resolved.");
+        var slot = GetRecoverySlot(document);
+        if (document.HI < 0) return false;
+        long revision = document.Hist[document.HI].Revision;
+        if (skipUnchanged && slot.Revision == revision) return false;
+
+        recoveryWriting = true;
+        slot.LastCheck = Environment.TickCount64;
+        try
+        {
+            using var copy = RecoveryStore.CopyCommitted(document);
+            await Task.Run(() => store.Save(copy, slot.FileName));
+            slot.Revision = revision;
+            return true;
+        }
+        finally { recoveryWriting = false; }
+    }
+
+    internal async Task<bool> RestoreRecoveryCopyAsync(RecoveryStore.Entry entry)
+    {
+        if (windowClosed) return false;
+        var store = recoveryStore ?? throw new InvalidOperationException("A local recovery folder could not be resolved.");
+        var restored = await Task.Run(() => store.Restore(entry.FileName));
+        if (windowClosed) { restored.Dispose(); return false; }
+        AddDocument(restored);
+        return true;
+    }
+
+    internal async Task ShowRecoveryCopiesAsync()
+    {
+        if (windowClosed || recoveryBrowsing) return;
+        recoveryBrowsing = true;
+        try
+        {
+            if (recoveryStore == null) throw new InvalidOperationException("A local recovery folder could not be resolved.");
+            var store = recoveryStore;
+            var list = new ListBox { Height = 236 };
+            AutomationProperties.SetName(list, "Recovery copies list");
+            var note = new TextBlock
+            {
+                Text = "Recovery copies open as unsaved tabs. Nothing here replaces the original image.",
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var restore = new Button { Content = "Open Recovered Copy", IsDefault = true };
+            var delete = new Button { Content = "Delete Copy…" };
+            var close = new Button { Content = "Close", IsCancel = true };
+            bool busy = false;
+            void Sync()
+            {
+                restore.IsEnabled = delete.IsEnabled = !busy && list.SelectedItem is RecoveryStore.Entry;
+                close.IsEnabled = !busy;
+            }
+            void LoadEntries()
+            {
+                list.ItemsSource = store.List();
+                if (list.Items.Count > 0) list.SelectedIndex = 0;
+                else note.Text = "There are no recovery copies. Use Save Recovery Copy Now or enable auto-save in File → Recovery.";
+                Sync();
+            }
+            list.SelectionChanged += (_, _) => Sync();
+            var dialog = new Window
+            {
+                Title = "Recovery Copies", Width = 490, CanResize = false, ShowInTaskbar = false,
+                SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new StackPanel
+                {
+                    Margin = new Thickness(16), Spacing = 10,
+                    Children =
+                    {
+                        note, list, new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                            Spacing = 8, Children = { delete, restore, close },
+                        },
+                    },
+                },
+            };
+            dialog.Closing += (_, e) => e.Cancel = busy;
+            close.Click += (_, _) => dialog.Close();
+            restore.Click += async (_, _) =>
+            {
+                if (busy || list.SelectedItem is not RecoveryStore.Entry selected) return;
+                busy = true;
+                Sync();
+                bool opened = false;
+                try { opened = await RestoreRecoveryCopyAsync(selected); }
+                catch (Exception error) when (RecoveryFailure(error))
+                {
+                    if (dialog.IsVisible) await Dialogs.Info(dialog, "Could not open recovery copy", error.Message);
+                }
+                finally { busy = false; Sync(); }
+                if (opened && dialog.IsVisible) dialog.Close();
+            };
+            delete.Click += async (_, _) =>
+            {
+                if (busy || list.SelectedItem is not RecoveryStore.Entry selected) return;
+                busy = true;
+                Sync();
+                try
+                {
+                    if (await Dialogs.Confirm(dialog, "Delete recovery copy?",
+                        $"Delete the local recovery copy of “{selected.Name}”? The original image is not affected."))
+                    {
+                        await Task.Run(() => store.Delete(selected.FileName));
+                        LoadEntries();
+                    }
+                }
+                catch (Exception error) when (RecoveryFailure(error))
+                {
+                    if (dialog.IsVisible) await Dialogs.Info(dialog, "Could not delete recovery copy", error.Message);
+                }
+                finally { busy = false; Sync(); }
+            };
+            LoadEntries();
+            await dialog.ShowDialog(this);
+            if (!windowClosed) view.Focus();
+        }
+        catch (Exception error) when (RecoveryFailure(error))
+        {
+            if (!windowClosed) await Dialogs.Info(this, "Could not list recovery copies", error.Message);
+        }
+        finally { recoveryBrowsing = false; }
+    }
+
+    private static bool RecoveryFailure(Exception error) =>
+        error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or
+            ArgumentException or FormatException or OverflowException or XmlException or
+            System.Runtime.InteropServices.ExternalException or NotSupportedException;
+}

@@ -247,6 +247,7 @@ namespace PaintClone
                 erase ? BrushPreset.Builtins[0] : brushPreset, color, secondary, size, hardness, 1, antialias,
                 automation: options);
             foreach (var point in points) raster.Add(point);
+            raster.Finish();
             if (raster.Modified) doc.Commit("Brush stroke", preserveLayerAlpha: false);
             return new { changed = raster.Modified };
         }
@@ -288,7 +289,8 @@ namespace PaintClone
             }
             else
             {
-                DocumentIo.Export(doc.Composite(), path);
+                using var export = doc.CopyExportComposite();
+                DocumentIo.Export(export, path);
             }
             RefreshAutomationUi();
             return new { path, exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null) };

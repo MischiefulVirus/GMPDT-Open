@@ -42,7 +42,7 @@ namespace PaintClone
                 brushPreviews.Clear();
             };
 
-            RebuildBrushList(list);
+            RefreshBrushCatalog();
         }
 
         // Replaces the static "Digital illustration" caption with the original collection
@@ -95,6 +95,7 @@ namespace PaintClone
             Add("Import", ImportBrushPresetAsync, true);
             Add("Edit", async () => { await EditBrushDynamicsAsync(); }, true);
             Add("Export", async () => await ExportBrushPresetAsync(), false);
+            commands.Children.Add(CreateBrushCatalogButton());
 
             void Add(string label, Func<System.Threading.Tasks.Task> run, bool revealCustom)
             {
@@ -121,10 +122,11 @@ namespace PaintClone
         private void RebuildBrushList(ListBox list)
         {
             if (list == null) return;
-            var presets = brushCollectionBox?.SelectedIndex switch
+            var presets = brushCollectionBox?.SelectedItem switch
             {
-                1 => OtherBrushPresets,
-                2 => CustomBrushPresets.ToArray(),
+                BrushGroupChoice group => GroupPresets(group.Name),
+                "Other brushes" => OtherBrushPresets,
+                "Custom" => CustomBrushPresets.ToArray(),
                 _ => DigitalIllustrationPresets,
             };
 
@@ -183,7 +185,7 @@ namespace PaintClone
         {
             if (syncingBrushList) return;
             if ((sender as ListBox)?.SelectedItem is not ListBoxItem { Tag: BrushPreset preset }) return;
-            if (brushCollectionBox?.SelectedIndex == 2) { SelectCustomBrushPreset(preset); return; }
+            if (brushCollectionBox?.SelectedIndex >= 2) { SelectCustomBrushPreset(preset); return; }
             brushPreset = preset;
             UpdateBrushDetails();
             OnBrushPresetSelected(preset);

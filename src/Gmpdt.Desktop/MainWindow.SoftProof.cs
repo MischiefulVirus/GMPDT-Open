@@ -37,7 +37,7 @@ public sealed partial class MainWindow
             string path = files[0].TryGetLocalPath();
             if (path == null) { await Dialogs.Info(this, "CMYK soft proof", "Choose a local ICC or ICM file."); return; }
 
-            var canvas = doc.Composite();
+            using var canvas = doc.CopyExportComposite();
             double scale = Math.Min(1, 800d / Math.Max(canvas.Width, canvas.Height));
             int width = Math.Max(1, (int)Math.Round(canvas.Width * scale));
             int height = Math.Max(1, (int)Math.Round(canvas.Height * scale));

@@ -34,6 +34,7 @@ internal sealed partial class AnimationTimelineWindow
         AutomationProperties.SetName(onion, "Show previous and next frames as onion skin while editing");
         onion.IsCheckedChanged += (_, _) => owner.SetAnimationOnionVisible(onion.IsChecked == true);
         row.Children.Add(onion);
+        row.Children.Add(MakeButton("Onion settings…", () => _ = owner.ConfigureAnimationOnionAsync(this)));
         return row;
     }
 
@@ -128,6 +129,8 @@ public sealed partial class MainWindow
     private bool animationProjectActivated;
     private Bitmap previousCelGhost;
     private Bitmap nextCelGhost;
+    private Bitmap firstCelGhost;
+    private OnionViewOptions onionViewOptions = OnionViewOptions.Default;
 
     internal bool AnimationOwnerClosed => windowClosed;
     private bool IsOpenAnimationCel(OpenAnimationCel cel) =>
@@ -239,39 +242,52 @@ public sealed partial class MainWindow
     {
         previousCelGhost?.Dispose();
         nextCelGhost?.Dispose();
-        previousCelGhost = nextCelGhost = null;
+        firstCelGhost?.Dispose();
+        previousCelGhost = nextCelGhost = firstCelGhost = null;
         var id = animationOnionVisible && doc != null
             ? animationCels.FirstOrDefault(item => ReferenceEquals(doc, item.Value.Document)).Key
             : Guid.Empty;
         int index = id != Guid.Empty ? animationTimeline?.FindFrame(id) ?? -1 : -1;
         if (index >= 0)
         {
-            if (index > 0) previousCelGhost = MakeOnionGhost(animationTimeline[index - 1].Image, previous: true);
-            if (index + 1 < animationTimeline.Count) nextCelGhost = MakeOnionGhost(animationTimeline[index + 1].Image, previous: false);
+            if (index > 0 && onionViewOptions.Previous)
+                previousCelGhost = MakeOnionGhost(animationTimeline[index - 1].Image, onionViewOptions.PreviousRgb);
+            if (index + 1 < animationTimeline.Count && onionViewOptions.Next)
+                nextCelGhost = MakeOnionGhost(animationTimeline[index + 1].Image, onionViewOptions.NextRgb);
+            if (index > 0 && onionViewOptions.FirstFrame)
+                firstCelGhost = MakeOnionGhost(animationTimeline[0].Image, onionViewOptions.FirstRgb);
         }
+        view.RenderOnionBackground = firstCelGhost != null ? DrawAnimationOnionBackground : null;
         view.RenderOnionSkin = index >= 0 ? DrawAnimationOnions : null;
         view.InvalidateVisual();
     }
 
-    private static Bitmap MakeOnionGhost(SD.Bitmap image, bool previous)
+    internal static int OnionPixel(int source, int rgb, int opacity, bool removeWhite)
+    {
+        int alpha = source >>> 24;
+        int level = removeWhite
+            ? 255 - Math.Min((source >>> 16) & 255, Math.Min((source >>> 8) & 255, source & 255))
+            : 255;
+        return ((alpha * level * opacity / (255 * 255)) << 24) | (rgb & 0xFFFFFF);
+    }
+
+    private Bitmap MakeOnionGhost(SD.Bitmap image, int tint)
     {
         int[] pixels = Px.Get(image);
-        int tint = previous ? 0xFF5279 : 0x519BFF;
         for (int i = 0; i < pixels.Length; i++)
-        {
-            int pixel = pixels[i];
-            int alpha = pixel >>> 24;
-            // Keep white paper nearly clear while preserving darker line art and color.
-            int lightestInk = Math.Min((pixel >>> 16) & 255, Math.Min((pixel >>> 8) & 255, pixel & 255));
-            alpha = alpha * (255 - lightestInk) * 80 / (255 * 255);
-            pixels[i] = (alpha << 24) | tint;
-        }
+            pixels[i] = OnionPixel(pixels[i], tint, onionViewOptions.Opacity, onionViewOptions.RemoveWhite);
         using var ghost = Px.Make(image.Width, image.Height);
         Px.Set(ghost, pixels);
         using var png = new MemoryStream();
         ghost.Save(png, SDI.ImageFormat.Png);
         png.Position = 0;
         return new Bitmap(png);
+    }
+
+    private void DrawAnimationOnionBackground(DrawingContext context, Rect bounds)
+    {
+        if (firstCelGhost != null && doc != null && IsAnimationFrameDocument(doc))
+            context.DrawImage(firstCelGhost, bounds);
     }
 
     private void DrawAnimationOnions(DrawingContext context, Rect bounds)

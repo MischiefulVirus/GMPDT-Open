@@ -306,6 +306,23 @@ namespace PaintClone
             return comp;
         }
 
+        internal bool HasDraftLayers => Layers.Any(layer => layer.Settings.Draft);
+
+        /// <summary>A caller-owned raster for delivery, never the live editing surface.</summary>
+        internal Bitmap CopyExportComposite()
+        {
+            if (!HasDraftLayers) return Px.Clone(Composite());
+            // Preserve clipping-group boundaries; removing a draft basis from the
+            // list would attach its clipped children to unrelated artwork.
+            return Compose(Layers.Select(layer =>
+            {
+                if (!layer.Settings.Draft) return layer;
+                var hidden = layer.View(layer.Bmp);
+                hidden.Visible = false;
+                return hidden;
+            }), W, H);
+        }
+
         static bool IsIndependentRaster(Layer layer) =>
             !layer.Settings.Clipped && layer.Settings.Adjustment == null && layer.Settings.LayerEffect == null;
 
@@ -765,6 +782,7 @@ namespace PaintClone
             if (Cur < 1) return;
             var bottom = Layers[Cur - 1];
             var top = Active;
+            if (top.Settings.Draft != bottom.Settings.Draft) return;
             var first = bottom.View(bottom.Bmp);
             first.Settings = first.Settings with { Clipped = false };
             var bmp = Compose(new[] { first, top }, W, H);
@@ -781,7 +799,7 @@ namespace PaintClone
         public void Flatten()
         {
             if (Layers.Count < 2) return;
-            var bmp = Compose(Layers, W, H); foreach (var layer in Layers) layer.Bmp.Dispose(); Layers = new List<Layer> { new Layer(bmp, "Background") }; Cur = 0; Commit("Flatten");
+            var bmp = CopyExportComposite(); foreach (var layer in Layers) layer.Bmp.Dispose(); Layers = new List<Layer> { new Layer(bmp, "Background") }; Cur = 0; Commit("Flatten");
         }
         static byte[] RemappedRasterMask(Layer layer, int nw, int nh, Func<int, int, (int X, int Y)> oldPoint)
         {

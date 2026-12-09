@@ -3,7 +3,7 @@
 These features are in the unified Avalonia editor. The normal workspace still starts
 with its original arrangement. Choose **Studio → Illustration Workspace** for a
 wider tool rail and inspector and a strip of shortcuts. **Studio → Restore Default
-Layout → Restore Defaults** returns to the normal arrangement.
+Layout → Restore Defaults** returns to the normal arrangement. See [Brush Lab and studio tools](BRUSH-LAB.md) for advanced brush editing and optional panels.
 
 ## Inking and flat colors
 

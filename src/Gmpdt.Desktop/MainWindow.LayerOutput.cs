@@ -33,6 +33,11 @@ namespace PaintClone
             FinishCanvasDraft();
             if (windowClosed || doc != document) return;
             var layer = document.Active;
+            if (layer.Settings.Draft)
+            {
+                await Dialogs.Info(this, "Export layer", "Draft layers are not exported. Remove the draft flag first.");
+                return;
+            }
             if (layer.Settings.Adjustment != null)
             {
                 await Dialogs.Info(this, "Export layer",
@@ -120,7 +125,7 @@ namespace PaintClone
             int number = 0;
             foreach (var layer in document.Layers)
             {
-                if (layer.Settings.Adjustment != null) continue;
+                if (layer.Settings.Adjustment != null || layer.Settings.Draft) continue;
                 string stem = Path.Combine(directory,
                     $"{(++number).ToString("00", System.Globalization.CultureInfo.InvariantCulture)} {LayerOutputFileStem(layer.Name)}");
                 // Encode once to an exclusively owned temporary file, then move without

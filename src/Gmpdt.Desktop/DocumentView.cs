@@ -97,7 +97,9 @@ namespace PaintClone
         internal Action<DrawingContext> RenderWarpGuide { get; set; }
         internal Action<DrawingContext, Rect> RenderComicGuides { get; set; }
         internal Action<DrawingContext, Rect> RenderOnionSkin { get; set; }
+        internal Action<DrawingContext, Rect> RenderOnionBackground { get; set; }
         internal Action<DrawingContext, Rect> RenderPaperPreview { get; set; }
+        internal Func<Document, bool> ShowOnlyActiveLayer { get; set; }
         private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
         public event Action FitCompleted;
 
@@ -290,6 +292,7 @@ namespace PaintClone
 
             var imageRect = ImageRect;
             DrawCheckerboard(context, imageRect);
+            RenderOnionBackground?.Invoke(context, imageRect);
             EnsureSurface();
             if (surface != null) context.DrawImage(surface, imageRect);
             if (editSurface != null)
@@ -476,7 +479,20 @@ namespace PaintClone
             if (!dirty) return;
             dirty = false;
 
-            CopyToSurface(surface, Document.Composite());
+            if (ShowOnlyActiveLayer?.Invoke(Document) == true)
+            {
+                using var solo = CreateSoloLayerPreview(Document);
+                CopyToSurface(surface, solo);
+            }
+            else CopyToSurface(surface, Document.Composite());
+        }
+
+        internal static SD.Bitmap CreateSoloLayerPreview(Document document)
+        {
+            var layer = document.Active.View(document.Active.Bmp);
+            layer.Visible = true;
+            layer.Settings = layer.Settings with { Clipped = false };
+            return Document.Compose(new[] { layer }, document.W, document.H);
         }
 
         private static void CopyToSurface(WriteableBitmap target, SD.Bitmap source)

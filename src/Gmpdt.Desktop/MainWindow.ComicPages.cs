@@ -219,7 +219,8 @@ namespace PaintClone
                     using (var file = File.Open(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
                         created = true;
-                        document.Composite().Save(file, SD.Imaging.ImageFormat.Png);
+                        using (var export = document.CopyExportComposite())
+                            export.Save(file, SD.Imaging.ImageFormat.Png);
                     }
 
                     while (true)

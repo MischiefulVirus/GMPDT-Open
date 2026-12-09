@@ -1,15 +1,154 @@
 using System;
+using System.Buffers.Binary;
+using System.Linq;
 using System.Drawing;
 using System.IO;
 using System.Text.Json;
 
 namespace PaintClone
 {
+    /// <summary>Opt-in dynamics. Null pressure choices inherit the user's pen settings.</summary>
+    public sealed record BrushAdvancedSettings(bool? PressureSize = null, bool? PressureOpacity = null,
+        float? PressureCurve = null, float MinimumWidth = .05f, float MinimumOpacity = 0f, float Flow = 1f,
+        float EndTaper = 0f, float EndTaperLength = 2.5f, float SpeedWidth = 0f, float SpeedOpacity = 0f,
+        float SpeedSpacing = 0f, float ScatterSize = 1f, float ScatterSizeJitter = 0f,
+        float Outline = 0f, bool SwapOutlineColors = false, BrushPass[] Passes = null)
+    {
+        internal BrushAdvancedSettings Normalize() => this with
+        {
+            PressureCurve = PressureCurve is float curve ? Limit(curve, .25f, 4, 1) : null,
+            MinimumWidth = Limit(MinimumWidth, .01f, 1, .05f),
+            MinimumOpacity = Limit(MinimumOpacity, 0, 1, 0),
+            Flow = Limit(Flow, 0, 1, 1),
+            EndTaper = Limit(EndTaper, 0, 1, 0),
+            EndTaperLength = Limit(EndTaperLength, .25f, 12, 2.5f),
+            SpeedWidth = Limit(SpeedWidth, -1, 1, 0), SpeedOpacity = Limit(SpeedOpacity, -1, 1, 0),
+            SpeedSpacing = Limit(SpeedSpacing, -1, 1, 0), ScatterSize = Limit(ScatterSize, .1f, 2f, 1),
+            ScatterSizeJitter = Limit(ScatterSizeJitter, 0, 1, 0),
+            Outline = Limit(Outline, 0, .95f, 0), Passes = BrushPass.Normalize(Passes),
+        };
+
+        internal static bool Equivalent(BrushAdvancedSettings a, BrushAdvancedSettings b)
+        {
+            if (a == null || b == null) return a == b;
+            return (a with { Passes = null }) == (b with { Passes = null }) &&
+                (a.Passes ?? Array.Empty<BrushPass>()).SequenceEqual(b.Passes ?? Array.Empty<BrushPass>());
+        }
+
+        private static float Limit(float value, float min, float max, float fallback) =>
+            float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+    }
+
+    public enum BrushPassBlend { Normal, Multiply, Screen }
+
+    /// <summary>Additional round color pass with a fixed offset in full brush diameters.</summary>
+    public sealed record BrushPass(float Width = .5f, float OffsetX = 0, float OffsetY = 0, float Opacity = 1f,
+        bool Secondary = true, BrushPassBlend Blend = BrushPassBlend.Normal, bool ClipToBase = false)
+    {
+        internal static BrushPass[] Normalize(BrushPass[] passes)
+        {
+            if (passes is not { Length: > 0 }) return null;
+            if (passes.Length > 2 || Array.Exists(passes, p => p == null))
+                throw new InvalidDataException("A brush can contain up to two additional paint passes.");
+            return passes.Select(p => p with
+            {
+                Width = Limit(p.Width, .1f, 2, .5f), OffsetX = Limit(p.OffsetX, -2, 2, 0),
+                OffsetY = Limit(p.OffsetY, -2, 2, 0), Opacity = Limit(p.Opacity, 0, 1, 1),
+                Blend = Enum.IsDefined(typeof(BrushPassBlend), p.Blend) ? p.Blend : BrushPassBlend.Normal,
+            }).ToArray();
+        }
+
+        private static float Limit(float value, float min, float max, float fallback) =>
+            float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+    }
+
+    public enum BrushMaterialOrder { Sequential, SeededRandom }
+
+    /// <summary>A small row-major RGBA brush tip: original colors or tinted by the primary swatch.</summary>
+    public sealed record BrushMaterial(int Width, int Height, byte[] Rgba, bool Tint = false)
+    {
+        public const int MaxSize = 128;
+        public const int MaxCount = 8;
+
+        internal static BrushMaterial[] Validate(BrushMaterial[] materials)
+        {
+            if (materials == null || materials.Length == 0) return null;
+            if (materials.Length > MaxCount)
+                throw new InvalidDataException($"A brush can contain at most {MaxCount} materials.");
+            foreach (var material in materials)
+                if (material == null || material.Width is < 1 or > MaxSize || material.Height is < 1 or > MaxSize ||
+                    material.Rgba?.Length != material.Width * material.Height * 4)
+                    throw new InvalidDataException($"Brush materials must contain exact RGBA pixels and fit within {MaxSize} × {MaxSize}.");
+            return materials;
+        }
+
+        internal static BrushMaterial FromImage(string path, bool tint = false)
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length > 8 * 1024 * 1024)
+                throw new InvalidDataException("The tip image is larger than 8 MiB.");
+            Span<byte> header = stackalloc byte[26];
+            int count = file.ReadAtLeast(header, header.Length, false);
+            int width, height;
+            if (count >= 24 && header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+                header.Slice(12, 4).SequenceEqual("IHDR"u8))
+            {
+                width = BinaryPrimitives.ReadInt32BigEndian(header[16..20]);
+                height = BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
+            }
+            else if (count >= 10 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)))
+            {
+                width = BinaryPrimitives.ReadUInt16LittleEndian(header[6..8]);
+                height = BinaryPrimitives.ReadUInt16LittleEndian(header[8..10]);
+            }
+            else if (count >= 26 && header[..2].SequenceEqual("BM"u8) && BinaryPrimitives.ReadUInt32LittleEndian(header[14..18]) >= 40)
+            {
+                width = BinaryPrimitives.ReadInt32LittleEndian(header[18..22]);
+                int signedHeight = BinaryPrimitives.ReadInt32LittleEndian(header[22..26]);
+                height = signedHeight == int.MinValue ? 0 : Math.Abs(signedHeight);
+            }
+            else throw new InvalidDataException("Choose a PNG, GIF or BMP tip image.");
+            CheckTipBounds(width, height);
+            file.Position = 0;
+            using var original = Image.FromStream(file);
+            CheckTipBounds(original.Width, original.Height);
+            return FromImage(original, tint);
+        }
+
+        private static void CheckTipBounds(int width, int height)
+        {
+            if (width is < 1 or > 4096 || height is < 1 or > 4096)
+                throw new InvalidDataException("A tip image must fit within 4096 × 4096 before scaling.");
+        }
+
+        internal static BrushMaterial FromImage(Image original, bool tint = false)
+        {
+            float ratio = Math.Min(1, (float)MaxSize / Math.Max(original.Width, original.Height));
+            int width = Math.Max(1, (int)(original.Width * ratio)), height = Math.Max(1, (int)(original.Height * ratio));
+            using var tip = Px.Make(width, height);
+            using (var g = Graphics.FromImage(tip))
+            {
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                g.DrawImage(original, new Rectangle(0, 0, width, height));
+            }
+            int[] pixels = Px.Get(tip);
+            var rgba = new byte[pixels.Length * 4];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                int c = pixels[i], j = i * 4;
+                rgba[j] = (byte)(c >> 16); rgba[j + 1] = (byte)(c >> 8);
+                rgba[j + 2] = (byte)c; rgba[j + 3] = (byte)(c >> 24);
+            }
+            return new BrushMaterial(width, height, rgba, tint);
+        }
+    }
     public sealed record BrushPreset(string Name, int Seed = 9421, float Grain = 0, float Scatter = 0,
         float Rotation = 0, float RotationJitter = 0, bool FollowStroke = false,
         float TextureScale = 1, float WetMix = 0, float Taper = 0, bool DualColor = false,
         float Stabilization = .35f, int TipWidth = 0, int TipHeight = 0, byte[] Tip = null,
-        int DefaultHardness = -1, float DefaultSize = 0, int DefaultSpacing = 0, float Opacity = 1)
+        int DefaultHardness = -1, float DefaultSize = 0, int DefaultSpacing = 0, float Opacity = 1,
+        BrushAdvancedSettings Advanced = null, BrushMaterial[] Materials = null,
+        BrushMaterialOrder MaterialOrder = BrushMaterialOrder.Sequential)
     {
         public static readonly BrushPreset[] Builtins =
         {
@@ -63,7 +202,8 @@ namespace PaintClone
             new BrushPreset("Spray", Grain: .87f, Scatter: .9f, RotationJitter: 180)
         };
 
-        internal bool RequiresDabs => Tip != null || Scatter > 0;
+        internal bool RequiresDabs => Tip != null || Materials is { Length: > 0 } || Scatter > 0
+            || Advanced is { Flow: < 1 };
         internal static BrushPreset Load(string path)
         {
             if (new FileInfo(path).Length > 2 * 1024 * 1024) throw new InvalidDataException("Brush file is too large.");
@@ -102,7 +242,10 @@ namespace PaintClone
                 TextureScale = Clamp(brush.TextureScale, .2f, 20), WetMix = Clamp(brush.WetMix, 0, 1),
                 Taper = Clamp(brush.Taper, 0, 1), Stabilization = Clamp(brush.Stabilization, 0, .95f),
                 DefaultHardness = Math.Clamp(brush.DefaultHardness, -1, 100), DefaultSize = Clamp(brush.DefaultSize, 0, 500),
-                DefaultSpacing = Math.Clamp(brush.DefaultSpacing, 0, 400), Opacity = Clamp(brush.Opacity, 0, 1)
+                DefaultSpacing = Math.Clamp(brush.DefaultSpacing, 0, 400), Opacity = Clamp(brush.Opacity, 0, 1),
+                Advanced = brush.Advanced?.Normalize(), Materials = BrushMaterial.Validate(brush.Materials),
+                MaterialOrder = Enum.IsDefined(typeof(BrushMaterialOrder), brush.MaterialOrder)
+                    ? brush.MaterialOrder : BrushMaterialOrder.Sequential
             };
         }
 

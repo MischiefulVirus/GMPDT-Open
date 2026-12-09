@@ -43,7 +43,8 @@ namespace PaintClone
             if (!Recording || doc.Layers.Count == 0) return;
             try
             {
-                using var bitmap = Fit(doc.Composite(), FrameSize(doc.W, doc.H));
+                using var deliverable = doc.HasDraftLayers ? doc.CopyExportComposite() : null;
+                using var bitmap = Fit(deliverable ?? doc.Composite(), FrameSize(doc.W, doc.H));
                 using var encoded = new MemoryStream();
                 bitmap.Save(encoded, ImageFormat.Png);
                 storage.Add(encoded.ToArray());

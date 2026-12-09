@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PaintClone;
+using Xunit;
+using SD = System.Drawing;
+
+namespace Gmpdt.UiTests;
+
+public sealed class RecoveryTests
+{
+    [Fact]
+    public void CopiesFreezeTheLastCommittedLayerStateAndKeepTheOriginalSaveDestination()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-test-");
+        try
+        {
+            string original = Path.Combine(temp.FullName, "original.ora");
+            File.WriteAllText(original, "original file");
+            var store = new RecoveryStore(Path.Combine(temp.FullName, "backups"));
+            using var doc = new Document(3, 3, true) { Name = "Original name", FilePath = original };
+            doc.AddLayer();
+            doc.Active.Name = "Ink";
+            doc.Active.Bmp.SetPixel(1, 2, SD.Color.Blue);
+            doc.Active.RasterMask = new byte[] { 0, 0, 0, 0, 0, 0, 0, 255, 0 };
+            doc.Active.Opacity = .75f;
+            doc.Touch();
+            doc.Commit("Add blue ink");
+            int activeHistory = doc.HI;
+
+            // A pointer gesture touching live pixels is not yet a committed edit.
+            doc.Active.Bmp.SetPixel(1, 2, SD.Color.Red);
+            doc.Touch();
+            using var snapshot = RecoveryStore.CopyCommitted(doc);
+            string file = RecoveryStore.NewFileName(doc.Name);
+            store.Save(snapshot, file);
+            using (var archive = ZipFile.OpenRead(Path.Combine(temp.FullName, "backups", file)))
+                Assert.Null(archive.GetEntry("mergedimage.png"));
+            using var loaded = store.Restore(Assert.Single(store.List()).FileName);
+
+            Assert.Equal("original file", File.ReadAllText(original));
+            Assert.Equal(original, doc.FilePath);
+            Assert.Equal(activeHistory, doc.HI);
+            Assert.Equal(SD.Color.Red.ToArgb(), doc.Active.Bmp.GetPixel(1, 2).ToArgb());
+            Assert.Equal("Original name (Recovered)", loaded.Name);
+            Assert.Null(loaded.FilePath);
+            Assert.True(loaded.Dirty);
+            Assert.Equal(new[] { "Background", "Ink" }, loaded.Layers.Select(layer => layer.Name));
+            Assert.Equal(SD.Color.Blue.ToArgb(), loaded.Active.Bmp.GetPixel(1, 2).ToArgb());
+            Assert.Equal(doc.Active.RasterMask, loaded.Active.RasterMask);
+            Assert.Equal(.75f, loaded.Active.Opacity);
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void RetentionAndDeletionAreRestrictedToManagedNames()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-test-");
+        try
+        {
+            var store = new RecoveryStore(temp.FullName);
+            string unrelated = Path.Combine(temp.FullName, "personal.recovery.ora");
+            File.WriteAllText(unrelated, "keep");
+            Assert.False(store.Enabled);
+            store.SetEnabled(true);
+            Assert.True(new RecoveryStore(temp.FullName).Enabled);
+            store.SetEnabled(false);
+            Assert.False(store.Enabled);
+
+            var time = DateTime.UtcNow.AddDays(-1);
+            for (int i = 0; i < RecoveryStore.MaxCopies + 3; i++)
+            {
+                var name = RecoveryStore.NewFileName("Stroke " + i);
+                string path = Path.Combine(temp.FullName, name);
+                File.WriteAllText(path, "fixture");
+                File.SetLastWriteTimeUtc(path, time.AddMinutes(i));
+            }
+
+            var expired = Path.Combine(temp.FullName, RecoveryStore.NewFileName("Expired"));
+            File.WriteAllText(expired, "fixture");
+            File.SetLastWriteTimeUtc(expired, DateTime.UtcNow.AddDays(-16));
+            using var doc = new Document(1, 1, true);
+            using var copy = RecoveryStore.CopyCommitted(doc);
+            var current = RecoveryStore.NewFileName(new string('x', 47) + " truncated");
+            store.Save(copy, current);
+
+            Assert.False(File.Exists(expired));
+            Assert.Equal(RecoveryStore.MaxCopies, store.List().Count);
+            Assert.Equal(current, store.List()[0].FileName);
+            Assert.Equal("keep", File.ReadAllText(unrelated));
+            Assert.Throws<ArgumentException>(() => store.Delete("personal.recovery.ora"));
+            Assert.Throws<ArgumentException>(() => store.Restore("../" + current));
+            store.Delete(current);
+            Assert.DoesNotContain(store.List(), entry => entry.FileName == current);
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void InvalidRecoveryDimensionsAreRejectedBeforePixelDecode()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-test-");
+        try
+        {
+            var store = new RecoveryStore(temp.FullName);
+            var name = RecoveryStore.NewFileName("Unsupported");
+            using (var zip = ZipFile.Open(Path.Combine(temp.FullName, name), ZipArchiveMode.Create))
+            {
+                using var writer = new StreamWriter(zip.CreateEntry("stack.xml").Open());
+                writer.Write("<image w='99999999' h='99999999'><stack><layer src='no.png'/></stack></image>");
+            }
+            Assert.Throws<InvalidDataException>(() => store.Restore(name));
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task OptInTimerAndRecoveryDialogOpenAnUnsavedTabWithoutTouchingTheOriginal()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-ui-test-");
+        var window = new MainWindow();
+        Document original = null;
+        window.Show();
+        try
+        {
+            var store = new RecoveryStore(Path.Combine(temp.FullName, "copies"));
+            window.ConfigureRecoveryStore(store);
+            var view = window.FindControl<DocumentView>("View")!;
+            original = view.Document;
+            original.Name = "Reference doodle";
+            var source = Path.Combine(temp.FullName, "source.ora");
+            File.WriteAllText(source, "do not overwrite");
+            original.FilePath = source;
+            original.Active.Bmp.SetPixel(52, 28, SD.Color.Red);
+            original.Touch();
+            original.Commit("Paint");
+
+            var menu = window.GetLogicalDescendants().OfType<MenuItem>()
+                .First(i => Equals(i.Header, "_File"));
+            var recovery = Assert.Single(menu.Items.OfType<MenuItem>().Where(i => AutomationProperties.GetName(i) == "Recovery"));
+            var setting = Assert.Single(recovery.Items.OfType<MenuItem>()
+                .Where(i => AutomationProperties.GetName(i) == "Auto-save Recovery Copies"));
+            Assert.False(setting.IsChecked);
+            await window.OnRecoveryTickAsync();
+            Assert.Empty(store.List());
+
+            store.SetEnabled(true);
+            window.ConfigureRecoveryStore(store);
+            Assert.True(setting.IsChecked);
+            await window.OnRecoveryTickAsync();
+            var saved = Assert.Single(store.List());
+            await window.OnRecoveryTickAsync();
+            Assert.Equal(saved, Assert.Single(store.List()));
+
+            var browse = window.ShowRecoveryCopiesAsync();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(window.OwnedWindows);
+            Assert.Equal("Recovery Copies", dialog.Title);
+            var open = Assert.Single(dialog.GetVisualDescendants().OfType<Button>()
+                .Where(button => Equals(button.Content, "Open Recovered Copy")));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await browse;
+
+            Assert.NotSame(original, view.Document);
+            Assert.Equal("Reference doodle (Recovered)", view.Document.Name);
+            Assert.True(view.Document.Dirty);
+            Assert.Null(view.Document.FilePath);
+            Assert.Equal(SD.Color.Red.ToArgb(), view.Document.Active.Bmp.GetPixel(52, 28).ToArgb());
+            Assert.Equal("do not overwrite", File.ReadAllText(source));
+            Assert.Equal(source, original.FilePath);
+            Assert.True(original.Dirty);
+        }
+        finally
+        {
+            original?.MarkSaved();
+            window.FindControl<DocumentView>("View")?.Document?.MarkSaved();
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+}

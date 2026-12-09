@@ -20,7 +20,7 @@ namespace PaintClone
         {
             using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); ms.Position = 0; var e = z.CreateEntry(name); using (var s = e.Open()) ms.CopyTo(s); }
         }
-        public static void Save(Document d, string path, bool includeTimelapse = true)
+        public static void Save(Document d, string path, bool includeTimelapse = true, bool includeMergedImage = true)
         {
             if (File.Exists(path)) File.Delete(path);
             using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
@@ -48,11 +48,12 @@ namespace PaintClone
                         Put(z, src, masked);
                     }
                     else Put(z, src, l.Bmp);
-                    sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible ? "visible" : "hidden") +
+                    sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible && !l.Settings.Draft ? "visible" : "hidden") +
                         "\" opacity=\"" + l.Opacity.ToString(CultureInfo.InvariantCulture) + "\" composite-op=\"" + ((int)l.Blend < Ops.Length ? Ops[(int)l.Blend] : "svg:src-over") + "\"");
                     if (l.Blend is BlendMode.Negation or BlendMode.Xor || l.Blend >= BlendMode.Reflect) sb.Append(" pc:blend=\"" + l.Blend + "\"");
                     if (l.Settings != new LayerSettings())
                         sb.Append(" pc:settings=\"" + Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(l.Settings)) + "\"");
+                    if (l.Settings.Draft && l.Visible) sb.Append(" pc:draft-visible=\"true\"");
                     if (maskSrc != null)
                     {
                         sb.Append(" pc:mask=\"" + maskSrc + "\"");
@@ -63,7 +64,15 @@ namespace PaintClone
                 }
                 sb.Append("</stack></image>");
                 using (var w = new StreamWriter(z.CreateEntry("stack.xml").Open(), new UTF8Encoding(false))) w.Write(sb.ToString());
-                Put(z, "mergedimage.png", d.Composite());
+                if (includeMergedImage)
+                {
+                    if (d.HasDraftLayers)
+                    {
+                        using var flat = d.CopyExportComposite();
+                        Put(z, "mergedimage.png", flat);
+                    }
+                    else Put(z, "mergedimage.png", d.Composite());
+                }
                 if (includeTimelapse) d.Timelapse.Write(z);
             }
         }
@@ -163,6 +172,8 @@ namespace PaintClone
                         catch (FormatException) { }
                         catch (System.Text.Json.JsonException) { }
                     }
+                    if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
+                        l.Visible = true;
                     d.Layers.Add(l);
                 }
                 if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));

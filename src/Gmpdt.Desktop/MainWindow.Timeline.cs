@@ -710,7 +710,7 @@ namespace PaintClone
             if (document.W > AnimationTimeline.MaxSide || document.H > AnimationTimeline.MaxSide)
                 throw new InvalidOperationException(
                     $"Timeline frames are limited to {AnimationTimeline.MaxSide} pixels per side.");
-            return Px.Clone(document.Composite());
+            return document.CopyExportComposite();
         }
 
         /// <summary>Captures the active canvas as the next timeline frame.</summary>

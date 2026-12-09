@@ -524,6 +524,8 @@ namespace PaintClone
                 throw Unsupported("this many layers or expanded layer pixels");
 
             var output = new List<OutputLayer>();
+            if (doc.HasDraftLayers)
+                throw Unsupported("draft layers on export; keep them in OpenRaster, or remove them from a delivery copy");
             var completedFolders = new HashSet<string>();
             string folder = null, folderName = null;
             var canvas = new Bounds(0, 0, doc.H, doc.W);

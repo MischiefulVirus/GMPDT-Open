@@ -252,7 +252,8 @@ namespace PaintClone
         }
 
         private LayerRow CreateLayerRow(Layer layer) => new(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
-            (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off"),
+            (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
+            (layer.Settings.Draft ? " · Draft" : ""),
             workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
             layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
 

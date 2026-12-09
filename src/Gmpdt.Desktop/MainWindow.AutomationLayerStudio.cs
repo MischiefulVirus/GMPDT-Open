@@ -120,11 +120,13 @@ namespace PaintClone
                     {
                         if (command == "export_cmyk")
                         {
-                            using var flat = Px.Clone(document.Composite());
+                            using var flat = document.CopyExportComposite();
                             CmykTiffWriter.Save(staging, flat);
                         }
                         else
                         {
+                            if (document.Active.Settings.Draft)
+                                throw new InvalidOperationException("Draft layers are not exported. Remove the draft flag first.");
                             document.Active.Bmp.Save(staging, SDI.ImageFormat.Png);
                         }
                         File.Move(staging, path, overwrite);

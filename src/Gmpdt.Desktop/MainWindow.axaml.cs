@@ -65,6 +65,9 @@ namespace PaintClone
         private int[] strokeOriginal;
         private Layer strokeLayer;
         private BrushPresetRaster brushRaster;
+        private long brushRateTime;
+        private SD.PointF brushRatePoint;
+        private float brushRate;
         private DrawingRulerStroke strokeRuler;
         private BrushPresetRaster[] rulerBrushRasters;
         private SD.PointF[] eraserPassPoints;
@@ -84,9 +87,13 @@ namespace PaintClone
         {
             InitializeComponent();
             InitializeEditorTheme();
+            InitializeColorStudio();
             view = this.FindControl<DocumentView>("View");
+            InitializeSoloLayerView();
+            InitializeDraftLayers();
             view.RenderRulerGuide = DrawRulerGuide;
             InitializeDrawingGuides();
+            InitializeStudioImageViews();
             view.RenderWarpGuide = DrawWarpGuide;
             view.RenderComicGuides = DrawComicGuides;
             view.RenderPaperPreview = DrawPaperPreview;
@@ -143,6 +150,7 @@ namespace PaintClone
             layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
             layerOpacity.PointerCaptureLost += (_, _) => CommitLayerOpacity();
 
+            InitializeCustomShortcuts();
             AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             KeyDown += OnWindowKeyDown;
             KeyUp += OnWindowKeyUp;
@@ -154,6 +162,7 @@ namespace PaintClone
             };
             Deactivated += (_, _) => CancelAreaPainting();
             Closing += OnEditorClosing;
+            InitializeRecovery();
 
             AddDocument(new Document(800, 600, true));
         }
@@ -283,6 +292,7 @@ namespace PaintClone
             this.FindControl<Button>("PrimarySwatch").Background = ToBrush(primary);
             this.FindControl<Button>("SecondarySwatch").Background = ToBrush(secondary);
             this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
+            RecordStudioColor();
             RefreshGradientPreview();
             RefreshShapePreview();
             RefreshTextDraft();
@@ -775,8 +785,11 @@ namespace PaintClone
             {
                 BrushPresetRaster MakeRaster() => new(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
-                    pressure: penStrokePointer != null ? penPressureSettings : default);
+                    pressure: penStrokePointer != null ? penPressureSettings : default,
+                    usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1);
                 brushRaster = MakeRaster();
+                brushRateTime = 0;
+                brushRate = 0;
                 if (strokeRuler?.Passes > 1)
                 {
                     rulerBrushRasters = new BrushPresetRaster[strokeRuler.Passes - 1];
@@ -876,13 +889,26 @@ namespace PaintClone
 
         private void AddMappedBrushPoint(SD.PointF raw)
         {
+            if (brushRaster.UsesSpeed)
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (brushRateTime != 0 && raw != brushRatePoint)
+                {
+                    float dx = raw.X - brushRatePoint.X, dy = raw.Y - brushRatePoint.Y;
+                    double ms = Math.Max(8, System.Diagnostics.Stopwatch.GetElapsedTime(brushRateTime, now).TotalMilliseconds);
+                    float relative = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy) / (float)ms, 0, 1);
+                    brushRate = brushRate * .4f + relative * .6f;
+                }
+                brushRateTime = now;
+                brushRatePoint = raw;
+            }
             var main = strokeRuler?.Point(raw, 0) ?? raw;
-            brushRaster.Add(main, penRawPressure);
+            brushRaster.Add(main, penRawPressure, brushRate);
             if (rulerBrushRasters == null) return;
             for (int i = 0; i < rulerBrushRasters.Length; i++)
             {
                 var point = strokeRuler.Point(raw, i + 1);
-                if (point != main) rulerBrushRasters[i].Add(point, penRawPressure);
+                if (point != main) rulerBrushRasters[i].Add(point, penRawPressure, brushRate);
             }
         }
 
@@ -966,7 +992,14 @@ namespace PaintClone
             penStrokePointer = null;
             penRawPressure = 1f;
             painting = false;
+            if (doc?.Active == strokeLayer)
+            {
+                brushRaster?.Finish();
+                if (rulerBrushRasters != null)
+                    foreach (var pass in rulerBrushRasters) pass.Finish();
+            }
             brushRaster = null;
+            brushRateTime = 0;
             strokeRuler = null;
             rulerBrushRasters = null;
             eraserPassPoints = null;
@@ -1233,6 +1266,11 @@ namespace PaintClone
         private void OnMergeDown(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (doc == null) return;
+            if (doc.Cur > 0 && doc.Active.Settings.Draft != doc.Layers[doc.Cur - 1].Settings.Draft)
+            {
+                _ = Dialogs.Info(this, "Merge layers", "A draft can only merge with another draft. Remove its draft flag to include it in the result.");
+                return;
+            }
             doc.MergeDown();
             view.Refresh();
         }
@@ -1440,7 +1478,7 @@ namespace PaintClone
         {
             if (document == null) return false;
             string path = document.FilePath;
-            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null);
+            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path)))
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -1510,7 +1548,7 @@ namespace PaintClone
             if (!documents.Any(tab => tab.Document == document)) return;
             try
             {
-                using var flat = Px.Clone(document.Composite());
+                using var flat = document.CopyExportComposite();
                 await Task.Run(() => DocumentIo.Export(flat, path));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }

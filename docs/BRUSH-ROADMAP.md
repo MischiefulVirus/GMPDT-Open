@@ -5,7 +5,17 @@ brush preset to describe how the tool actually behaves, not just what a stamp
 looks like. Preserve the existing Paintbrush behavior and keep the advanced
 editor optional.
 
-## Baseline and gaps
+## First implementation
+
+[Brush Lab](BRUSH-LAB.md) implements live test strokes, per-preset pen overrides,
+flow and a few speed responses, selectable end taper, color materials, preset
+groups and packs, outlines, and two optional round overlays. It does not make
+the applications equivalent. Still open: full ribbon deformation, non-overlapping
+stipple, user texture materials, independent pigment pickup and replenishment,
+editable response graphs for more parameters, SVG tips, richer multi-pass materials,
+device-level tablet verification, and a curated original brush library.
+
+## Baseline at comparison time
 
 | Area | GMPDT | FireAlpaca reference |
 | --- | --- | --- |
@@ -21,7 +31,7 @@ References: [FireAlpaca brush classification](https://firealpaca.net/manual/brus
 [SE input curves](https://firealpaca.com/fase_res/images/brush_main_l2_en.png).
 FireAlpaca materials are not redistribution assets for GMPDT.
 
-## Suggested implementation order
+## Original implementation sequence
 
 1. **Brush Lab:** test strokes in a scratch preview; per-preset pressure and minimum
    width, with independent width/flow curves and backward-compatible defaults.

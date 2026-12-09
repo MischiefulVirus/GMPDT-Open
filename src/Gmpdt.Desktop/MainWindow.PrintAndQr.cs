@@ -351,7 +351,7 @@ namespace PaintClone
             bool pending = true;
             try
             {
-                using (var flat = Px.Clone(document.Composite()))
+                using (var flat = document.CopyExportComposite())
                     CmykTiffWriter.Save(staging, flat);
                 File.Move(staging, path, overwrite: true);
                 pending = false;
