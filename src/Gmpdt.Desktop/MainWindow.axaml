@@ -282,6 +282,13 @@
             <ComboBoxItem Content="Bilinear" />
             <ComboBoxItem Content="Nearest neighbor" />
           </ComboBox>
+          <ComboBox x:Name="SelectionTransformSampler" Width="138" MinHeight="26" Height="28" Padding="6,2"
+                    SelectedIndex="0" IsVisible="False" SelectionChanged="OnSelectionTransformSamplingChanged"
+                    AutomationProperties.Name="Selection resampling">
+            <ComboBoxItem Content="Bicubic" />
+            <ComboBoxItem Content="Bilinear" />
+            <ComboBoxItem Content="Nearest neighbor" />
+          </ComboBox>
           <Button x:Name="FinishEditAction" Classes="workspaceAction" Width="26" Tag="Finish" IsEnabled="False" Click="OnFinishEdit" />
           <Button x:Name="CancelEditAction" Classes="workspaceAction" Width="26" Tag="Cancel" IsEnabled="False" Click="OnCancelEdit" />
         </StackPanel>

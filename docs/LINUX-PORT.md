@@ -275,7 +275,10 @@ current Brushes milestone was not part of that run.
 - **Simplified painting UI.** A first subset of three brush presets is exposed. Imported tips,
   spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
-- **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Transform, feather, and extended options are not fully ported.
+- **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Move Selected Pixels
+  and Move Selection (`M`) show a floating transform with resize handles, Ctrl-copy for pixels,
+  and explicit Finish/Cancel; selection-only transforms do not dirty image pixels.
+  Feather and other extended selection operations are not fully ported.
 - **Image clipboard and placement.** Copy and Cut publish the active layer or selected bounds;
   Copy Merged publishes the composite. Paste and Paste Into New Layer start an interactive
   placement; Paste Into New Image opens a tab. Placement supports movement, resizing, flipping,

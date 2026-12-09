@@ -15,7 +15,7 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, MoveSelectedPixels, MoveSelection, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan }
 
     public sealed partial class MainWindow : Window
     {
@@ -23,6 +23,7 @@ namespace PaintClone
         {
             PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
             PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
+            PaintTool.MoveSelectedPixels, PaintTool.MoveSelection,
             PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
             PaintTool.Zoom, PaintTool.Pan,
         };
@@ -31,6 +32,7 @@ namespace PaintClone
         {
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
             "Color Picker", "Rectangle Select", "Ellipse Select", "Lasso Select", "Magic Wand",
+            "Move Selected Pixels", "Move Selection",
             "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
             "Zoom", "Pan",
         };
@@ -38,6 +40,11 @@ namespace PaintClone
         private static readonly PaintTool[] SelectionTools =
         {
             PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
+        };
+
+        private static readonly PaintTool[] MoveTools =
+        {
+            PaintTool.MoveSelectedPixels, PaintTool.MoveSelection,
         };
 
         private readonly DocumentView view;
@@ -90,12 +97,14 @@ namespace PaintClone
             {
                 if (gradient != null) gradient.Pointer = null;
                 if (placement != null) placement.Pointer = null;
+                if (selectionTransform != null) selectionTransform.Pointer = null;
                 ReleaseShape();
                 EndInteractions();
             };
             view.SizeChanged += (_, _) =>
             {
                 if (placement != null) RefreshPlacementPreview();
+                else if (selectionTransform != null) RefreshSelectionTransformPreview();
                 else CancelCanvasDraft();
             };
 
@@ -269,7 +278,7 @@ namespace PaintClone
             this.FindControl<ComboBox>("LineMode").IsVisible = tool == PaintTool.Line;
             this.FindControl<ComboBox>("ShapeFill").IsVisible = IsShapeTool && tool != PaintTool.Line;
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
-            this.FindControl<StackPanel>("CanvasEditActions").IsVisible = (tool == PaintTool.Gradient || IsShapeTool);
+            SyncCanvasEditActions();
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
             this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket;
             this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
@@ -376,7 +385,7 @@ namespace PaintClone
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
-                if (placement == null) CancelCanvasDraft();
+                if (placement == null && selectionTransform == null) CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
@@ -391,8 +400,18 @@ namespace PaintClone
                 BeginPlacementDrag(e, view.ToImageUnclamped(point));
                 return;
             }
+            if (selectionTransform != null && (properties.IsLeftButtonPressed || properties.IsRightButtonPressed))
+            {
+                view.Focus();
+                if (BeginSelectionTransformDrag(e, view.ToImageUnclamped(point), properties.IsRightButtonPressed))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
-            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool) && properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
+            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool) &&
+                properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             bool zoomClick = tool == PaintTool.Zoom && (properties.IsLeftButtonPressed || properties.IsRightButtonPressed);
             if (!properties.IsLeftButtonPressed && !rightEdit && !zoomClick) return;
             var image = view.ToImage(point);
@@ -414,6 +433,12 @@ namespace PaintClone
                     break;
                 case PaintTool.Gradient:
                     BeginGradient(e, at, rightEdit);
+                    break;
+                case PaintTool.MoveSelectedPixels:
+                    StartSelectionTransform(e, at, rightEdit, pixels: true);
+                    break;
+                case PaintTool.MoveSelection:
+                    StartSelectionTransform(e, at, rightEdit, pixels: false);
                     break;
                 case PaintTool.Brush:
                 case PaintTool.Eraser:
@@ -466,11 +491,18 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
+            if (selectionTransform?.Pointer == e.Pointer)
+            {
+                MoveSelectionTransform(point, e.KeyModifiers);
+                e.Handled = true;
+                return;
+            }
             if (panning)
             {
                 view.PanX = panOriginX + (point.X - panStart.X);
                 view.PanY = panOriginY + (point.Y - panStart.Y);
-                if (placement != null) RefreshPlacementPreview();
+                if (selectionTransform != null) RefreshSelectionTransformPreview();
+                else if (placement != null) RefreshPlacementPreview();
                 e.Handled = true;
                 return;
             }
@@ -524,6 +556,15 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
+            if (selectionTransform?.Pointer == e.Pointer &&
+                selectionTransform.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
+            {
+                MoveSelectionTransform(e.GetPosition(view), e.KeyModifiers);
+                selectionTransform.Pointer = null;
+                e.Pointer.Capture(null);
+                e.Handled = true;
+                return;
+            }
             if (selecting && tool == PaintTool.LassoSelect)
             {
                 var final = view.ToImageUnclamped(e.GetPosition(view));
@@ -542,7 +583,7 @@ namespace PaintClone
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || (HasCanvasDraft && placement == null)) return;
+            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null)) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -556,7 +597,8 @@ namespace PaintClone
             {
                 view.PanY += e.Delta.Y * 60;
             }
-            if (placement != null) RefreshPlacementPreview();
+            if (selectionTransform != null) RefreshSelectionTransformPreview();
+            else if (placement != null) RefreshPlacementPreview();
             view.RefreshCursor();
             UpdateStatus();
             e.Handled = true;
@@ -1250,6 +1292,11 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
+            if (NudgeSelectionTransform(e.KeyModifiers, e.Key))
+            {
+                e.Handled = true;
+                return;
+            }
             if (NudgePlacement(e.KeyModifiers, e.Key))
             {
                 e.Handled = true;
@@ -1290,6 +1337,7 @@ namespace PaintClone
                 case Key.Z: SelectTool((int)PaintTool.Zoom); e.Handled = true; break;
                 case Key.H: SelectTool((int)PaintTool.Pan); e.Handled = true; break;
                 case Key.S: SelectTool((int)NextSelectionTool()); e.Handled = true; break;
+                case Key.M: SelectTool((int)NextMoveTool()); e.Handled = true; break;
                 case Key.O: SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
                 case Key.Enter when HasCanvasDraft: FinishCanvasDraft(); e.Handled = true; break;
@@ -1314,6 +1362,12 @@ namespace PaintClone
         {
             int index = Array.IndexOf(SelectionTools, tool);
             return SelectionTools[(index + 1) % SelectionTools.Length];
+        }
+
+        private PaintTool NextMoveTool()
+        {
+            int index = Array.IndexOf(MoveTools, tool);
+            return MoveTools[(index + 1) % MoveTools.Length];
         }
 
     }

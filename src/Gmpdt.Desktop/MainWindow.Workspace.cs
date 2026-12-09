@@ -23,7 +23,7 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 14, 15, 3, 9, 0, 1, 2, 4, 10, 11, 13, 12 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 9, 10, 16, 17, 3, 11, 0, 1, 2, 4, 12, 13, 15, 14 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
@@ -63,7 +63,18 @@ namespace PaintClone
             icons.Add("Magic Wand", BuildMagicWandIcon());
             icons.Add("Zoom", BuildZoomIcon());
             icons.Add("Pan", BuildPanIcon());
+            icons.Add("Move Selected Pixels", LoadEditorIcon("Move Selected Pixels"));
+            icons.Add("Move Selection", LoadEditorIcon("Move Selection"));
             return icons;
+        }
+
+        private static IImage LoadEditorIcon(string name)
+        {
+            using var icon = EditorIcons.Get(name);
+            using var stream = new MemoryStream();
+            icon.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            stream.Position = 0;
+            return new Bitmap(stream);
         }
 
         private static StreamGeometry SmoothClosedGeometry(IReadOnlyList<Point> points)
@@ -178,7 +189,7 @@ namespace PaintClone
                     Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
-                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSGOOOOZH"[index]})");
+                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSMMGOOOOZH"[index]})");
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);

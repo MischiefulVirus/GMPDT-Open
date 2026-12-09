@@ -101,9 +101,14 @@ namespace PaintClone
             this.FindControl<Button>("CancelEditAction").IsEnabled = HasCanvasDraft;
             var actions = this.FindControl<StackPanel>("CanvasEditActions");
             if (actions != null)
-                actions.IsVisible = placement != null || tool == PaintTool.Gradient || IsShapeTool;
+                actions.IsVisible = placement != null || selectionTransform != null ||
+                    tool == PaintTool.Gradient || IsShapeTool || IsMoveTool;
             var sampling = this.FindControl<ComboBox>("PlacementSampling");
             if (sampling != null) sampling.IsVisible = placement != null;
+            var selectionSampling = this.FindControl<ComboBox>("SelectionTransformSampler");
+            if (selectionSampling != null)
+                selectionSampling.IsVisible = placement == null && (selectionTransform?.Pixels == true ||
+                    tool == PaintTool.MoveSelectedPixels);
         }
 
         private void FinishGradient()

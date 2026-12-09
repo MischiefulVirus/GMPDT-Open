@@ -46,6 +46,7 @@ namespace PaintClone
         private GraphicsPath cachedOutline;
         private StreamGeometry selectionGeometry;
         private Matrix selectionTransform;
+        private Matrix? selectionPreviewTransform;
 
         public DocumentView()
         {
@@ -114,6 +115,13 @@ namespace PaintClone
             InvalidateVisual();
         }
 
+        // Keep the committed document mask intact while moving its visible outline.
+        internal void SetSelectionTransformGuide(Matrix imageTransform, SD.RectangleF bounds)
+        {
+            selectionPreviewTransform = imageTransform;
+            SetShapeGuide(bounds);
+        }
+
         internal bool TryEditPreviewViewport(out SD.Rectangle bounds, out SD.Size size)
         {
             var image = ImageRect;
@@ -142,6 +150,7 @@ namespace PaintClone
             gradientGuide = null;
             lineGuide = null;
             shapeGuide = null;
+            selectionPreviewTransform = null;
             InvalidateVisual();
         }
 
@@ -319,7 +328,7 @@ namespace PaintClone
             }
             if (selectionGeometry == null) return null;
 
-            var transform = Matrix.CreateScale(Zoom, Zoom) * Matrix.CreateTranslation(PanX, PanY);
+            var transform = (selectionPreviewTransform ?? Matrix.Identity) * Matrix.CreateScale(Zoom, Zoom) * Matrix.CreateTranslation(PanX, PanY);
             if (changed || transform != selectionTransform)
             {
                 selectionTransform = transform;

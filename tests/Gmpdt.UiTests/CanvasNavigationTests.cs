@@ -92,7 +92,9 @@ public class CanvasNavigationTests
         int bucket = Array.IndexOf(names, "Paint Bucket");
 
         Assert.True(wand >= 0 && zoom >= 0 && pan >= 0 && bucket >= 0, "all navigation and adjacent tools should be present");
-        Assert.Equal(wand + 1, zoom);
+        Assert.Equal("Move Selected Pixels", names[wand + 1]);
+        Assert.Equal("Move Selection", names[wand + 2]);
+        Assert.Equal(wand + 3, zoom);
         Assert.Equal(zoom + 1, pan);
         Assert.Equal(pan + 1, bucket);
 
