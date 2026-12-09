@@ -24,7 +24,7 @@ internal sealed partial class HighDepthPng
         (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
     };
 
-    private ushort[] samples;
+    private PrecisionTileRaster samples;
     private readonly Dictionary<uint, byte[]> colorChunks;
     private readonly byte colorType;
     private readonly int channels;
@@ -38,6 +38,10 @@ internal sealed partial class HighDepthPng
 
     private HighDepthPng(int width, int height, byte colorType, int channels, ushort[] samples,
         Dictionary<uint, byte[]> colorChunks)
+        : this(width, height, colorType, channels, PrecisionTileRaster.FromInterleaved(width, height, channels, samples), colorChunks) { }
+
+    private HighDepthPng(int width, int height, byte colorType, int channels, PrecisionTileRaster samples,
+        Dictionary<uint, byte[]> colorChunks)
     {
         Width = width;
         Height = height;
@@ -50,16 +54,29 @@ internal sealed partial class HighDepthPng
     internal (ushort R, ushort G, ushort B, ushort A) Pixel(int x, int y)
     {
         if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) throw new ArgumentOutOfRangeException(nameof(x));
-        int p = (y * Width + x) * channels;
-        ushort r = samples[p], g = r, b = r, a = ushort.MaxValue;
-        if (colorType is 2 or 6) { g = samples[p + 1]; b = samples[p + 2]; }
-        if (colorType is 4 or 6) a = samples[p + channels - 1];
+        Span<ushort> raw = stackalloc ushort[4];
+        samples.CopyPixelTo(x, y, raw);
+        ushort r = raw[0], g = r, b = r, a = ushort.MaxValue;
+        if (colorType is 2 or 6) { g = raw[1]; b = raw[2]; }
+        if (colorType is 4 or 6) a = raw[channels - 1];
         else if (colorChunks.TryGetValue(0x74524E53, out var transparent) // tRNS
             && r == BinaryPrimitives.ReadUInt16BigEndian(transparent)
             && (colorType == 0 || (g == BinaryPrimitives.ReadUInt16BigEndian(transparent.AsSpan(2))
                 && b == BinaryPrimitives.ReadUInt16BigEndian(transparent.AsSpan(4)))))
             a = 0;
         return (r, g, b, a);
+    }
+
+    // Read only IHDR in the ordinary Open router. The bounded decoder performs
+    // the full validation once the file has been selected for precision editing.
+    internal static bool LooksLikeSixteenBitPng(Stream input)
+    {
+        Span<byte> header = stackalloc byte[29];
+        return input.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            && header[..8].SequenceEqual(Signature)
+            && BinaryPrimitives.ReadUInt32BigEndian(header[8..12]) == 13
+            && header[12..16].SequenceEqual("IHDR"u8)
+            && header[24] == 16;
     }
 
     internal static HighDepthPng Load(string path)
@@ -166,7 +183,7 @@ internal sealed partial class HighDepthPng
             throw new InvalidDataException("The PNG has missing or extra image data.");
 
         // Header pixel count and all chunk lengths have been validated before decompression.
-        var pixels = new ushort[checked(width * height * channels)];
+        var pixels = PrecisionTileRaster.Blank(width, height, channels).Edit();
         compressed.Position = 0;
         using var zlib = new ZLibStream(compressed, CompressionMode.Decompress);
         if (interlaced)
@@ -176,7 +193,7 @@ internal sealed partial class HighDepthPng
         }
         else DecodePass(zlib, pixels, width, height, channels, 0, 0, 1, 1);
         if (zlib.ReadByte() != -1) throw new InvalidDataException("The PNG inflated beyond its declared dimensions.");
-        return new HighDepthPng(width, height, colorType, channels, pixels, metadata);
+        return new HighDepthPng(width, height, colorType, channels, pixels.Freeze(), metadata);
 
         uint Transfer(uint crc, int remaining, Stream? destination)
         {
@@ -192,7 +209,7 @@ internal sealed partial class HighDepthPng
         }
     }
 
-    private static void DecodePass(Stream inflated, ushort[] pixels, int width, int height, int channels,
+    private static void DecodePass(Stream inflated, PrecisionTileRaster.Editor pixels, int width, int height, int channels,
         int startX, int startY, int deltaX, int deltaY)
     {
         if (width <= startX || height <= startY) return;
@@ -218,10 +235,9 @@ internal sealed partial class HighDepthPng
                     })));
                 }
             }
-            int p = (y * width + startX) * channels;
-            for (int i = 0; i < stride; i += bytesPerPixel, p += deltaX * channels)
+            for (int i = 0, x = startX; i < stride; i += bytesPerPixel, x += deltaX)
                 for (int k = 0; k < channels; k++)
-                    pixels[p + k] = BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(i + 2 * k));
+                    pixels.Set(x, y, k, BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(i + 2 * k)));
             (prior, row) = (row, prior);
         }
     }
@@ -230,7 +246,7 @@ internal sealed partial class HighDepthPng
     {
         if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || (long)width * height > MaxPixels)
             throw new ArgumentException("The precision canvas dimensions exceed the supported bounds.");
-        return new HighDepthPng(width, height, 6, 4, new ushort[width * height * 4], new());
+        return new HighDepthPng(width, height, 6, 4, PrecisionTileRaster.Blank(width, height, 4), new());
     }
 
     internal HighDepthPng BlankLayer()
@@ -239,11 +255,14 @@ internal sealed partial class HighDepthPng
         metadata.Remove(0x74524E53);
         metadata.Remove(0x73424954);
         return new HighDepthPng(Width, Height, IsGrayscale ? (byte)4 : (byte)6, IsGrayscale ? 2 : 4,
-            new ushort[Width * Height * (IsGrayscale ? 2 : 4)], metadata);
+            PrecisionTileRaster.Blank(Width, Height, IsGrayscale ? 2 : 4), metadata);
     }
 
     internal HighDepthPng Snapshot() => new(Width, Height, colorType, channels,
-        (ushort[])samples.Clone(), CloneMetadata());
+        samples, CloneMetadata());
+
+    internal long CountNewTileBytes(HashSet<object> seen) => samples.CountNewTileBytes(seen);
+    internal int SharedTileCount(HighDepthPng other) => samples.SharedTileCount(other.samples);
 
     private Dictionary<uint, byte[]> CloneMetadata()
     {
@@ -279,52 +298,43 @@ internal sealed partial class HighDepthPng
         int outputChannels = channels + (keyed ? 1 : 0);
         byte outputType = keyed ? (byte)(colors == 1 ? 4 : 6) : colorType;
         var result = new ushort[Width * Height * outputChannels];
+        Span<ushort> raw = stackalloc ushort[4];
         for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
             {
-                int pixel = y * Width + x, src = pixel * channels, dst = pixel * outputChannels;
-                for (int k = 0; k < colors; k++) result[dst + k] = lookup[samples[src + k]];
+                int dst = (y * Width + x) * outputChannels;
+                samples.CopyPixelTo(x, y, raw);
+                for (int k = 0; k < colors; k++) result[dst + k] = lookup[raw[k]];
                 if (outputChannels > colors)
-                    result[dst + colors] = keyed ? Pixel(x, y).A : samples[src + colors];
+                    result[dst + colors] = keyed ? Pixel(x, y).A : raw[colors];
             }
         return new HighDepthPng(Width, Height, outputType, outputChannels, result, metadata);
     }
 
     internal void Mirror(bool horizontal)
     {
-        if (horizontal)
-        {
-            for (int y = 0; y < Height; y++)
-                for (int x = 0; x < Width / 2; x++)
-                    SwapPixels(y * Width + x, y * Width + Width - x - 1);
-        }
-        else
-        {
-            for (int y = 0; y < Height / 2; y++)
-                for (int x = 0; x < Width; x++)
-                    SwapPixels(y * Width + x, (Height - y - 1) * Width + x);
-        }
-
-        void SwapPixels(int a, int b)
-        {
-            a *= channels;
-            b *= channels;
-            for (int k = 0; k < channels; k++)
-                (samples[a + k], samples[b + k]) = (samples[b + k], samples[a + k]);
-        }
+        var edits = samples.Edit();
+        Span<ushort> raw = stackalloc ushort[4];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                samples.CopyPixelTo(horizontal ? Width - x - 1 : x, horizontal ? y : Height - y - 1, raw);
+                for (int c = 0; c < channels; c++) edits.Set(x, y, c, raw[c]);
+            }
+        samples = edits.Freeze();
     }
 
     internal void RotateClockwise()
     {
-        var rotated = new ushort[samples.Length];
+        var rotated = PrecisionTileRaster.Blank(Height, Width, channels).Edit();
+        Span<ushort> raw = stackalloc ushort[4];
         for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
             {
-                int p = (y * Width + x) * channels;
-                int q = (x * Height + Height - y - 1) * channels;
-                samples.AsSpan(p, channels).CopyTo(rotated.AsSpan(q, channels));
+                samples.CopyPixelTo(x, y, raw);
+                for (int c = 0; c < channels; c++) rotated.Set(Height - y - 1, x, c, raw[c]);
             }
-        samples = rotated;
+        samples = rotated.Freeze();
         (Width, Height) = (Height, Width);
         if (colorChunks.TryGetValue(0x70485973, out var resolution)) // pHYs
             for (int i = 0; i < 4; i++)
@@ -380,15 +390,21 @@ internal sealed partial class HighDepthPng
                 // The Sub filter retains the exact bytes while compressing smooth gradients well.
                 var row = new byte[Width * channels * 2 + 1];
                 row[0] = 1;
+                Span<ushort> raw = stackalloc ushort[4], left = stackalloc ushort[4];
                 for (int y = 0; y < Height; y++)
                 {
-                    for (int x = 0, p = y * Width * channels, b = 1; x < Width; x++)
-                        for (int k = 0; k < channels; k++, p++, b += 2)
+                    left.Clear();
+                    for (int x = 0, b = 1; x < Width; x++)
+                    {
+                        samples.CopyPixelTo(x, y, raw);
+                        for (int k = 0; k < channels; k++, b += 2)
                         {
-                            ushort v = samples[p], left = x == 0 ? (ushort)0 : samples[p - channels];
-                            row[b] = unchecked((byte)((v >> 8) - (left >> 8)));
-                            row[b + 1] = unchecked((byte)(v - left));
+                            ushort v = raw[k], l = left[k];
+                            row[b] = unchecked((byte)((v >> 8) - (l >> 8)));
+                            row[b + 1] = unchecked((byte)(v - l));
+                            left[k] = v;
                         }
+                    }
                     zlib.Write(row);
                 }
             }

@@ -1479,7 +1479,8 @@ namespace PaintClone
         // ------------------------------------------------------------ file commands
         private static FilePickerFileType[] OpenTypes() => new[]
         {
-            new FilePickerFileType("Images, OpenRaster and Photoshop PSD") { Patterns = DocumentIo.OpenPatterns.Split(';') },
+            new FilePickerFileType("Images and layered projects") { Patterns = DocumentIo.OpenPatterns.Split(';').Concat(new[] { "*.gmp16", "*.GMP16" }).ToArray() },
+            new FilePickerFileType("GMPDT 16-bit layered project") { Patterns = new[] { "*.gmp16", "*.GMP16" } },
             new FilePickerFileType("All files") { Patterns = new[] { "*" } },
         };
 
@@ -1529,6 +1530,7 @@ namespace PaintClone
                 if (string.IsNullOrEmpty(path)) continue;
                 try
                 {
+                    if (await TryOpenPrecisionPathAsync(path)) continue;
                     if (!DocumentIo.CanOpen(path)) throw new NotSupportedException($"GMPDT cannot open {Path.GetFileName(path)}.");
                     AddDocument(await Task.Run(() => DocumentIo.Open(path)));
                 }

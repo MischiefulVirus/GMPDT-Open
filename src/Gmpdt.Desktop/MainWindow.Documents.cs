@@ -264,12 +264,15 @@ namespace PaintClone
             EndInteractions();
             CommitLayerOpacity();
             var dirtyTabs = documents.Where(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)).ToArray();
-            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject) return;
+            var precision = precisionWindows.Where(window => window.NeedsOwnerCloseCheck).ToArray();
+            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject && precision.Length == 0) return;
 
             e.Cancel = true;
             tabDialogOpen = true;
             try
             {
+                foreach (var window in precision)
+                    if (precisionWindows.Contains(window) && !await window.ConfirmOwnerCloseAsync()) return;
                 if (!await ConfirmAnimationTimelineCloseAsync()) return;
                 foreach (var tab in dirtyTabs)
                 {

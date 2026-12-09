@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -81,6 +82,13 @@ internal sealed class HighDepthProject
         var copy = layers.ToArray();
         copy[activeIndex] = copy[activeIndex] with { Image = overrideImage };
         return copy;
+    }
+
+    internal long CountNewTileBytes(HashSet<object> seen)
+    {
+        long bytes = 0;
+        foreach (var layer in layers) bytes += layer.Image.CountNewTileBytes(seen);
+        return bytes;
     }
 
     internal HighDepthPng Composite() => HighDepthPng.Composite(layers, LinearLight);

@@ -73,7 +73,7 @@ internal sealed partial class HighDepthPng
                     }
                 }
                 else // Retain explicitly hidden source samples where the whole filter footprint is clear.
-                    samples.AsSpan((y * Width + x) * channels, colors).CopyTo(result.AsSpan(p));
+                    for (int c = 0; c < colors; c++) result[p + c] = samples.Get(x, y, c);
                 if (alpha) result[p + colors] = SrgbCurve.End(a, false);
             }
         });

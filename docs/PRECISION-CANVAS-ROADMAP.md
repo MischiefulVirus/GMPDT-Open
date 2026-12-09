@@ -5,6 +5,12 @@ does not make the main editor, its filters, or plug-ins 16-bit. This roadmap
 keeps the two claims separate. Do not make 16-bit mode a label over a regular
 8-bit document or silently round pixels for an unsupported operation.
 
+Completed foundation: the precision workspace uses sparse, immutable 16-bit
+tiles, bounded undo/redo, and a display-only projection. Stills and .gmp16
+projects opened with the main **File → Open** are handed to that workspace
+without reducing their depth. This does not yet replace the main canvas's
+8-bit document backing or connect precision documents to its normal tabs.
+
 | Stage | Work | Evidence required |
 | --- | --- | --- |
 | Backing pixels and history | Introduce an opt-in, tiled RGBA16 working raster. Keep the 8-bit default unchanged. Snapshot immutable tiles by revision instead of freezing a second canvas. Key compositor caches to precision revisions. | Adjacent sample codes such as 0x1234 and 0x1235, translucent alpha, and hidden RGB survive editing, undo/redo, and reload. Measure memory across multiple undo steps. |

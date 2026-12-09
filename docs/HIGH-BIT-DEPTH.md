@@ -1,7 +1,9 @@
 # 16-bit PNG tool
 
-In the unified Windows/Linux editor, use **File → 16-bit PNG Tool**. Open a still
-16-bit-per-channel PNG or .gmp16 project, or create a transparent canvas, then click or scrub the preview to read exact RGBA
+In the unified Windows/Linux editor, **File → Open** sends still 16-bit PNGs
+and .gmp16 projects to separate precision windows rather than converting them
+to 8-bit layers. Use **File → 16-bit PNG Tool** to create a transparent precision
+canvas. Click or scrub the preview to inspect the exact RGBA
 sample values (0–65,535). Grayscale is shown as the same value in R, G, and B.
 The inspector shows full opacity for images without alpha, except pixels
 matching a PNG transparency key.
@@ -27,8 +29,9 @@ To paint, change **Inspect** to **Paint** and set **RGB hex**, **Width**, and
 **Opacity %**. Enter four hex digits per channel (for example
 `1234ABCD6789`). Use equal channel values on grayscale PNGs. **Erase** edits
 the full 16-bit alpha channel; it adds a channel if one is absent. **Undo**
-and **Redo** cover the last stroke or edit, and **Save PNG Copy** never
-overwrites the original.
+and **Redo** keep up to 32 edits, trimming older history when the retained
+pixel buffer budget is reached. A local stroke only copies tiles that it
+changes. **Save PNG Copy** never overwrites the original.
 
 Use **New Layer** to make a transparent layer, or **Add PNG Layer** to import
 a same-size PNG with matching color metadata. Layers have independent
@@ -42,12 +45,11 @@ profile, or with gamma/chromaticities but no sRGB tag, keep stored-space blendin
 GMPDT does not convert those encodings in this workspace. Mirror
 and rotation are currently single-layer commands.
 
-This is **not 16-bit precision for the main editor**. The tool's internal array
-stores 16-bit samples directly; its on-screen preview is a separate 8-bit,
-non-color-managed bitmap. The painting canvas, layers, masks, plugins, and
-effects still use the normal raster format. The main editor's Open/Save paths
-do not inherit any precision guarantees from this tool. The separate workspace has real 16-bit layers, paint, erase, compositing,
-Levels, and Gaussian Blur, but it does not support the main canvas's selections, other filters,
-pressure curves, layer masks, or plugins.
+This is **not 16-bit precision for the main canvas**. The precision workspace
+stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview is
+display-only and never feeds back into an edit or export. The main canvas,
+including its existing brush presets, selections, masks, plugins, and filters,
+still uses its 8-bit pipeline. The precision workspace supports its own paint,
+erase, compositing, Levels, and Gaussian Blur.
 
 For the planned main-editor migration, see [Main-canvas 16-bit migration](PRECISION-CANVAS-ROADMAP.md).

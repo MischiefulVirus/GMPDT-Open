@@ -20,7 +20,21 @@ internal sealed partial class HighDepthPng
         private readonly double radius;
         private readonly bool erase;
 
-        internal HighDepthPng Image { get; }
+        private readonly PrecisionTileRaster.Editor pixels;
+        private readonly byte outputType;
+        private readonly int stride;
+        private readonly Dictionary<uint, byte[]> metadata;
+        private HighDepthPng? image;
+        internal HighDepthPng Image
+        {
+            get
+            {
+                if (image != null) return image;
+                var copy = new Dictionary<uint, byte[]>(metadata.Count);
+                foreach (var pair in metadata) copy.Add(pair.Key, (byte[])pair.Value.Clone());
+                return image = new HighDepthPng(source.Width, source.Height, outputType, stride, pixels.Freeze(), copy);
+            }
+        }
         internal bool Changed { get; private set; }
 
         internal PaintStroke(HighDepthPng source, (ushort R, ushort G, ushort B) color,
@@ -30,28 +44,30 @@ internal sealed partial class HighDepthPng
                 throw new ArgumentOutOfRangeException(nameof(diameter));
             if (!erase && source.IsGrayscale && (color.R != color.G || color.G != color.B))
                 throw new ArgumentException("Use equal red, green and blue values on a grayscale PNG.");
-            this.source = source;
+            this.source = source.Snapshot();
             this.color = color;
             this.opacity = opacity;
             radius = diameter / 2;
             this.erase = erase;
-            var metadata = source.CloneMetadata();
+            metadata = source.CloneMetadata();
             metadata.Remove(0x73424954); // sBIT is no longer a meaningful bound after painting.
             bool hasKey = metadata.Remove(0x74524E53);
             int colors = source.IsGrayscale ? 1 : 3;
             bool addAlpha = (erase || hasKey) && source.channels == colors;
-            int stride = source.channels + (addAlpha ? 1 : 0);
-            var samples = addAlpha ? new ushort[source.Width * source.Height * stride] : (ushort[])source.samples.Clone();
+            stride = source.channels + (addAlpha ? 1 : 0);
+            outputType = addAlpha ? (byte)(source.IsGrayscale ? 4 : 6) : source.colorType;
+            pixels = (addAlpha ? PrecisionTileRaster.Blank(source.Width, source.Height, stride) : source.samples).Edit();
             if (addAlpha)
+            {
+                Span<ushort> raw = stackalloc ushort[4];
                 for (int y = 0; y < source.Height; y++)
                     for (int x = 0; x < source.Width; x++)
                     {
-                        int index = y * source.Width + x;
-                        source.samples.AsSpan(index * colors, colors).CopyTo(samples.AsSpan(index * stride));
-                        samples[index * stride + colors] = hasKey ? source.Pixel(x, y).A : ushort.MaxValue;
+                        source.samples.CopyPixelTo(x, y, raw);
+                        for (int c = 0; c < colors; c++) pixels.Set(x, y, c, raw[c]);
+                        pixels.Set(x, y, colors, hasKey ? source.Pixel(x, y).A : ushort.MaxValue);
                     }
-            Image = new HighDepthPng(source.Width, source.Height,
-                addAlpha ? (byte)(source.IsGrayscale ? 4 : 6) : source.colorType, stride, samples, metadata);
+            }
         }
 
         internal void DrawSegment(double ax, double ay, double bx, double by)
@@ -73,8 +89,8 @@ internal sealed partial class HighDepthPng
             double edge = radius + 0.5;
             int left = Math.Max(0, (int)Math.Floor(Math.Min(ax, bx) - edge));
             int top = Math.Max(0, (int)Math.Floor(Math.Min(ay, by) - edge));
-            int right = Math.Min(Image.Width - 1, (int)Math.Ceiling(Math.Max(ax, bx) + edge));
-            int bottom = Math.Min(Image.Height - 1, (int)Math.Ceiling(Math.Max(ay, by) + edge));
+            int right = Math.Min(source.Width - 1, (int)Math.Ceiling(Math.Max(ax, bx) + edge));
+            int bottom = Math.Min(source.Height - 1, (int)Math.Ceiling(Math.Max(ay, by) + edge));
             for (int y = top; y <= bottom; y++)
                 for (int x = left; x <= right; x++)
                 {
@@ -96,8 +112,7 @@ internal sealed partial class HighDepthPng
         {
             long max = ushort.MaxValue;
             var original = source.Pixel(x, y);
-            int index = (y * Image.Width + x) * Image.channels;
-            bool gray = Image.IsGrayscale;
+            bool gray = source.IsGrayscale;
             int colors = gray ? 1 : 3;
             long oldWeight = (long)original.A * (max - strength);
             long newWeight = erase ? 0 : strength * max;
@@ -105,23 +120,24 @@ internal sealed partial class HighDepthPng
             ushort alpha = (ushort)((total + max / 2) / max);
             if (!erase && total > 0)
             {
-                SetIfChanged(index, Blend(original.R, color.R));
+                SetIfChanged(x, y, 0, Blend(original.R, color.R));
                 if (!gray)
                 {
-                    SetIfChanged(index + 1, Blend(original.G, color.G));
-                    SetIfChanged(index + 2, Blend(original.B, color.B));
+                    SetIfChanged(x, y, 1, Blend(original.G, color.G));
+                    SetIfChanged(x, y, 2, Blend(original.B, color.B));
                 }
             }
-            if (Image.channels > colors) SetIfChanged(index + colors, alpha);
+            if (stride > colors) SetIfChanged(x, y, colors, alpha);
 
             ushort Blend(ushort prior, ushort painted) =>
                 (ushort)((prior * oldWeight + painted * newWeight + total / 2) / total);
         }
 
-        private void SetIfChanged(int index, ushort value)
+        private void SetIfChanged(int x, int y, int channel, ushort value)
         {
-            if (Image.samples[index] == value) return;
-            Image.samples[index] = value;
+            if (pixels.Get(x, y, channel) == value) return;
+            pixels.Set(x, y, channel, value);
+            image = null;
             Changed = true;
         }
     }

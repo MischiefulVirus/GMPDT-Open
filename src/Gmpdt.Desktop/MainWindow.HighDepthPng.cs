@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
 using System.Diagnostics;
@@ -22,7 +23,7 @@ namespace PaintClone;
 
 public sealed partial class MainWindow
 {
-    private HighDepthPngWindow? highDepthPngWindow;
+    private readonly List<HighDepthPngWindow> precisionWindows = new();
 
     private void InitializeHighDepthPngTool()
     {
@@ -32,15 +33,43 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(item, "16-bit PNG Tool");
         item.Click += (_, _) =>
         {
-            if (highDepthPngWindow is { } current) { current.Activate(); return; }
-            var window = new HighDepthPngWindow();
-            highDepthPngWindow = window;
-            window.Closed += (_, _) => { if (highDepthPngWindow == window) highDepthPngWindow = null; };
-            window.Show(this);
+            if (precisionWindows.LastOrDefault() is { } current) { current.Activate(); return; }
+            CreatePrecisionWindow().Show(this);
         };
         // Keep the normal editor input paths unchanged; this separate tool never opens a Document.
         fileMenu.Items.Insert(Math.Min(2, fileMenu.Items.Count), item);
     }
+    private HighDepthPngWindow CreatePrecisionWindow()
+    {
+        var window = new HighDepthPngWindow();
+        precisionWindows.Add(window);
+        window.Closed += (_, _) => precisionWindows.Remove(window);
+        return window;
+    }
+
+    internal async Task<bool> TryOpenPrecisionPathAsync(string path)
+    {
+        var extension = Path.GetExtension(path);
+        bool projectFile = extension.Equals(".gmp16", StringComparison.OrdinalIgnoreCase);
+        if (!projectFile && !extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var precision = await Task.Run(() =>
+        {
+            using var stream = File.OpenRead(path);
+            if (projectFile) return true;
+            return HighDepthPng.LooksLikeSixteenBitPng(stream);
+        });
+        if (!precision) return false;
+        if (windowClosed) return true;
+
+        var project = await Task.Run(() => HighDepthPngWindow.ReadProjectPath(path));
+        if (windowClosed) return true;
+        var window = CreatePrecisionWindow();
+        window.SetProject(project, Path.GetFileName(path));
+        window.Show(this);
+        return true;
+    }
+
 }
 
 internal sealed class HighDepthPngWindow : Window
@@ -66,7 +95,10 @@ internal sealed class HighDepthPngWindow : Window
     private readonly TextBox ink;
     private readonly NumericUpDown diameter, strength;
     private HighDepthProject? project, savedProject;
-    private (HighDepthProject Project, int Active)? previous, next;
+    private const int MaxHistorySteps = 32;
+    private const long MaxHistoryPixelBytes = 256L * 1024 * 1024;
+    private readonly List<(HighDepthProject Project, int Active)> undoHistory = new();
+    private readonly List<(HighDepthProject Project, int Active)> redoHistory = new();
     private HighDepthPng? Png => project?[activeLayer].Image;
     private HighDepthPng.PaintStroke? stroke;
     private IPointer? strokePointer;
@@ -243,7 +275,8 @@ internal sealed class HighDepthPngWindow : Window
             bitmap?.Dispose();
             bitmap = null;
             project = savedProject = null;
-            previous = next = null;
+            undoHistory.Clear();
+            redoHistory.Clear();
         };
         SetBusy(false);
     }
@@ -259,7 +292,8 @@ internal sealed class HighDepthPngWindow : Window
     {
         project = savedProject = source;
         activeLayer = source.Count - 1;
-        previous = next = null;
+        undoHistory.Clear();
+        redoHistory.Clear();
         inputName = name;
         ShowLayerSettings();
         RebuildPreview();
@@ -301,10 +335,12 @@ internal sealed class HighDepthPngWindow : Window
 
     private void CommitEdit(HighDepthProject changed, int index, string message)
     {
-        if (project is { } current) previous = (current, activeLayer);
-        next = null;
+        if (ReferenceEquals(project, changed) && index == activeLayer) return;
+        if (project is { } current) undoHistory.Add((current, activeLayer));
+        redoHistory.Clear();
         project = changed;
         activeLayer = index;
+        TrimHistory();
         ShowLayerSettings();
         RebuildPreview();
         status.Text = message;
@@ -372,7 +408,7 @@ internal sealed class HighDepthPngWindow : Window
 
     private void ContinueStroke(PointerEventArgs e)
     {
-        if (stroke is not { } active || !TryCanvasPoint(e, active.Image, out Point point)) return;
+        if (stroke is not { } active || !TryCanvasPoint(e, Png!, out Point point)) return;
         active.DrawSegment(lastStrokePoint.X, lastStrokePoint.Y, point.X, point.Y);
         lastStrokePoint = point;
         if (Stopwatch.GetElapsedTime(previewUpdated).TotalMilliseconds >= 36)
@@ -439,6 +475,19 @@ internal sealed class HighDepthPngWindow : Window
         return !HasUnsavedChanges;
     }
 
+    internal bool NeedsOwnerCloseCheck => busy || stroke != null || HasUnsavedChanges;
+
+    internal Task<bool> ConfirmOwnerCloseAsync() =>
+        busy || stroke != null ? Task.FromResult(false) : CanReplaceProject();
+
+    internal static HighDepthProject ReadProjectPath(string path)
+    {
+        if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
+            return new HighDepthProject(HighDepthPng.Load(path), LayerName(path));
+        using var input = File.OpenRead(path);
+        return HighDepthProject.Read(input);
+    }
+
     private async Task CreateCanvas()
     {
         if (busy || stroke != null || !await CanReplaceProject() || closed) return;
@@ -471,13 +520,7 @@ internal sealed class HighDepthPngWindow : Window
             if (files.Count == 0 || closed) return;
             using var file = files[0];
             string path = file.TryGetLocalPath() ?? throw new IOException("Choose a PNG saved on this computer.");
-            var loaded = await Task.Run(() =>
-            {
-                if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
-                    return new HighDepthProject(HighDepthPng.Load(path), LayerName(path));
-                using var input = File.OpenRead(path);
-                return HighDepthProject.Read(input);
-            });
+            var loaded = await Task.Run(() => ReadProjectPath(path));
             if (closed) return;
             SetProject(loaded, Path.GetFileName(path));
             status.Text = "Opened without converting the stored samples.";
@@ -606,29 +649,39 @@ internal sealed class HighDepthPngWindow : Window
     private void StepHistory(bool undoing)
     {
         if (busy || stroke != null || project is not { } current) return;
-        if (undoing && previous is { } before)
-        {
-            next = (current, activeLayer);
-            (project, activeLayer) = before;
-            previous = null;
-        }
-        else if (!undoing && next is { } after)
-        {
-            previous = (current, activeLayer);
-            (project, activeLayer) = after;
-            next = null;
-        }
-        else return;
+        var from = undoing ? undoHistory : redoHistory;
+        var to = undoing ? redoHistory : undoHistory;
+        if (from.Count == 0) return;
+        to.Add((current, activeLayer));
+        (project, activeLayer) = from[^1];
+        from.RemoveAt(from.Count - 1);
         ShowLayerSettings();
         RebuildPreview();
         SetBusy(false);
         status.Text = undoing ? "Undid last edit." : "Redid last edit.";
     }
 
+    private void TrimHistory()
+    {
+        if (undoHistory.Count > MaxHistorySteps) undoHistory.RemoveAt(0);
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        long bytes = (project?.CountNewTileBytes(seen) ?? 0) + (savedProject?.CountNewTileBytes(seen) ?? 0);
+        // Prefer recent revisions. Once they exceed the budget, drop all older states
+        // rather than skipping a revision and making Undo jump across it.
+        for (int i = undoHistory.Count - 1; i >= 0; i--)
+        {
+            bytes += undoHistory[i].Project.CountNewTileBytes(seen);
+            if (bytes <= MaxHistoryPixelBytes) continue;
+            undoHistory.RemoveRange(0, i + 1);
+            break;
+        }
+    }
+
     private void RebuildPreview()
     {
-        if (project is not { } current || (stroke?.Image ?? Png) is not { } image) return;
-        var previewLayers = current.PreviewLayers(activeLayer, stroke?.Image);
+        var liveRevision = stroke?.Image;
+        if (project is not { } current || (liveRevision ?? Png) is not { } image) return;
+        var previewLayers = current.PreviewLayers(activeLayer, liveRevision);
         double scale = Math.Min(1, Math.Min(760.0 / image.Width, 510.0 / image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * scale));
         int height = Math.Max(1, (int)Math.Round(image.Height * scale));
@@ -675,8 +728,8 @@ internal sealed class HighDepthPngWindow : Window
         black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = ready;
         diameter.IsEnabled = strength.IsEnabled = ready && mode.SelectedIndex > 0;
         ink.IsEnabled = ready && mode.SelectedIndex == 1;
-        undo.IsEnabled = ready && previous != null;
-        redo.IsEnabled = ready && next != null;
+        undo.IsEnabled = ready && undoHistory.Count > 0;
+        redo.IsEnabled = ready && redoHistory.Count > 0;
     }
 
     private static bool IsFileError(Exception error) => error is IOException or UnauthorizedAccessException
