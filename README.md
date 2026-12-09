@@ -44,8 +44,14 @@ create canvases, edit layers, run effects, inspect pixels, and export artwork.
    `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT` from the extracted folder.
 
 The default launcher chooses the normal desktop backend. To opt into native Wayland from
-a Wayland session, run `env GMPDT_BACKEND=wayland ./GMPDT`. To start with local MCP enabled,
-run `./GMPDT --enable-mcp`.
+a Wayland session, run `env GMPDT_BACKEND=wayland ./GMPDT`. If you also installed .NET
+in your home directory (for example, on CachyOS), set both in the same command:
+
+```sh
+env DOTNET_ROOT="$HOME/.dotnet" GMPDT_BACKEND=wayland ./GMPDT
+```
+
+To start with local MCP enabled, run `./GMPDT --enable-mcp`.
 
 ### Windows (x64)
 
@@ -54,6 +60,20 @@ Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
 and run `GMPDT.exe`.
 
 Both archives bundle the MCP bridge in `mcp/`. See [supported formats and packaging](docs/AVALONIA-PACKAGING.md).
+
+### Updates
+
+In builds with the updater, open **Help → Check for Updates…** to check manually.
+Turn off **Help → Check for Updates at Startup** if you only want manual checks.
+The startup check does not download or install an update. When one is available,
+choose **Download Update**, then **Restart and Install** when the download has
+been verified. Save open work before restarting. The updater downloads only the
+official portable package for your platform and checks its SHA-256 checksum.
+
+If your build does not have the updater yet, or its installation folder is
+protected or contains extra files, download the portable archive above and
+extract it into a new folder. Keep artwork outside the app folder; your normal
+user settings and projects outside that folder are not replaced by an update.
 
 The original Windows-only WinForms editor is preserved as [legacy source](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms)
 and [legacy downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).

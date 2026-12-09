@@ -2,7 +2,7 @@
 
 **Baseline:** FireAlpaca Free **2.16.4** (official download history, 2026-11-16)
 and FireAlpaca SE **3.0** (publisher's edition comparison). This tracks
-GMPDT work on `illustration-tools`. Source review and a passing package do not
+GMPDT's released work and earlier branch checkpoints. Source and package tests do not
 establish feature parity with either edition.
 GMPDT uses original code, artwork and formats. Do not copy or redistribute
 FireAlpaca brushes or templates. Being able to get a similar result is separate
@@ -18,7 +18,8 @@ tested. An available row can still have specific acceptance checks outstanding.
 
 | GMPDT snapshot | What the evidence covers |
 | --- | --- |
-| [Public unified Windows/Linux release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302) | The published release is `9b40302`, not the illustration branch or the builds below. |
+| [`4e2e3d1` public unified Windows/Linux release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-4e2e3d1) | Shipped the illustration tools and faster effects. The [candidate checks](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48241269693) passed on Windows and Linux, including extracted package smoke tests. Physical GPU checks were on Linux only; physical tablet parity remains unverified. See [latest downloads](https://github.com/lowonopsec/GMPDT-Open/releases/latest). |
+| [`9b40302` earlier public unified release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302) | Historical release checkpoint; not the latest package. |
 | [`4ef6508` branch candidate](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48231654971) | Hosted Windows x64 and Linux x64 passed the development-codec and exact portable-profile tests, and smoke tests of the extracted application and MCP bridge packages. These are test artifacts, not a public release. |
 | `b5a0e48` branch candidate | Local Linux headless run: 706 tests passed. This adds group clipping, gradients, viewport controls, brush presets, geometry, and selection-aware effects to the precision tab. No hosted result was recorded for this exact commit at this checkpoint. |
 | Bucket, polygon, smudge and effect-preview checkpoint | 734 local Linux headless tests passed. Hosted Windows/Linux portable tests and package smoke run after branch publication. Earlier packages do not contain this work. |

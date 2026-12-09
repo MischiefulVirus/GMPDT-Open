@@ -244,6 +244,10 @@
       </MenuItem>
       <MenuItem Header="_Help">
         <MenuItem Header="Graphics Diagnostics…" Click="OnGraphicsDiagnostics" />
+        <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
+        <MenuItem x:Name="CheckUpdatesAtStartupMenu" Header="Check for Updates at _Startup"
+                  ToggleType="CheckBox" Click="OnCheckUpdatesAtStartup" />
+        <Separator />
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>
     </Menu>

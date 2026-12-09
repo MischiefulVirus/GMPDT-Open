@@ -305,6 +305,47 @@ namespace PaintClone
             return await SaveDocumentAsync(tab.Document, saveAs: false);
         }
 
+        private bool PrepareEditorClose()
+        {
+            FinishCanvasDraft();
+            EndInteractions();
+            CommitLayerOpacity();
+            ActivePrecisionPane?.FinishActiveStroke();
+            return documents.Any(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)) ||
+                HasUnsavedAnimationProject ||
+                workspaceTabs.OfType<PrecisionTab>().Any(tab => tab.Pane.NeedsOwnerCloseCheck) ||
+                precisionWindows.Any(window => window.NeedsOwnerCloseCheck);
+        }
+
+        // Used by both an ordinary window close and an explicitly requested update.
+        // Never hand off installation before the editor has accepted its normal save/discard flow.
+        private async Task<bool> ConfirmEditorCloseAsync()
+        {
+            if (tabDialogOpen) return false;
+            tabDialogOpen = true;
+            try
+            {
+                foreach (var window in precisionWindows.Where(window => window.NeedsOwnerCloseCheck).ToArray())
+                    if (precisionWindows.Contains(window) && !await window.ConfirmOwnerCloseAsync()) return false;
+                foreach (var tab in workspaceTabs.OfType<PrecisionTab>().Where(tab => tab.Pane.NeedsOwnerCloseCheck).ToArray())
+                {
+                    ActivateWorkspaceTab(tab);
+                    if (!await tab.Pane.ConfirmOwnerCloseAsync()) return false;
+                }
+                if (!await ConfirmAnimationTimelineCloseAsync()) return false;
+                foreach (var tab in documents.Where(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)).ToArray())
+                {
+                    ActivateDocument(tab);
+                    if (!await ConfirmDocumentCloseAsync(tab)) return false;
+                }
+                return true;
+            }
+            finally
+            {
+                tabDialogOpen = false;
+            }
+        }
+
         private async void OnEditorClosing(object sender, WindowClosingEventArgs e)
         {
             if (approvedWindowClose) return;
@@ -313,40 +354,10 @@ namespace PaintClone
                 e.Cancel = true;
                 return;
             }
-            FinishCanvasDraft();
-            EndInteractions();
-            CommitLayerOpacity();
-            var dirtyTabs = documents.Where(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)).ToArray();
-            ActivePrecisionPane?.FinishActiveStroke();
-            var dirtyPrecisionTabs = workspaceTabs.OfType<PrecisionTab>()
-                .Where(tab => tab.Pane.NeedsOwnerCloseCheck).ToArray();
-            var precision = precisionWindows.Where(window => window.NeedsOwnerCloseCheck).ToArray();
-            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject &&
-                dirtyPrecisionTabs.Length == 0 && precision.Length == 0) return;
-
+            if (!PrepareEditorClose()) return;
             e.Cancel = true;
-            tabDialogOpen = true;
-            try
-            {
-                foreach (var window in precision)
-                    if (precisionWindows.Contains(window) && !await window.ConfirmOwnerCloseAsync()) return;
-                foreach (var tab in dirtyPrecisionTabs)
-                {
-                    ActivateWorkspaceTab(tab);
-                    if (!await tab.Pane.ConfirmOwnerCloseAsync()) return;
-                }
-                if (!await ConfirmAnimationTimelineCloseAsync()) return;
-                foreach (var tab in dirtyTabs)
-                {
-                    ActivateDocument(tab);
-                    if (!await ConfirmDocumentCloseAsync(tab)) return;
-                }
-                approvedWindowClose = true;
-            }
-            finally
-            {
-                tabDialogOpen = false;
-            }
+            if (!await ConfirmEditorCloseAsync()) return;
+            approvedWindowClose = true;
             Close();
         }
 
@@ -368,6 +379,7 @@ namespace PaintClone
             activeWorkspaceTab = null;
             activeTab = null;
             base.OnClosed(e);
+            SignalReadyForPortableUpdate();
         }
     }
 }

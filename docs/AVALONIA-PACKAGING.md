@@ -22,6 +22,12 @@ release, review both successful jobs and compare the two embedded commit identif
 assemble one set of downloads from those outputs, verify checksums, then create and review
 the release draft. Never change a checksum without rebuilding the relevant package.
 
+The in-app updater expects stable releases in the official repository using
+`unified-<short commit>`, with the tag pointing to the exact commit recorded in
+`BUILD-INFO.txt`. Keep `GMPDT-win-x64.zip`, `GMPDT-linux-x64.tar.gz`, and
+`SHA256SUMS.txt` under their standard names; checksums must match the uploaded
+archives. Publish a newer stable release rather than reusing an existing tag.
+
 The packages use a portable profile built with `-p:EnableMagickCodecs=false`, not a modified
 developer publish with files removed. PNG, JPEG, BMP, WebP, GIF and OpenRaster workflows use
 built-in codecs; some operations are import-only. The standalone CMYK TIFF export is

@@ -1,21 +1,23 @@
 # GMPDT user guide
 
-A visual quick start for the unified Windows and Linux app. The newest tools
-are on `illustration-tools`; the public release may be older.
+A visual quick start for the unified Windows and Linux app.
 
 [Layers and effects](layers-and-effects.md) · [Brushes and inking](brushes-and-inking.md) · [Animation, comics, and print](animation-comics-print.md) · [Workspace, recovery, and automation](workspace-and-automation.md)
 
 ## Get started
 
-1. Install **.NET 10 Runtime (10.0.15+)**, extract the app, and launch
-   `GMPDT.exe` on Windows or `./GMPDT` on Linux. See [downloads and launch options](../../README.md#downloads).
-2. For branch features, choose a successful `illustration-tools` run in
-   [GitHub Actions](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml).
-   Download your platform's candidate under **Artifacts** and extract both archives.
-   No artifact? [Build from source](../../README.md#build-and-contribute).
-3. Download [Afterimage, the layered practice file](examples/afterimage-starter.ora),
+1. Install **.NET 10 Runtime (10.0.15+)** and download the Windows or Linux
+   archive from the [latest public release](https://github.com/lowonopsec/GMPDT-Open/releases/latest).
+   Extract it and run `GMPDT.exe` on Windows or `./GMPDT` on Linux. See the
+   [launch options](../../README.md#downloads) if Linux cannot find .NET.
+2. Download [Afterimage, the layered practice file](examples/afterimage-starter.ora),
    then choose **File → Open**. Use **File → Save As** to make an editable copy.
    Use **File → Export** when you want a rendered image instead.
+
+For updates, use **Help → Check for Updates…** on builds that include the updater.
+See [update settings and manual downloads](../../README.md#updates). Use
+[GitHub Actions candidates](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
+or [build from source](../../README.md#build-and-contribute) only if you want to test unreleased changes.
 
 ## Find your way around
 
@@ -91,3 +93,5 @@ guide overlays, not app controls. [Regenerate the overlays](examples/make-screen
   [print color and DPI](animation-comics-print.md#soft-proof-and-deliver-a-print-file).
 - **Linux input trouble?** Try the default X11/XWayland launcher first. See
   [display, tablet, and drag-and-drop troubleshooting](workspace-and-automation.md#when-a-tool-is-missing-or-input-feels-wrong).
+- **Checking GPU acceleration?** Open **Help → Graphics Diagnostics…** to see
+  which renderer the interface uses and whether GPU effect processing is available.
