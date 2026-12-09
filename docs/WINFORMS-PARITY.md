@@ -40,6 +40,28 @@ References: `App.cs` (`GrabSel`, `Copy`, `Paste`, startup/drop handlers),
 | ORA layer placement | Open intact layers in a new tab; if choosing layer destination, place the composite in the same pending edit as Paste. | Missing |
 | Drop errors and other formats | Give a clear failure for unusable supplied files; retain the current document. Platform-only browser links aren't equivalent to uploaded pixels and must end cleanly without fetching. Original plugin-folder drop is a separate workflow, not image import. | Open: file manager/app payloads and source recovery on user's Hyprland; plugin folders missing |
 
+## Live previews and confirmation flows
+
+References: `App.cs` (`RunEffect`, `GradTool`, `LayerProps`, resize/canvas dialogs),
+`WorkspaceUi.cs`, `CanvasEditUi.cs`, `CanvasEdits.cs`, `ThemeSettings.cs`,
+`StudioProjects.cs`, `FontPreviewPicker.cs`. Check what Windows actually previews; a dialog
+with OK is not by itself an instruction to invent a preview.
+
+| Original surface | What changes before confirmation | Cancel/commit rule and Avalonia status |
+|---|---|---|
+| Regular parameterized Effects / Adjustments | Current defaults render to the main canvas on open, then live after ~33 ms debounce. Stale/cancelled renders must not replace current. OK enabled only after latest successful render. Selection and alpha lock respected. | Cancel restores pre-dialog image/history; OK one commit of previewed result. Main-canvas preview missing at baseline. Parameterless ordinary effects, Repeat, and quick defaults do not require confirmation. |
+| Gradient | Dragged colors/handles, families, swapped colors, AA, Shift direction snapping, live composite and viewport changes. | Existing Avalonia overlay is partial; test exact Windows position, compositing, and finish/cancel. |
+| Floating image (Paste, drop layer, Import From File, QR) | Native-size movable image; bounds and handles; resampling; clipping/composite; expanded canvas bounds can be previewed. | Finish once/Cancel unchanged. Baseline missing. The oversized-image decision only chooses the pending draft policy; it doesn't resize immediately. |
+| Shapes and editable vectors | Current raster/vector draft, stroke/fill, handles/rotation or curve controls as applicable. | Do not touch layers/history before confirmation. Some Avalonia shapes preview; full shape list, editable vectors, and behavioral comparisons open. |
+| Move Selection / Move Selected Pixels | Transform ants and, for pixels, the source removal/duplicated raster and transformed result; these are distinct previews. | Cancel returns original selection/source; Finish selection-only or pixel-edit history as appropriate. Missing. |
+| Perspective Warp / Mesh Warp | Active-layer raster displacement and visible control points as the user drags. | Commit once; cancel restores original. Missing. |
+| Text | Live canvas text, font look, caret, positioning and formatting; font picker displays samples. | Escape cancels and Enter commits; editable layers must remain editable and allow reopening. Missing. |
+| Layer Properties (F4) | WinForms previews **blend changes** live on the composited canvas and layer row. Name, visibility, opacity are assigned at OK in this dialog. | Cancel restores original blend; OK commits full properties once. Avalonia has inline properties, not this dialog/contract. |
+| Theme | Valid changes to each color or chosen preset restyle the owner, icons and dialog immediately. Invalid input prevents Apply/Export. | Cancel restores prior theme; Apply persists. Missing. |
+| Animation Timeline | Selected frame or playback renders in its preview panel; timing edits affect playback. | Compare frame order, timing, canvas/export separately. Missing. |
+| Brush collections, blend picker, palette and color editing | Swatch/previews are control-specific (brush stroke samples, blend mode icons, palette color chips); distinguish these from canvas previews. | Compare the original controls per panel. Built-in brush samples and palette swatches exist; full dialogs and formats remain partial. |
+| New, Resize, Canvas Size, Save/Close, ruler setup and documented special-effect dialogs | No automatic canvas preview in the reviewed WinForms implementations; Resize updates the other dimension live when aspect lock is on. | Preserve original controls, result, and cancellation; do not call every confirmation a live raster preview. Check each special handler before assigning it. |
+
 ## Main menu and shell inventory
 
 Reference for direct menus: `App.cs:1089–1150`; also check menus reconstructed dynamically in
