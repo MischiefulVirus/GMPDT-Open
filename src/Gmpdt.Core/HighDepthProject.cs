@@ -88,6 +88,18 @@ internal sealed class HighDepthProject
             : Update(index, layer with { Image = image });
     }
 
+    internal HighDepthProject TransformSingleLayer(Action<HighDepthPng> transform)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
+        if (Count != 1) throw new InvalidOperationException("Precision geometry requires a single layer.");
+        var layer = layers[0];
+        var image = layer.Image.Snapshot();
+        transform(image);
+        var mask = layer.Mask is { } original ? HighDepthPng.TransformMaskRaster(original, transform) : null;
+        CheckMask(mask, image.Width, image.Height);
+        return new HighDepthProject(new[] { layer with { Image = image, Mask = mask } }, LinearLight);
+    }
+
     internal HighDepthProject UpdateMask(int index, PrecisionTileRaster? mask, bool enabled = true)
     {
         var layer = layers[index];
@@ -160,7 +172,7 @@ internal sealed class HighDepthProject
         ArgumentNullException.ThrowIfNull(destination);
         using var capped = new CappedArchiveStream(destination);
         using var zip = new ZipArchive(capped, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = new Manifest(layers.Any(layer => layer.Mask != null) ? 2 : 1,
+        var manifest = new Manifest(LinearLight || layers.Any(layer => layer.Mask != null) ? 2 : 1,
             layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode,
                 layer.Mask != null, layer.Mask != null && !layer.MaskEnabled)).ToArray(), LinearLight);
         using (var info = zip.CreateEntry(ManifestName).Open()) JsonSerializer.Serialize(info, manifest);

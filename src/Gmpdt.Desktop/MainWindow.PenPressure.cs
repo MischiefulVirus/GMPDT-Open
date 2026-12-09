@@ -76,6 +76,7 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private PenPressureSettings penPressureSettings;
+        internal PenPressureSettings CurrentPenPressureSettings => penPressureSettings;
         private IPointer penStrokePointer;
         private float penRawPressure = 1;
         private bool penPressureDialogOpen;

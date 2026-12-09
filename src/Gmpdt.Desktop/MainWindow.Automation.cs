@@ -180,7 +180,12 @@ namespace PaintClone
         {
             activeTool = ToolValues[(int)tool].ToString(),
             activePrecision = ActivePrecisionPane?.CurrentProject is { } precision
-                ? new { bitDepth = 16, width = precision.Width, height = precision.Height }
+                ? new
+                {
+                    bitDepth = 16, width = precision.Width, height = precision.Height,
+                    layerCount = precision.Count,
+                    enabledMaskCount = Enumerable.Range(0, precision.Count).Count(i => precision[i].HasEnabledMask),
+                }
                 : null,
             pendingEdit = AutomationPendingEditState(),
             gradientPending = gradient != null,

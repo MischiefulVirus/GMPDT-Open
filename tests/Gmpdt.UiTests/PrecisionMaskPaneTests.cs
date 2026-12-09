@@ -41,12 +41,13 @@ public sealed class PrecisionMaskPaneTests
             Assert.True(added[0].HasEnabledMask);
             Assert.Equal(0, added[0].Mask!.Get(24, 30, 0));
             Assert.Same(source, added[0].Image);
-            Assert.False(Button(pane, "Mirror Horizontally").IsEnabled);
+            Assert.True(Button(pane, "Mirror Horizontally").IsEnabled);
 
             var enable = NamedContent<CheckBox>(pane, "Enable Mask");
             var edit = NamedContent<CheckBox>(pane, "Edit Mask");
             Click(main, edit);
             Assert.True(edit.IsChecked);
+            Assert.False(Button(pane, "Mirror Horizontally").IsEnabled);
             Assert.False(Named<ComboBox>(pane, "16-bit PNG mode").IsEnabled);
             Assert.False(Named<TextBox>(pane, "16-bit RGB hex color").IsEnabled);
             Assert.False(Button(pane, "Apply Levels").IsEnabled);

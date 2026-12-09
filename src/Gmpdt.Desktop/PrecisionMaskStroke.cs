@@ -13,12 +13,16 @@ internal sealed class PrecisionMaskStroke
     private readonly PrecisionTileRaster.Editor pixels;
     private readonly ushort targetInverted, opacity;
     private readonly double radius;
+    private readonly PrecisionSelection? selection;
 
-    internal PrecisionMaskStroke(PrecisionTileRaster source, ushort targetCoverage, ushort opacity, double diameter)
+    internal PrecisionMaskStroke(PrecisionTileRaster source, ushort targetCoverage, ushort opacity, double diameter, PrecisionSelection? selection = null)
     {
         if (source.Channels != 1) throw new ArgumentException("A precision layer mask has one channel.", nameof(source));
         if (!double.IsFinite(diameter) || diameter < 1 || diameter > 256)
             throw new ArgumentOutOfRangeException(nameof(diameter));
+        if (selection != null && (selection.Width != source.Width || selection.Height != source.Height))
+            throw new ArgumentException("The precision selection must match the mask dimensions.", nameof(selection));
+        this.selection = selection;
         original = source;
         pixels = source.Edit();
         targetInverted = (ushort)(Full - targetCoverage);
@@ -60,6 +64,7 @@ internal sealed class PrecisionMaskStroke
                 double t = lengthSquared == 0 ? 0 : Math.Clamp((px * dx + py * dy) / lengthSquared, 0, 1);
                 double ox = px - t * dx, oy = py - t * dy;
                 int amount = (int)Math.Round(opacity * Math.Clamp(edge - Math.Sqrt(ox * ox + oy * oy), 0, 1));
+                if (selection != null) amount = selection.ApplyToStrength(x, y, (ushort)amount);
                 if (amount == 0) continue;
 
                 // Evaluate every segment from the original sample, then keep whichever

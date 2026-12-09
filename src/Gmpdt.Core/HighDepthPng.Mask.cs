@@ -16,6 +16,13 @@ internal sealed partial class HighDepthPng
         return new HighDepthPng(mask.Width, mask.Height, 0, 1, mask, new());
     }
 
+    internal static PrecisionTileRaster TransformMaskRaster(PrecisionTileRaster source, Action<HighDepthPng> transform)
+    {
+        var image = FromMaskRaster(source);
+        transform(image);
+        return image.samples;
+    }
+
     internal static PrecisionTileRaster ReadMaskRaster(Stream source, int width, int height)
     {
         // Reject mismatched dimensions or pixel format before inflating the mask.

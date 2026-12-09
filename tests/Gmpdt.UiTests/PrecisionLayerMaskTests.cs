@@ -222,4 +222,53 @@ public sealed class PrecisionLayerMaskTests
         inflater.CopyTo(raw);
         return raw.ToArray();
     }
+    [Fact]
+    public void GeometryKeepsPreciseMaskAndPixelsAlignedIncludingDisabledMasks()
+    {
+        var stroke = new HighDepthPng.PaintStroke(HighDepthPng.Blank(7, 5),
+            (0x1235, 0x368F, 0xABCD), 65535, 1, erase: false);
+        stroke.DrawSegment(1.5, 3.5, 1.5, 3.5);
+        var mask = PrecisionTileRaster.Blank(7, 5, 1).Edit();
+        mask.Set(1, 3, 0, 0x4567);
+        var project = new HighDepthProject(stroke.Image, "Paint").UpdateMask(0, mask.Freeze(), enabled: false);
+
+        var mirrored = project.TransformSingleLayer(image => image.Mirror(horizontal: true));
+        Assert.Equal(0x4567, mirrored[0].Mask!.Get(5, 3, 0));
+        Assert.Equal(stroke.Image.Pixel(1, 3), mirrored[0].Image.Pixel(5, 3));
+        Assert.False(mirrored[0].MaskEnabled);
+        var turned = mirrored.TransformSingleLayer(image => image.RotateClockwise());
+        Assert.Equal((5, 7), (turned.Width, turned.Height));
+        Assert.Equal(0x4567, turned[0].Mask!.Get(1, 5, 0));
+        Assert.Equal(stroke.Image.Pixel(1, 3), turned[0].Image.Pixel(1, 5));
+        Assert.Equal(65535 - 0x4567, turned.UpdateMask(0, turned[0].Mask).Composite().Pixel(1, 5).A);
+        Assert.Equal(0x4567, project[0].Mask!.Get(1, 3, 0));
+    }
+
+    [Fact]
+    public void LinearLightAloneUsesNewVersionAndEarlierLinearLightArchivesRemainReadable()
+    {
+        var project = new HighDepthProject(HighDepthPng.Blank(4, 3), "Linear").WithLinearLight(true);
+        using var file = new MemoryStream();
+        project.Write(file);
+        file.Position = 0;
+        using (var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true))
+        using (var manifest = JsonDocument.Parse(archive.GetEntry("gmpdt-precision.json")!.Open()))
+        {
+            Assert.Equal(2, manifest.RootElement.GetProperty("Version").GetInt32());
+            Assert.True(manifest.RootElement.GetProperty("LinearLight").GetBoolean());
+            Assert.Null(archive.GetEntry("mask-0.png"));
+        }
+
+        using var old = new MemoryStream();
+        using (var archive = new ZipArchive(old, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("gmpdt-precision.json").Open()))
+                writer.Write("""{"Version":1,"Layers":[{"Name":"Linear","Visible":true,"Opacity":65535}],"LinearLight":true}""");
+            using (var entry = archive.CreateEntry("layer-0.png").Open())
+                HighDepthPng.Blank(4, 3).Write(entry);
+        }
+        old.Position = 0;
+        Assert.True(HighDepthProject.Read(old).LinearLight);
+    }
+
 }

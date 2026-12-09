@@ -7,11 +7,13 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,6 +33,28 @@ def call_bridge(bridge, pid, tool, args=None, optional=False):
     return reply["value"]
 
 
+def precision_fixture(path):
+    """Write a tiny authored .gmp16 v2 file with exact, asymmetric 16-bit values."""
+    width, height = 4, 3
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    def png(color_type, pixel_samples):
+        header = struct.pack(">IIBBBBB", width, height, 16, color_type, 0, 0, 0)
+        samples = b"".join(struct.pack(">H", value) for value in pixel_samples)
+        scanlines = (b"\0" + samples * width) * height
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b"")
+
+    manifest = {"Version": 2, "Layers": [{"Name": "Precision mask", "Visible": True,
+                "Opacity": 65535, "HasMask": True}]}
+    with zipfile.ZipFile(path, "w") as project:
+        project.writestr("gmpdt-precision.json", json.dumps(manifest))
+        project.writestr("layer-0.png", png(6, (0x1235, 0x6789, 0xABCD, 0xFFFF)))
+        project.writestr("mask-0.png", png(0, (0x2345,)))
+    return {"bitDepth": 16, "width": width, "height": height, "layerCount": 1, "enabledMaskCount": 1}
+
+
 def smoke(staging, rid):
     windows = rid == "win-x64"
     app = staging / ("GMPDT.exe" if windows else "GMPDT")
@@ -44,18 +68,24 @@ def smoke(staging, rid):
         env = dict(os.environ, XDG_CONFIG_HOME=str(settings), XDG_DATA_HOME=str(data),
                    LOCALAPPDATA=str(settings), APPDATA=str(settings))
         env.pop("GMPDT_BACKEND", None)
+        fixture = base / "Precision smoke.gmp16"
+        expected_precision = precision_fixture(fixture)
         with (base / "editor.log").open("w+b") as log:
-            editor = subprocess.Popen([app, "--enable-mcp"], cwd=staging, env=env,
+            editor = subprocess.Popen([app, "--enable-mcp", str(fixture)], cwd=staging, env=env,
                                       stdout=log, stderr=subprocess.STDOUT)
             try:
                 for attempt in range(20):
                     if editor.poll() is not None:
                         break
-                    if call_bridge(bridge, editor.pid, "get_state", optional=True) is not None:
+                    state = call_bridge(bridge, editor.pid, "get_state", optional=True)
+                    if state and state.get("activePrecision") is not None:
+                        actual_precision = state["activePrecision"]
+                        if any(actual_precision.get(key) != value for key, value in expected_precision.items()):
+                            raise RuntimeError(f"Packaged editor returned unexpected precision state: {actual_precision}")
                         break
                     time.sleep(.25)
                 else:
-                    raise RuntimeError("The packaged editor never accepted an explicit-PID MCP connection")
+                    raise RuntimeError("The packaged editor never exposed the expected active masked 16-bit project over MCP")
                 if editor.poll() is not None:
                     raise RuntimeError("The packaged editor exited before startup")
                 call_bridge(bridge, editor.pid, "new_image",

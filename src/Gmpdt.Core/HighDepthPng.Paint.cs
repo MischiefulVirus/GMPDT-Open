@@ -19,6 +19,8 @@ internal sealed partial class HighDepthPng
         private readonly ushort opacity;
         private readonly double radius;
         private readonly bool erase;
+        private readonly PaintStrokeStyle? style;
+        private readonly PrecisionSelection? selection;
 
         private readonly PrecisionTileRaster.Editor pixels;
         private readonly byte outputType;
@@ -38,17 +40,21 @@ internal sealed partial class HighDepthPng
         internal bool Changed { get; private set; }
 
         internal PaintStroke(HighDepthPng source, (ushort R, ushort G, ushort B) color,
-            ushort opacity, double diameter, bool erase)
+            ushort opacity, double diameter, bool erase, PrecisionSelection? selection = null, PaintStrokeStyle? style = null)
         {
             if (!double.IsFinite(diameter) || diameter < 1 || diameter > 256)
                 throw new ArgumentOutOfRangeException(nameof(diameter));
             if (!erase && source.IsGrayscale && (color.R != color.G || color.G != color.B))
                 throw new ArgumentException("Use equal red, green and blue values on a grayscale PNG.");
+            if (selection != null && (selection.Width != source.Width || selection.Height != source.Height))
+                throw new ArgumentException("The precision selection must match the layer dimensions.", nameof(selection));
             this.source = source.Snapshot();
             this.color = color;
             this.opacity = opacity;
             radius = diameter / 2;
             this.erase = erase;
+            this.style = style;
+            this.selection = selection;
             metadata = source.CloneMetadata();
             metadata.Remove(0x73424954); // sBIT is no longer a meaningful bound after painting.
             bool hasKey = metadata.Remove(0x74524E53);
@@ -70,23 +76,44 @@ internal sealed partial class HighDepthPng
             }
         }
 
-        internal void DrawSegment(double ax, double ay, double bx, double by)
+        internal void DrawSegment(double ax, double ay, double bx, double by) =>
+            DrawSegment(ax, ay, bx, by, (1, 1), (1, 1));
+
+        internal void DrawSegment(double ax, double ay, double bx, double by,
+            (double Width, double Opacity) from, (double Width, double Opacity) to)
         {
             if (opacity == 0 || !double.IsFinite(ax) || !double.IsFinite(ay) ||
                 !double.IsFinite(bx) || !double.IsFinite(by)) return;
+            double fromRadius = Math.Max(.25, radius * FiniteUnit(from.Width));
+            double toRadius = Math.Max(.25, radius * FiniteUnit(to.Width));
+            double fromOpacity = opacity * FiniteUnit(from.Opacity);
+            double toOpacity = opacity * FiniteUnit(to.Opacity);
+            if (fromOpacity <= 0 && toOpacity <= 0) return;
             double dx = bx - ax, dy = by - ay;
             double length = Math.Sqrt(dx * dx + dy * dy);
             // Walk small capsule sections so a long diagonal never scans an entire giant bounding box.
+            // Width and opacity interpolate in the original image-space segment, not preview pixels.
             int sections = Math.Max(1, (int)Math.Ceiling(length / Math.Max(radius, 8)));
             for (int i = 0; i < sections; i++)
+            {
+                double first = i / (double)sections, last = (i + 1) / (double)sections;
                 PaintCapsule(ax + dx * i / sections, ay + dy * i / sections,
-                    ax + dx * (i + 1) / sections, ay + dy * (i + 1) / sections);
+                    ax + dx * (i + 1) / sections, ay + dy * (i + 1) / sections,
+                    Lerp(fromRadius, toRadius, first), Lerp(fromRadius, toRadius, last),
+                    Lerp(fromOpacity, toOpacity, first), Lerp(fromOpacity, toOpacity, last),
+                    includeStartCap: i == 0, includeEndCap: i == sections - 1);
+            }
         }
 
-        private void PaintCapsule(double ax, double ay, double bx, double by)
+        private static double FiniteUnit(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1;
+        private static double Lerp(double from, double to, double at) => from + (to - from) * at;
+
+        private void PaintCapsule(double ax, double ay, double bx, double by,
+            double fromRadius, double toRadius, double fromOpacity, double toOpacity,
+            bool includeStartCap, bool includeEndCap)
         {
             double dx = bx - ax, dy = by - ay, length2 = dx * dx + dy * dy;
-            double edge = radius + 0.5;
+            double edge = Math.Max(fromRadius, toRadius) + 0.5;
             int left = Math.Max(0, (int)Math.Floor(Math.Min(ax, bx) - edge));
             int top = Math.Max(0, (int)Math.Floor(Math.Min(ay, by) - edge));
             int right = Math.Min(source.Width - 1, (int)Math.Ceiling(Math.Max(ax, bx) + edge));
@@ -95,9 +122,18 @@ internal sealed partial class HighDepthPng
                 for (int x = left; x <= right; x++)
                 {
                     double rx = x + 0.5 - ax, ry = y + 0.5 - ay;
-                    double t = length2 == 0 ? 0 : Math.Clamp((rx * dx + ry * dy) / length2, 0, 1);
+                    double projected = length2 == 0 ? 1 : (rx * dx + ry * dy) / length2;
+                    // Sections only bound renderer work. Internal sections must not create
+                    // end caps, or a higher-pressure next section paints backward into this one.
+                    if ((!includeStartCap && projected < 0) || (!includeEndCap && projected > 1)) continue;
+                    double t = Math.Clamp(projected, 0, 1);
                     double ox = rx - t * dx, oy = ry - t * dy;
-                    ushort strength = (ushort)Math.Round(opacity * Math.Clamp(edge - Math.Sqrt(ox * ox + oy * oy), 0, 1));
+                    double localRadius = Lerp(fromRadius, toRadius, t);
+                    double localOpacity = Lerp(fromOpacity, toOpacity, t);
+                    double distance = Math.Sqrt(ox * ox + oy * oy);
+                    double shape = style?.CoverageFactor(x, y, localRadius, distance) ?? Math.Clamp(localRadius + .5 - distance, 0, 1);
+                    ushort strength = (ushort)Math.Round(localOpacity * shape);
+                    if (selection != null) strength = selection.ApplyToStrength(x, y, strength);
                     if (strength == 0) continue;
                     var tileKey = (x / TileSide, y / TileSide);
                     if (!coverage.TryGetValue(tileKey, out var tile)) coverage.Add(tileKey, tile = new ushort[TileSide * TileSide]);

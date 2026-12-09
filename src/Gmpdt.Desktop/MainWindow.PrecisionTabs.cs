@@ -97,7 +97,7 @@ public sealed partial class MainWindow
                 if (name == "Edit")
                 {
                     foreach (var action in group.Items.OfType<MenuItem>())
-                        if (MenuCaption(action) is not ("Undo" or "Redo")) SuspendMenu(action);
+                        if (MenuCaption(action) is not ("Undo" or "Redo" or "Pen Pressure…")) SuspendMenu(action);
                 }
                 else SuspendMenu(group);
             }

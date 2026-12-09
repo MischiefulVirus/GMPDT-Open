@@ -47,7 +47,7 @@ its raw samples, while the preview shows the visible stack. Blending defaults to
 in linear light for sRGB-tagged or untagged artwork. Files with their own ICC
 profile, or with gamma/chromaticities but no sRGB tag, keep stored-space blending;
 GMPDT does not convert those encodings in this workspace. Mirror and rotation
-currently require one layer without a stored mask.
+currently require one layer and transform its mask alongside the image.
 
 ### Paint a nondestructive 16-bit mask
 
@@ -61,9 +61,40 @@ alpha. Turning off **Enable Mask** bypasses it without deleting its samples.
 layer's color or alpha pixels.
 
 Save an editable mask in a .gmp16 project. Current GMPDT still reads
-old projects; masked projects use a newer format that older builds do not
-open. Geometry operations stay disabled on masked layers to keep the mask
-and image aligned.
+old projects; masked and linear-light projects use a newer format that older
+builds do not open. When not editing the mask, single-layer mirror and rotate
+transform the image and mask together.
+
+### Make a selection and adjust exact samples
+
+Choose **Select rectangle**, drag on the preview, and optionally set a
+**Feather** radius first. Shift adds, Alt subtracts, and Shift+Alt intersects.
+Use **Invert** or **Clear Selection** to change the active area. Paint,
+erase, and mask strokes honor the boundary and any partial coverage. The
+selection is a temporary editing aid rather than part of the saved project.
+
+**Adjust 16-bit…** offers Invert, Saturation, and Exposure. These work at
+16-bit depth and honor an active selection. They leave alpha unchanged.
+Levels and Gaussian Blur remain whole-layer operations; clear the selection
+before using them.
+
+### Paint a soft or textured stroke at 16-bit precision
+
+In a 16-bit document, select **Paint** or **Erase**. Leave **Hardness %**
+at 100 for the original firm brush, or lower it for a softer edge. To
+tile opacity across the canvas, choose **Load 16-bit Texture…** and pick
+a grayscale 16-bit PNG no larger than 256 × 256 pixels. White lets paint
+through, black blocks it, and intermediate samples give partial coverage.
+If the texture has alpha, gray and alpha are multiplied. The texture stays
+anchored to the canvas as you drag and respects the active selection.
+Use **Clear Texture** to return to a plain brush. This does not change the
+project file; hardness and texture are settings for this precision pane.
+The layer mask brush and ordinary 8-bit Brush Lab are separate.
+
+With a supported pen backend, the precision paint and eraser tools also use
+**Edit → Pen Pressure** for size, opacity, and sensitivity. Mouse input is
+unchanged; mask pressure, native Wayland and physical tablet behavior have
+not been verified for this mode.
 
 A precision tab uses the main workspace and its File Save, Export, and Edit
 Undo/Redo commands. Its own drawing tools are available in the tab; ordinary
@@ -76,6 +107,7 @@ stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview i
 display-only and never feeds back into an edit or export. The main canvas,
 including its existing brush presets, selections, masks, plugins, and filters,
 still uses its 8-bit pipeline. The precision workspace supports its own paint,
-erase, nondestructive masks, compositing, Levels, and Gaussian Blur.
+erase, pen pressure, soft and textured brush opacity, rectangular selections,
+nondestructive masks, compositing, and a subset of color effects.
 
 For the planned main-editor migration, see [Main-canvas 16-bit migration](PRECISION-CANVAS-ROADMAP.md).
