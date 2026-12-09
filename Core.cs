@@ -768,7 +768,7 @@ namespace PaintClone
         public void DeleteLayer() { if (Layers.Count < 2) return; Active.Bmp.Dispose(); Layers.RemoveAt(Cur); Cur = Math.Max(0, Cur - 1); Commit("Delete Layer"); }
         public void DuplicateLayer()
         {
-            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled };
+            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false, FloodReferenceFolder = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled };
             Layers.Insert(Cur + 1, n); Cur++; Commit("Duplicate Layer", keepText: true);
         }
         public void MoveLayer(int dir)

@@ -1051,7 +1051,8 @@ namespace PaintClone
 
         private void SampleColor(SD.PointF at)
         {
-            var pixels = Px.Get(SampleImage ? doc.Composite() : doc.Active.Bmp);
+            var pixels = SamplesReference ? GetReferencePixels(doc) : Px.Get(SampleImage ? doc.Composite() : doc.Active.Bmp);
+            if (pixels == null) return;
             int index = Math.Clamp((int)at.Y, 0, doc.H - 1) * doc.W + Math.Clamp((int)at.X, 0, doc.W - 1);
             int pixel = pixels[index];
             primary = SColor.FromArgb(255, (pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);

@@ -19,6 +19,58 @@ namespace PaintClone
             public int[][] Components;
         }
 
+        // Store only accepted dab centers; check nearby cells using the largest
+        // accepted radius. A conservative circle also covers rotated image tips
+        // and non-clipped overlay offsets, so no two accepted dabs can touch.
+        private sealed class StippleIndex
+        {
+            private const int MaxDabs = 100_000;
+            private readonly float cellSize, minimumGap;
+            private readonly Dictionary<(int, int), List<(SD.PointF Center, float Radius)>> cells = new();
+            private float maxRadius;
+            private int count;
+
+            internal StippleIndex(float brushRadius)
+            {
+                cellSize = Math.Max(1, brushRadius * 2);
+                // Merely tangent footprints can occupy adjacent raster columns and
+                // read as a continuous line. Reserve a visible image-space gap.
+                minimumGap = Math.Clamp(brushRadius * .1f, 1, 3);
+            }
+
+            internal void Clear()
+            {
+                cells.Clear();
+                maxRadius = 0;
+                count = 0;
+            }
+
+            internal bool TryAdd(SD.PointF center, float radius)
+            {
+                if (count >= MaxDabs) return false;
+                float reach = radius + maxRadius + minimumGap;
+                int left = Cell(center.X - reach), top = Cell(center.Y - reach);
+                int right = Cell(center.X + reach), bottom = Cell(center.Y + reach);
+                for (int y = top; y <= bottom; y++)
+                    for (int x = left; x <= right; x++)
+                        if (cells.TryGetValue((x, y), out var existing))
+                            foreach (var dot in existing)
+                            {
+                                float dx = dot.Center.X - center.X, dy = dot.Center.Y - center.Y;
+                                float separation = radius + dot.Radius + minimumGap;
+                                if (dx * dx + dy * dy <= separation * separation) return false;
+                            }
+                var key = (Cell(center.X), Cell(center.Y));
+                if (!cells.TryGetValue(key, out var bin)) cells.Add(key, bin = new());
+                bin.Add((center, radius));
+                maxRadius = Math.Max(maxRadius, radius);
+                count++;
+                return true;
+            }
+
+            private int Cell(float coordinate) => (int)MathF.Floor(coordinate / cellSize);
+        }
+
         internal sealed record RecolorOptions(int TolerancePercent, byte[] Selection, bool PixelClipping,
             int SpacingPercent = 1, SD2D.HatchStyle? Hatch = null, Action<SD.Rectangle> Touch = null);
 
@@ -48,6 +100,10 @@ namespace PaintClone
         private readonly int[] recolorPattern;
         private readonly byte[] grainTile;
         private Random random;
+        private Random hueRandom;
+        private readonly StippleIndex stipple;
+        private readonly BrushPaperTexture paper;
+        private int paperOffsetX, paperOffsetY;
         private readonly int width, height;
         private SD.PointF last;
         private float traveled;
@@ -68,7 +124,11 @@ namespace PaintClone
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
             advanced = preset.Advanced?.Normalize();
-            if (recolor == null && automation?.Erase != true) passes = advanced?.Passes;
+            if (recolor == null && automation?.Erase != true)
+            {
+                passes = advanced?.Passes;
+                if (advanced?.PaperTexture is { Strength: > 0 } texture) paper = texture;
+            }
             this.pressure = usePresetPressure && advanced != null
                 ? new PenPressureSettings(advanced.PressureSize ?? pressure.Size, advanced.PressureOpacity ?? pressure.Opacity,
                     advanced.PressureCurve is float exponent ? exponent : pressure.Curve)
@@ -94,6 +154,8 @@ namespace PaintClone
             secondaryColor = secondary.ToArgb();
             if (preset.Grain > 0 || preset.DualColor) grainTile = grainTiles.GetValue(preset, MakeGrain);
             random = new Random(preset.Seed);
+            if (advanced is { HueJitter: > 0 }) hueRandom = CreateHueRandom();
+            if (advanced is { NonOverlappingStipple: true }) stipple = new StippleIndex(radius);
             if (recolor != null)
             {
                 recolorTolerance = (int)(Math.Clamp(recolor.TolerancePercent, 0, 100) * 2.55);
@@ -115,6 +177,17 @@ namespace PaintClone
 
         internal void Add(SD.PointF point, float rawPressure = 1f, float speed = 0)
         {
+            if (!started && paper is { RandomOffset: true })
+            {
+                // Separate from geometry and hue streams. Same first point and preset
+                // produce the same shift after re-opening or replaying the stroke.
+                int x = float.IsFinite(point.X) ? (int)(point.X * 8) : 0;
+                int y = float.IsFinite(point.Y) ? (int)(point.Y * 8) : 0;
+                uint hash = unchecked((uint)(preset.Seed ^ (x * 73856093) ^ (y * 19349663)));
+                hash ^= hash >> 16; hash *= 0x7FEB352Du; hash ^= hash >> 15; hash *= 0x846CA68Bu; hash ^= hash >> 16;
+                paperOffsetX = (int)(hash & 65535u) % paper.Tile.Width;
+                paperOffsetY = (int)(hash >> 16) % paper.Tile.Height;
+            }
             if (taperSamples != null)
             {
                 if (taperSamples.Count >= MaxTaperSamples || tiles.Count > MaxTaperTiles) taperSamples = null;
@@ -183,6 +256,8 @@ namespace PaintClone
             // replacement turns out to be visually empty.
             tiles.Clear();
             random = new Random(preset.Seed);
+            if (hueRandom != null) hueRandom = CreateHueRandom();
+            stipple?.Clear();
             materialCursor = 0;
             replayEnd = traveled;
             started = false; last = default; traveled = 0; remaining = 0;
@@ -275,15 +350,34 @@ namespace PaintClone
             BrushMaterial material = null;
             if (preset.Materials is { Length: > 0 } materials)
                 material = materials[preset.MaterialOrder == BrushMaterialOrder.SeededRandom
-                    ? random.Next(materials.Length) : materialCursor++ % materials.Length];
-            Paint(p, p, RadiusAt(distance) * size * particleScale, rotation,
-                opacityA: OpacityAt(sample, speed), opacityB: OpacityAt(sample, speed), material: material);
+                    ? random.Next(materials.Length) : materialCursor % materials.Length];
+            float localRadius = RadiusAt(distance) * size * particleScale;
+            float opacity = OpacityAt(sample, speed);
+            if (stipple != null)
+            {
+                float paintReach = Math.Max(.25f, localRadius) * (preset.Tip != null || material != null ? 1.42f : 1)
+                    + (aa ? .5f : 0);
+                if (passes != null)
+                    foreach (var pass in passes)
+                        if (!pass.ClipToBase && pass.Opacity > 0)
+                            paintReach = Math.Max(paintReach, radius * 2 * MathF.Sqrt(pass.OffsetX * pass.OffsetX +
+                                pass.OffsetY * pass.OffsetY) + Math.Max(.25f, localRadius * pass.Width) + (aa ? .5f : 0));
+                if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(paintReach) ||
+                    p.X + paintReach <= 0 || p.Y + paintReach <= 0 || p.X - paintReach >= width || p.Y - paintReach >= height ||
+                    opacity <= 0 || strokeOpacity <= 0 || preset.Opacity <= 0 || flow <= 0 || !stipple.TryAdd(p, paintReach))
+                    return;
+            }
+            if (material != null && preset.MaterialOrder != BrushMaterialOrder.SeededRandom) materialCursor++;
+            float hueShift = hueRandom == null ? 0 : (hueRandom.NextSingle() * 2 - 1) * advanced.HueJitter;
+            Paint(p, p, localRadius, rotation, opacityA: opacity, opacityB: opacity, material: material, hueShift: hueShift);
         }
 
+        private Random CreateHueRandom() => new Random(unchecked(preset.Seed ^ (int)0xB19E353Du));
+
         private void Paint(SD.PointF a, SD.PointF b, float localRadius, float angle,
-            float endRadius = -1, float opacityA = 1, float opacityB = 1, BrushMaterial material = null)
+            float endRadius = -1, float opacityA = 1, float opacityB = 1, BrushMaterial material = null, float hueShift = 0)
         {
-            PaintComponent(a, b, localRadius, angle, endRadius, opacityA, opacityB, material, 0);
+            PaintComponent(a, b, localRadius, angle, endRadius, opacityA, opacityB, material, 0, hueShift);
             if (passes == null) return;
             float diameter = radius * 2;
             for (int i = 0; i < passes.Length; i++)
@@ -294,12 +388,12 @@ namespace PaintClone
                 PaintComponent(new SD.PointF(a.X + offsetX, a.Y + offsetY),
                     new SD.PointF(b.X + offsetX, b.Y + offsetY), localRadius * pass.Width, 0,
                     endRadius < 0 ? -1 : endRadius * pass.Width,
-                    opacityA * pass.Opacity, opacityB * pass.Opacity, null, i + 1);
+                    opacityA * pass.Opacity, opacityB * pass.Opacity, null, i + 1, hueShift);
             }
         }
 
         private unsafe void PaintComponent(SD.PointF a, SD.PointF b, float localRadius, float angle,
-            float endRadius, float opacityA, float opacityB, BrushMaterial material, int component)
+            float endRadius, float opacityA, float opacityB, BrushMaterial material, int component, float hueShift)
         {
             if (width <= 0 || height <= 0) return;
             bool variableRadius = endRadius >= 0 && localRadius != endRadius;
@@ -308,6 +402,9 @@ namespace PaintClone
             bool bitmapTip = basePass && (preset.Tip != null || material != null);
             float overallOpacity = layered ? 1 : strokeOpacity;
             float presetOpacity = layered ? 1 : preset.Opacity;
+            bool uniformPigment = material == null && (!basePass || !preset.DualColor && !outlinePass) && recolorPattern == null;
+            int defaultPigment = !basePass && passes[component - 1].Secondary ? secondaryColor : color;
+            if (uniformPigment && hueShift != 0) defaultPigment = RotateHue(defaultPigment, hueShift);
             float reach = Math.Max(.25f, Math.Max(localRadius, endRadius)) * (bitmapTip ? 1.42f : 1) + (aa ? .5f : 0);
             if (opacityA <= 0 && opacityB <= 0) return;
             float reachSquared = reach * reach;
@@ -328,6 +425,7 @@ namespace PaintClone
             {
                 for (int y = y0; y < y1; y++)
                 {
+                    int paperRow = paper == null ? 0 : ((int)(y / paper.Scale) + paperOffsetY) % paper.Tile.Height * paper.Tile.Width;
                     var row = (int*)((byte*)data.Scan0 + (long)(y - y0) * data.Stride);
                     Tile tile = null;
                     int previousTile = -1;
@@ -353,7 +451,7 @@ namespace PaintClone
                             if (recolor?.PixelClipping == true) selection = selection >= 128 ? 255 : 0;
                             if (selection == 0) continue;
                         }
-                        int coverage, stampColor = !basePass && passes[component - 1].Secondary ? secondaryColor : color;
+                        int coverage, stampColor = defaultPigment;
                         if (material != null)
                         {
                             float nx = (.5f + (u * cs + v * sn) * inverseDiameter) * material.Width;
@@ -373,6 +471,9 @@ namespace PaintClone
                         else coverage = aa ? (int)(Math.Min(1, (pixelReach - MathF.Sqrt(d)) / pixelFade) * 255 + 0.5f) : 255;
                         float noise = basePass ? Grain(x, y) : 0;
                         if (basePass && preset.Grain > 0) coverage = (int)(coverage * (1 - preset.Grain * noise));
+                        int paperTexel = paper == null ? 0 : (paperRow + ((int)(x / paper.Scale) + paperOffsetX) % paper.Tile.Width) * 4;
+                        if (paper is { Blend: BrushTextureBlend.Mask })
+                            coverage = ApplyPaperDepth(coverage, paper, paperTexel);
                         if (recolor != null || automation != null) coverage = (coverage * selection + 127) / 255;
                         float effectiveOpacity = opacityA == 1 && opacityB == 1 ? overallOpacity :
                             overallOpacity * (opacityA + (opacityB - opacityA) * t);
@@ -437,6 +538,7 @@ namespace PaintClone
                             source = Px.Lerp(outside, inside, Math.Min(255, tile.Fill[i] * 255 / coverage));
                         }
                         if (basePass && preset.DualColor) source = Px.Lerp(source, secondaryColor, (int)(noise * 170));
+                        if (!uniformPigment && hueShift != 0) source = RotateHue(source, hueShift);
                         if (basePass && preset.WetMix > 0 && (original >>> 24) > 0)
                         {
                             int mixing = (int)(preset.WetMix * (original >>> 24));
@@ -444,6 +546,9 @@ namespace PaintClone
                         }
                         // WinForms Recolor lerps RGB from the original matched pixel and
                         // preserves its alpha; brush blend/overwrite does not affect this mode.
+                        if (paper != null && paper.Blend != BrushTextureBlend.Mask)
+                            source = ApplyPaperColor(source, paper, paperTexel);
+
                         int result;
                         if (layered)
                         {
@@ -504,6 +609,58 @@ namespace PaintClone
                 else result = LayerBlending.Composite(result, pixels[index], 1, mode);
             }
             return result;
+        }
+
+        private static int ApplyPaperDepth(int coverage, BrushPaperTexture paper, int index)
+        {
+            var texel = paper.Tile.Rgba;
+            float weight = paper.Strength * (texel[index + 3] / 255f);
+            float light = (texel[index] * .2126f + texel[index + 1] * .7152f + texel[index + 2] * .0722f) / 255f;
+            float depth = paper.MinimumDepth + (1 - paper.MinimumDepth) * light;
+            return Math.Clamp((int)(coverage * (1 - weight * (1 - depth)) + .5f), 0, 255);
+        }
+
+        private static int ApplyPaperColor(int pigment, BrushPaperTexture paper, int index)
+        {
+            var texel = paper.Tile.Rgba;
+            float weight = paper.Strength * (texel[index + 3] / 255f);
+            return (pigment & unchecked((int)0xFF000000)) |
+                (Mix((pigment >> 16) & 255, texel[index]) << 16) |
+                (Mix((pigment >> 8) & 255, texel[index + 1]) << 8) | Mix(pigment & 255, texel[index + 2]);
+
+            int Mix(int original, int surface)
+            {
+                float composite = paper.Blend switch
+                {
+                    BrushTextureBlend.Multiply => original * surface / 255f,
+                    BrushTextureBlend.Overlay when original < 128 => 2 * original * surface / 255f,
+                    BrushTextureBlend.Overlay => 255 - 2 * (255 - original) * (255 - surface) / 255f,
+                    _ => original,
+                };
+                return Math.Clamp((int)(original + (composite - original) * weight + .5f), 0, 255);
+            }
+        }
+
+        // Hue-only HSV rotation performed on pigment, before wet mixing with
+        // the canvas. The input alpha, maximum channel, and saturation stay fixed.
+        internal static int RotateHue(int argb, float degrees)
+        {
+            int red = (argb >> 16) & 255, green = (argb >> 8) & 255, blue = argb & 255;
+            int high = Math.Max(red, Math.Max(green, blue)), low = Math.Min(red, Math.Min(green, blue));
+            float chroma = high - low;
+            if (chroma == 0 || degrees == 0 || !float.IsFinite(degrees)) return argb;
+            float hue = (high == red ? (green - blue) / chroma :
+                high == green ? 2 + (blue - red) / chroma : 4 + (red - green) / chroma) + degrees / 60f;
+            hue %= 6;
+            if (hue < 0) hue += 6;
+            int sector = Math.Clamp((int)hue, 0, 5);
+            int middle = Math.Clamp(low + (int)(chroma * (1 - MathF.Abs(hue % 2 - 1)) + .5f), low, high);
+            var rgb = sector switch
+            {
+                0 => (high, middle, low), 1 => (middle, high, low), 2 => (low, high, middle),
+                3 => (low, middle, high), 4 => (middle, low, high), _ => (high, low, middle),
+            };
+            return (argb & unchecked((int)0xFF000000)) | (rgb.Item1 << 16) | (rgb.Item2 << 8) | rgb.Item3;
         }
 
         private static bool RecolorMatches(int a, int b, int tolerance)

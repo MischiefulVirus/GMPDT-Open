@@ -10,10 +10,11 @@ editor optional.
 [Brush Lab](BRUSH-LAB.md) implements live test strokes, per-preset pen overrides,
 flow and a few speed responses, selectable end taper, color materials, preset
 groups and packs, outlines, and two optional round overlays. It does not make
-the applications equivalent. Still open: full ribbon deformation, non-overlapping
-stipple, user texture materials, independent pigment pickup and replenishment,
-editable response graphs for more parameters, SVG tips, richer multi-pass materials,
-device-level tablet verification, and a curated original brush library.
+the applications equivalent. Non-overlapping stipple, seeded hue variation, and
+imported paper textures are now in Brush Lab. Still open: full ribbon deformation,
+independent pigment pickup and replenishment, editable response graphs for more
+parameters, SVG tips, richer multi-pass materials, device-level tablet verification,
+and a curated original brush library.
 
 ## Baseline at comparison time
 

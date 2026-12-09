@@ -20,6 +20,14 @@ settings keep their original defaults.
   width, offset, opacity, swatch, and blend for each overlay, or clip it to the
   base brush. The gesture still has a single undo. Overlay components are round
   brushes, not full nested presets.
+- **Stipple and color:** In **Dynamics**, turn on **Non-overlapping stipple** to
+  space discrete base dabs so their footprints do not overlap within the stroke.
+  **Hue variation ±°** varies the hue per dab using the preset seed. A new stroke
+  can paint over earlier strokes.
+- **Paper texture:** Load an image as a repeating tile or try the original built-in
+  **Subtle Paper**. Adjust the tile scale and strength. **Mask** changes coverage
+  and has a minimum depth control; **Multiply** and **Overlay** affect pigment
+  color. Optional per-stroke shifts are stable when a stroke is replayed.
 - **Library:** In the brush pane's **…** menu, create named groups, duplicate or
   delete custom brushes, and save favorite sizes. Export and import data-only
   `.gmpbrushes` packs locally. Import adds renamed copies if names collide. Packs

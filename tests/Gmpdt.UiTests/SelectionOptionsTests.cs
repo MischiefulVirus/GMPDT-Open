@@ -333,6 +333,45 @@ public class SelectionOptionsTests
         finally { File.Delete(path); }
     }
 
+    [AvaloniaFact]
+    public void Reference_Folder_Uses_Both_Ink_Layers_For_Wand_And_Samples_The_Folder_Color()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.View.Document;
+        doc.AddLayer(false);
+        var side = doc.Active;
+        side.Name = "Left and top";
+        side.Settings = side.Settings with { FolderId = "ink", FolderName = "Inks" };
+        doc.AddLayer(false);
+        var other = doc.Active;
+        other.Name = "Right and bottom";
+        other.Settings = other.Settings with { FolderId = "ink", FolderName = "Inks" };
+        for (int i = 100; i <= 158; i++)
+        {
+            side.Bmp.SetPixel(i, 100, System.Drawing.Color.Blue);
+            side.Bmp.SetPixel(100, i, System.Drawing.Color.Blue);
+            other.Bmp.SetPixel(158, i, System.Drawing.Color.Red);
+            other.Bmp.SetPixel(i, 158, System.Drawing.Color.Red);
+        }
+        doc.Commit("Ink folder");
+        ClickTool(window, "Magic Wand");
+        SetCombo(window, "SamplingMode", 2);
+        window.SetActiveFloodReference(folder: true);
+        Assert.True(other.Settings.FloodReferenceFolder);
+        doc.Cur = 0;
+        ClickCanvas(window, session.View, 130.5f, 130.5f);
+        Assert.Equal(255, doc.Mask[130 * doc.W + 130]);
+        Assert.Equal(0, doc.Mask[80 * doc.W + 80]);
+        ClickTool(window, "Color Picker");
+        SetCombo(window, "SamplingMode", 2);
+        ClickCanvas(window, session.View, 113.5f, 100.5f);
+        Assert.Equal("#0000FF", window.FindControl<TextBox>("PrimaryHex").Text);
+        ClickCanvas(window, session.View, 158.5f, 111.5f);
+        Assert.Equal("#FF0000", window.FindControl<TextBox>("PrimaryHex").Text);
+        Assert.Equal(System.Drawing.Color.White.ToArgb(), doc.Active.Bmp.GetPixel(113, 100).ToArgb());
+    }
+
     [Fact]
     public void Gap_Closing_Does_Not_Seal_Long_Gaps_Or_Change_Global_Mode()
     {

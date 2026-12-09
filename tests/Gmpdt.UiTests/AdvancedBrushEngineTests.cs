@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Linq;
 using PaintClone;
 using Xunit;
 using SD = System.Drawing;
@@ -172,9 +173,131 @@ public sealed class AdvancedBrushEngineTests
     }
 
     [Fact]
+    public void Stipple_Rejects_Overlapping_Dabs_And_Leaves_Gaps()
+    {
+        using var layered = Px.Make(100, 30);
+        using var separated = Px.Make(100, 30);
+        var brush = new BrushPreset("Dotted", DefaultSpacing: 10,
+            Advanced: new BrushAdvancedSettings(Flow: .5f));
+        Paint(Raster(layered, brush));
+        Paint(Raster(separated, brush with { Advanced = brush.Advanced with { NonOverlappingStipple = true } }));
+        var ordinary = Enumerable.Range(0, 100).Select(x => layered.GetPixel(x, 15).A).ToArray();
+        var stipple = Enumerable.Range(0, 100).Select(x => separated.GetPixel(x, 15).A).ToArray();
+        Assert.Contains(ordinary, alpha => alpha > 128);
+        Assert.All(stipple, alpha => Assert.True(alpha == 0 || alpha == 128));
+        Assert.Contains((byte)128, stipple);
+        Assert.Contains((byte)0, stipple[20..75]);
+
+        static void Paint(BrushPresetRaster raster)
+        {
+            raster.Add(new SD.PointF(10.5f, 15.5f));
+            raster.Add(new SD.PointF(88.5f, 15.5f));
+            raster.Finish();
+        }
+    }
+
+    [Fact]
+    public void Hue_Jitter_Is_Seeded_And_Does_Not_Shift_Stamp_Placement_Or_Alpha()
+    {
+        var preset = new BrushPreset("Jittered", Seed: 1882, DefaultSpacing: 110, Scatter: .2f,
+            Advanced: new BrushAdvancedSettings(HueJitter: 90f));
+        var ink = Render(preset);
+        Assert.Equal(ink, Render(preset));
+        Assert.Equal(Render(preset with { Advanced = null }).Select(pixel => pixel >>> 24),
+            ink.Select(pixel => pixel >>> 24));
+        Assert.True(ink.Where(pixel => (pixel >>> 24) != 0).Distinct().Count() > 2);
+
+        static int[] Render(BrushPreset brush)
+        {
+            using var bitmap = Px.Make(110, 48);
+            var raster = Raster(bitmap, brush);
+            raster.Add(new SD.PointF(10.5f, 24.5f));
+            raster.Add(new SD.PointF(98.5f, 24.5f));
+            raster.Finish();
+            return Px.Get(bitmap);
+        }
+    }
+
+    [Fact]
+    public void Hue_Uses_Pigment_Hsv_Without_Changing_Alpha_Or_Grays()
+    {
+        Assert.Equal(unchecked((int)0x8000FF00), BrushPresetRaster.RotateHue(unchecked((int)0x80FF0000), 120));
+        Assert.Equal(unchecked((int)0x330000FF), BrushPresetRaster.RotateHue(unchecked((int)0x33FF0000), -120));
+        Assert.Equal(unchecked((int)0x33444444), BrushPresetRaster.RotateHue(unchecked((int)0x33444444), 85));
+        Assert.True(new BrushAdvancedSettings(NonOverlappingStipple: true, HueJitter: 300).Normalize().NonOverlappingStipple);
+        Assert.Equal(180f, new BrushAdvancedSettings(HueJitter: 300).Normalize().HueJitter);
+    }
+
+    [Fact]
+    public void Texture_Mask_Tiles_At_Configured_Scale_And_Respects_Transparent_Texels()
+    {
+        // Starting at x=18, width=3 and Scale=2 gives two texels of each value.
+        var paper = new BrushPaperTexture(new BrushMaterial(3, 1, new byte[]
+        {
+            0, 0, 0, 255,         // dark recess, floor applies
+            255, 255, 255, 255,   // full paint
+            0, 0, 0, 0,           // no texture influence
+        }), Scale: 2, MinimumDepth: .25f);
+        var brush = new BrushPreset("Paper grain", Advanced: new BrushAdvancedSettings(PaperTexture: paper));
+        using var bitmap = Px.Make(42, 30);
+        Raster(bitmap, brush).Add(new SD.PointF(20.5f, 15.5f));
+        Assert.InRange(bitmap.GetPixel(18, 15).A, 63, 64);
+        Assert.Equal(bitmap.GetPixel(18, 15), bitmap.GetPixel(19, 15));
+        Assert.Equal(255, bitmap.GetPixel(20, 15).A);
+        Assert.Equal(255, bitmap.GetPixel(22, 15).A);
+        Assert.Equal(SD.Color.Blue.B, bitmap.GetPixel(18, 15).B);
+    }
+
+    [Fact]
+    public void Rgb_Texture_Changes_Pigment_Without_Changing_Stroke_Opacity()
+    {
+        var tile = new BrushMaterial(1, 1, new byte[] { 100, 50, 200, 255 });
+        var paper = new BrushPaperTexture(tile, Blend: BrushTextureBlend.Multiply);
+        var brush = new BrushPreset("Pigment", Advanced: new BrushAdvancedSettings(PaperTexture: paper),
+            Materials: new[] { new BrushMaterial(1, 1, new byte[] { 64, 128, 192, 255 }) });
+        using var bitmap = Px.Make(44, 32);
+        Raster(bitmap, brush, opacity: .5).Add(new SD.PointF(20.5f, 15.5f));
+        var pixel = bitmap.GetPixel(20, 15);
+        Assert.InRange(pixel.A, 127, 128);
+        Assert.InRange(pixel.R, 24, 26);
+        Assert.InRange(pixel.G, 24, 26);
+        Assert.InRange(pixel.B, 149, 152);
+    }
+
+    [Fact]
+    public void Texture_Offset_And_Material_Are_Portable_Data()
+    {
+        var rgba = Enumerable.Range(0, 7).SelectMany(i => new byte[] { (byte)(i * 42), (byte)(i * 42), (byte)(i * 42), 255 })
+            .ToArray();
+        var texture = new BrushPaperTexture(new BrushMaterial(7, 1, rgba), RandomOffset: true);
+        var brush = new BrushPreset("Offset", Seed: 67, Advanced: new BrushAdvancedSettings(PaperTexture: texture));
+        string path = Path.Combine(Path.GetTempPath(), $"gmpdt-paper-texture-{Guid.NewGuid():N}.json");
+        try
+        {
+            brush.Save(path);
+            var reopened = BrushPreset.Load(path);
+            Assert.True(BrushAdvancedSettings.Equivalent(brush.Advanced, reopened.Advanced));
+            Assert.Equal(Render(brush), Render(reopened));
+        }
+        finally { File.Delete(path); }
+
+        static int[] Render(BrushPreset preset)
+        {
+            using var bitmap = Px.Make(70, 40);
+            var raster = Raster(bitmap, preset);
+            raster.Add(new SD.PointF(15.5f, 20.5f));
+            raster.Add(new SD.PointF(50.5f, 20.5f));
+            raster.Finish();
+            return Px.Get(bitmap);
+        }
+    }
+
+    [Fact]
     public void Malformed_Material_Is_Not_Executable_And_Is_Rejected_As_Data()
     {
         Assert.Throws<InvalidDataException>(() => BrushMaterial.Validate(new[] { new BrushMaterial(2, 2, new byte[12]) }));
         Assert.Throws<InvalidDataException>(() => BrushMaterial.Validate(new BrushMaterial[BrushMaterial.MaxCount + 1]));
+        Assert.Throws<InvalidDataException>(() => new BrushPaperTexture(
+            new BrushMaterial(2, 2, new byte[3])).Normalize());
     }
 }

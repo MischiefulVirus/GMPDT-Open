@@ -15,12 +15,16 @@ Layout → Restore Defaults** returns to the normal arrangement. See [Brush Lab 
 - **View → Drawing Guides** places horizontal and vertical guides or one to three
   vanishing points. You can turn on snap for brush and eraser, and display a ruler in
   pixels, centimetres, or inches with the ruler units setting. The guides themselves
-  are scoped to the open tab and are not baked into exports.
+  are scoped to the open tab and are not baked into exports. Save a setup from **Drawing
+  Guides → Guide Presets** to reuse it later. Presets keep guide positions relative
+  to canvas width and height and apply only to the current tab.
 - With **Paint Bucket**, **Eraser Bucket**, or **Magic Wand**, choose **Use Active as
   Reference** while on the ink layer. Change sampling to **Reference layer**, switch
   to the color layer, and fill there. Increase **Close gaps (px)** just enough to bridge
-  small breaks. Zero preserves standard contiguous fill behavior. The reference
-  designation is for the current editing session.
+  small breaks. Zero preserves standard contiguous fill behavior. For linework
+  split across several layers, choose **Use Active Folder**. It samples the folder's
+  visible composite, including masks and opacity. Color Picker can sample the
+  same reference. Only the active paint layer receives the fill.
 - **Liquify Push** now shows a mode control: Push, Expand, Contract, and either
   rotation direction. Push is still the default. The new radial modes can dab on a
   click or follow a drag. Selection and alpha lock still apply.

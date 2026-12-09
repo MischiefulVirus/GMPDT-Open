@@ -14,20 +14,26 @@ namespace PaintClone
         private StackPanel floodOptions;
         private NumericUpDown closeGaps;
         private Button designateFloodReference;
+        private Button designateFloodFolder;
+        private TextBlock closeGapsLabel;
         private TextBlock floodReferenceLabel;
         private bool restoreReferenceSampling;
 
         private bool IsFloodTool => tool is PaintTool.PaintBucket or PaintTool.EraserBucket or PaintTool.MagicWand;
 
+        private bool CanSampleReference => IsFloodTool || tool == PaintTool.ColorPicker;
+        private bool SamplesReference => floodReferenceMode != null &&
+            ReferenceEquals(this.FindControl<ComboBox>("SamplingMode")?.SelectedItem, floodReferenceMode);
+
         private void UpdateFloodOptionsForTool()
         {
             var panel = this.FindControl<StackPanel>("SamplingOptions");
             var mode = this.FindControl<ComboBox>("SamplingMode");
-            panel.IsVisible = IsFloodTool || tool == PaintTool.ColorPicker;
+            panel.IsVisible = CanSampleReference;
 
             if (floodOptions == null)
             {
-                floodReferenceMode = new ComboBoxItem { Content = "Reference layer" };
+                floodReferenceMode = new ComboBoxItem { Content = "Reference layer/folder" };
                 closeGaps = new NumericUpDown
                 {
                     Minimum = 0, Maximum = 32, Value = 0, Increment = 1, Width = 62,
@@ -37,6 +43,10 @@ namespace PaintClone
                 ToolTip.SetTip(closeGaps, "Bridge short breaks in line art when finding a contiguous region. 0 keeps normal behavior.");
                 designateFloodReference = new Button { Content = "Use Active as Reference", Height = 26, MinHeight = 26 };
                 designateFloodReference.Click += (_, _) => ToggleActiveFloodReference();
+                designateFloodFolder = new Button { Content = "Use Active Folder", Height = 26, MinHeight = 26 };
+                AutomationProperties.SetName(designateFloodFolder, "Use active layer folder as reference");
+                designateFloodFolder.Click += (_, _) => SetActiveFloodReference(folder: true);
+                closeGapsLabel = new TextBlock { Text = "Close gaps (px):", VerticalAlignment = VerticalAlignment.Center };
                 floodReferenceLabel = new TextBlock
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -49,8 +59,7 @@ namespace PaintClone
                     Spacing = 5,
                     Children =
                     {
-                        new TextBlock { Text = "Close gaps (px):", VerticalAlignment = VerticalAlignment.Center },
-                        closeGaps, designateFloodReference, floodReferenceLabel,
+                        closeGapsLabel, closeGaps, designateFloodReference, designateFloodFolder, floodReferenceLabel,
                     },
                 };
                 panel.Children.Add(floodOptions);
@@ -58,13 +67,13 @@ namespace PaintClone
                 this.FindControl<ComboBox>("ContiguousMode").SelectionChanged += (_, _) => SyncFloodOptions();
             }
 
-            if (IsFloodTool && !mode.Items.Contains(floodReferenceMode))
+            if (CanSampleReference && !mode.Items.Contains(floodReferenceMode))
             {
                 mode.Items.Add(floodReferenceMode);
-                mode.Width = 140;
+                mode.Width = 165;
                 if (restoreReferenceSampling) mode.SelectedItem = floodReferenceMode;
             }
-            else if (!IsFloodTool && mode.Items.Contains(floodReferenceMode))
+            else if (!CanSampleReference && mode.Items.Contains(floodReferenceMode))
             {
                 restoreReferenceSampling = ReferenceEquals(mode.SelectedItem, floodReferenceMode);
                 if (restoreReferenceSampling) mode.SelectedIndex = 0;
@@ -81,55 +90,73 @@ namespace PaintClone
         private void SyncFloodOptions()
         {
             if (floodOptions == null) return;
-            floodOptions.IsVisible = IsFloodTool;
+            floodOptions.IsVisible = CanSampleReference;
+            closeGapsLabel.IsVisible = closeGaps.IsVisible = IsFloodTool;
             closeGaps.IsEnabled = FloodContiguous;
-            bool useReference = IsFloodTool &&
-                ReferenceEquals(this.FindControl<ComboBox>("SamplingMode")?.SelectedItem, floodReferenceMode);
+            bool useReference = CanSampleReference && SamplesReference;
+            var reference = FindFloodReference(doc);
+            var active = doc?.Active;
+            var activeFolder = active?.Settings.FolderId;
+            bool useFolder = reference?.Settings.FloodReferenceFolder == true && reference.Settings.FolderId != null;
             designateFloodReference.IsVisible = useReference;
+            designateFloodFolder.IsVisible = useReference && activeFolder != null;
             floodReferenceLabel.IsVisible = useReference;
             if (!useReference) return;
 
-            var reference = FindFloodReference(doc);
-            var active = doc?.Active;
             designateFloodReference.IsEnabled = active != null && active.Settings.Adjustment == null;
-            designateFloodReference.Content = reference != null && ReferenceEquals(reference, active)
+            designateFloodFolder.IsEnabled = designateFloodReference.IsEnabled && activeFolder != null;
+            designateFloodReference.Content = !useFolder && reference != null && ReferenceEquals(reference, active)
                 ? "Clear Reference" : "Use Active as Reference";
-            floodReferenceLabel.Text = reference == null ? "No reference selected" : reference.Name;
+            designateFloodFolder.Content = useFolder && reference.Settings.FolderId == activeFolder
+                ? "Clear Folder Reference" : "Use Active Folder";
+            floodReferenceLabel.Text = reference == null ? "No reference selected" : useFolder
+                ? reference.Settings.FolderName ?? "Reference folder" : reference.Name;
             ToolTip.SetTip(floodReferenceLabel, floodReferenceLabel.Text);
         }
 
-        internal void ToggleActiveFloodReference()
+        internal void ToggleActiveFloodReference() => SetActiveFloodReference(folder: false);
+
+        internal void SetActiveFloodReference(bool folder)
         {
-            if (doc == null || doc.Active.Settings.Adjustment != null) return;
+            if (doc == null || doc.Active.Settings.Adjustment != null || folder && doc.Active.Settings.FolderId == null) return;
             EndInteractions();
             FinishCanvasDraft();
             var active = doc.Active;
-            bool marked = ReferenceEquals(FindFloodReference(doc), active);
+            var current = FindFloodReference(doc);
+            string folderId = folder ? active.Settings.FolderId : null;
+            bool marked = current != null && (folder
+                ? current.Settings.FloodReferenceFolder && current.Settings.FolderId == folderId
+                : ReferenceEquals(current, active) && !current.Settings.FloodReferenceFolder);
             foreach (var layer in doc.Layers)
             {
                 bool next = !marked && ReferenceEquals(layer, active);
-                if (layer.Settings.FloodReference != next)
-                    layer.Settings = layer.Settings with { FloodReference = next };
+                bool nextFolder = next && folder;
+                if (layer.Settings.FloodReference != next || layer.Settings.FloodReferenceFolder != nextFolder)
+                    layer.Settings = layer.Settings with { FloodReference = next, FloodReferenceFolder = nextFolder };
             }
-            doc.Commit(marked ? "Clear Flood Reference" : "Set Flood Reference", pixels: false);
+            doc.Commit(marked ? "Clear Flood Reference" : folder ? "Set Folder as Flood Reference" : "Set Flood Reference", pixels: false);
             SyncFloodOptions();
+        }
+
+        private int[] GetReferencePixels(Document document, int[] knownActivePixels = null)
+        {
+            var reference = FindFloodReference(document);
+            if (reference == null) return null;
+            if (reference.Settings.FloodReferenceFolder && reference.Settings.FolderId is string folder)
+            {
+                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.FolderId == folder), document.W, document.H);
+                return Px.Get(composite);
+            }
+            return ReferenceEquals(reference, document.Active) && knownActivePixels != null
+                ? knownActivePixels : Px.Get(reference.Bmp);
         }
 
         // Return null for an unconfigured reference rather than silently flooding the wrong layer.
         private byte[] CreateToolFloodMask(Document document, int x, int y, int[] knownActivePixels = null)
         {
-            var selected = this.FindControl<ComboBox>("SamplingMode")?.SelectedItem;
-            int[] pixels;
-            if (ReferenceEquals(selected, floodReferenceMode) && floodReferenceMode != null)
-            {
-                var reference = FindFloodReference(document);
-                if (reference == null) return null;
-                pixels = ReferenceEquals(reference, document.Active) && knownActivePixels != null
-                    ? knownActivePixels : Px.Get(reference.Bmp);
-            }
-            else
-                pixels = SampleImage ? Px.Get(document.Composite()) : knownActivePixels ?? Px.Get(document.Active.Bmp);
-
+            int[] pixels = SamplesReference ? GetReferencePixels(document, knownActivePixels)
+                : SampleImage ? Px.Get(document.Composite()) : knownActivePixels ?? Px.Get(document.Active.Bmp);
+            if (pixels == null) return null;
             return FloodGapClosing.FindRegion(pixels, document.W, document.H, x, y,
                 FloodTolerance, FloodContiguous, (int)(closeGaps?.Value ?? 0m));
         }

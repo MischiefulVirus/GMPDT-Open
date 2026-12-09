@@ -91,6 +91,10 @@ public sealed partial class MainWindow
         var units = new MenuItem { Header = "Ruler _Units…" };
         units.Click += async (_, _) => await ConfigureCanvasRuler();
         menu.Items.Add(units);
+        var presets = new MenuItem { Header = "Guide _Presets…" };
+        AutomationProperties.SetName(presets, "Guide Presets");
+        presets.Click += async (_, _) => await ShowDrawingGuideProfiles();
+        menu.Items.Add(presets);
         menu.SubmenuOpened += (_, _) =>
         {
             var guides = ActiveDrawingGuides;
@@ -98,7 +102,7 @@ public sealed partial class MainWindow
             placeVanishingPoint.IsEnabled = placeHorizontal.IsEnabled &&
                 guides!.Items.FindAll(item => item.Kind == CanvasGuideKind.VanishingPoint).Count < CanvasDrawingGuides.MaxVanishingPoints;
             remove.IsEnabled = clear.IsEnabled = guides is { Items.Count: > 0 };
-            show.IsEnabled = snap.IsEnabled = rulers.IsEnabled = units.IsEnabled = guides != null;
+            show.IsEnabled = snap.IsEnabled = rulers.IsEnabled = units.IsEnabled = presets.IsEnabled = guides != null;
             show.IsChecked = guides?.Visible == true;
             snap.IsChecked = guides?.Snap == true;
             rulers.IsChecked = guides?.ShowScale == true;

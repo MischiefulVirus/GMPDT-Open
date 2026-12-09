@@ -599,11 +599,16 @@ namespace PaintClone
             var speedSpacing = Field(advancedSettings, "Speed → spacing %", existing.SpeedSpacing * 100, -100, 100);
             var scatterSize = Field(advancedSettings, "Scatter particle size %", existing.ScatterSize * 100, 10, 200);
             var scatterSizeJitter = Field(advancedSettings, "Scatter size variation %", existing.ScatterSizeJitter * 100, 0, 100);
+            var stipple = Switch(advancedSettings, "Non-overlapping stipple", existing.NonOverlappingStipple);
+            var hueJitter = Field(advancedSettings, "Hue variation ±°", existing.HueJitter, 0, 180, 1);
+            ToolTip.SetTip(stipple, "Space out the base dabs so their footprints do not overlap during one stroke.");
+            ToolTip.SetTip(hueJitter, "Shift each dab’s hue by a seeded amount up to this number of degrees.");
             var outline = Field(advancedSettings, "Outline width %", existing.Outline * 100, 0, 95);
             var swap = Switch(advancedSettings, "Swap outline and fill colors", existing.SwapOutlineColors);
             var materials = new BrushLabMaterialEditor(window, values.Materials, values.MaterialOrder,
                 doc == null ? null : merged => BrushLabMaterialEditor.Capture(doc, merged));
             var passes = new BrushLabPassEditor(existing.Passes);
+            var texture = new BrushLabTextureEditor(window, existing.PaperTexture);
             if (passes.Content is Expander expander) expander.IsExpanded = true;
 
 
@@ -615,6 +620,7 @@ namespace PaintClone
                     new TabItem { Header = "Dynamics", Content = new ScrollViewer { Content = advancedPanel } },
                     new TabItem { Header = "Materials", Content = new ScrollViewer { Content = materials.Content } },
                     new TabItem { Header = "Stroke passes", Content = new ScrollViewer { Content = passes.Content } },
+                    new TabItem { Header = "Paper texture", Content = new ScrollViewer { Content = texture.Content } },
                 },
             };
 
@@ -660,7 +666,9 @@ namespace PaintClone
                     EndTaper: Pct(endTaper), EndTaperLength: (float)(endLength.Value ?? 2.5m),
                     SpeedWidth: Pct(speedWidth), SpeedOpacity: Pct(speedOpacity), SpeedSpacing: Pct(speedSpacing),
                     ScatterSize: Pct(scatterSize, 100), ScatterSizeJitter: Pct(scatterSizeJitter),
-                    Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read()) : null,
+                    Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read(),
+                    NonOverlappingStipple: stipple.IsChecked == true, HueJitter: (float)(hueJitter.Value ?? 0),
+                    PaperTexture: texture.Read()) : null,
                 EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true);
 
             bool pending = false, closed = false;
@@ -685,6 +693,11 @@ namespace PaintClone
                 }, DispatcherPriority.Background);
             }
             materials.Changed += QueueRefresh;
+            texture.Changed += () =>
+            {
+                if (texture.Read() != null) enableAdvanced.IsChecked = true;
+                QueueRefresh();
+            };
             passes.Changed += () =>
             {
                 if (passes.Read() is { Length: > 0 }) enableAdvanced.IsChecked = true;

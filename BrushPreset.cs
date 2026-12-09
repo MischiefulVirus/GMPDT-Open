@@ -12,7 +12,8 @@ namespace PaintClone
         float? PressureCurve = null, float MinimumWidth = .05f, float MinimumOpacity = 0f, float Flow = 1f,
         float EndTaper = 0f, float EndTaperLength = 2.5f, float SpeedWidth = 0f, float SpeedOpacity = 0f,
         float SpeedSpacing = 0f, float ScatterSize = 1f, float ScatterSizeJitter = 0f,
-        float Outline = 0f, bool SwapOutlineColors = false, BrushPass[] Passes = null)
+        float Outline = 0f, bool SwapOutlineColors = false, BrushPass[] Passes = null,
+        bool NonOverlappingStipple = false, float HueJitter = 0f, BrushPaperTexture PaperTexture = null)
     {
         internal BrushAdvancedSettings Normalize() => this with
         {
@@ -26,13 +27,45 @@ namespace PaintClone
             SpeedSpacing = Limit(SpeedSpacing, -1, 1, 0), ScatterSize = Limit(ScatterSize, .1f, 2f, 1),
             ScatterSizeJitter = Limit(ScatterSizeJitter, 0, 1, 0),
             Outline = Limit(Outline, 0, .95f, 0), Passes = BrushPass.Normalize(Passes),
+            HueJitter = Limit(HueJitter, 0, 180, 0), PaperTexture = PaperTexture?.Normalize(),
         };
 
         internal static bool Equivalent(BrushAdvancedSettings a, BrushAdvancedSettings b)
         {
             if (a == null || b == null) return a == b;
-            return (a with { Passes = null }) == (b with { Passes = null }) &&
-                (a.Passes ?? Array.Empty<BrushPass>()).SequenceEqual(b.Passes ?? Array.Empty<BrushPass>());
+            return (a with { Passes = null, PaperTexture = null }) == (b with { Passes = null, PaperTexture = null }) &&
+                (a.Passes ?? Array.Empty<BrushPass>()).SequenceEqual(b.Passes ?? Array.Empty<BrushPass>()) &&
+                BrushPaperTexture.Equivalent(a.PaperTexture, b.PaperTexture);
+        }
+
+        private static float Limit(float value, float min, float max, float fallback) =>
+            float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+    }
+
+    public enum BrushTextureBlend { Mask, Multiply, Overlay }
+
+    /// <summary>Local paper texture, tiled in document pixels under the brush pigment.</summary>
+    public sealed record BrushPaperTexture(BrushMaterial Tile, float Scale = 1f, float Strength = 1f,
+        float MinimumDepth = 0f, BrushTextureBlend Blend = BrushTextureBlend.Mask, bool RandomOffset = false)
+    {
+        internal BrushPaperTexture Normalize()
+        {
+            BrushMaterial.Validate(new[] { Tile });
+            return this with
+            {
+                Scale = Limit(Scale, .25f, 20, 1), Strength = Limit(Strength, 0, 1, 1),
+                MinimumDepth = Limit(MinimumDepth, 0, 1, 0),
+                Blend = Enum.IsDefined(typeof(BrushTextureBlend), Blend) ? Blend : BrushTextureBlend.Mask,
+            };
+        }
+
+        internal static bool Equivalent(BrushPaperTexture a, BrushPaperTexture b)
+        {
+            if (a == null || b == null) return a == b;
+            if ((a with { Tile = null }) != (b with { Tile = null })) return false;
+            if (a.Tile == null || b.Tile == null) return a.Tile == b.Tile;
+            return a.Tile.Width == b.Tile.Width && a.Tile.Height == b.Tile.Height &&
+                a.Tile.Tint == b.Tile.Tint && a.Tile.Rgba.AsSpan().SequenceEqual(b.Tile.Rgba);
         }
 
         private static float Limit(float value, float min, float max, float fallback) =>
@@ -203,7 +236,7 @@ namespace PaintClone
         };
 
         internal bool RequiresDabs => Tip != null || Materials is { Length: > 0 } || Scatter > 0
-            || Advanced is { Flow: < 1 };
+            || Advanced is { Flow: < 1 } or { NonOverlappingStipple: true } or { HueJitter: > 0 };
         internal static BrushPreset Load(string path)
         {
             if (new FileInfo(path).Length > 2 * 1024 * 1024) throw new InvalidDataException("Brush file is too large.");

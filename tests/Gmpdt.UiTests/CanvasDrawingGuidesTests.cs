@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #nullable enable
+using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -124,6 +126,75 @@ public sealed class CanvasDrawingGuidesTests
         }
         finally { window.Close(); }
     }
+
+    [Fact]
+    public void GuidePresetScalesPositionsAndDoesNotOverwriteDuplicateOrCorruptData()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "gmpdt-guides-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var original = new CanvasDrawingGuides { Snap = false, ShowScale = true, Dpi = 300, Unit = CanvasRulerUnit.Inches };
+            original.Add(CanvasGuideKind.Horizontal, new SD.PointF(80, 50));
+            original.Add(CanvasGuideKind.Vertical, new SD.PointF(20, 200));
+            original.Add(CanvasGuideKind.VanishingPoint, new SD.PointF(-100, 270));
+            var store = new DrawingGuideProfileStore(path);
+            var preset = DrawingGuideProfile.Capture("Scene A", original, 100, 200);
+            store.Add(preset);
+            Assert.Throws<InvalidOperationException>(() => store.Add(preset with { Name = "scene a" }));
+            var reopened = Assert.Single(new DrawingGuideProfileStore(path).List());
+            var other = new CanvasDrawingGuides();
+            reopened.ApplyTo(other, 200, 400);
+            Assert.False(other.Snap);
+            Assert.True(other.ShowScale);
+            Assert.Equal(CanvasRulerUnit.Inches, other.Unit);
+            Assert.Equal(300, other.Dpi);
+            Assert.Equal(new SD.PointF(0, 100), other.Items[0].Position);
+            Assert.Equal(new SD.PointF(40, 0), other.Items[1].Position);
+            Assert.Equal(new SD.PointF(-200, 540), other.Items[2].Position);
+            Assert.True(store.Remove("scene a"));
+            Assert.Empty(store.List());
+            File.WriteAllText(path, "{not-json}");
+            Assert.Throws<System.Text.Json.JsonException>(() => store.Add(preset));
+            Assert.Equal("{not-json}", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public async Task GuidePresetDialogSavesAndReappliesWithoutChangingArtworkOrHistory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "gmpdt-guides-ui-" + Guid.NewGuid().ToString("N") + ".json");
+        var window = new MainWindow { GuideProfileStore = new DrawingGuideProfileStore(path) };
+        window.Show();
+        try
+        {
+            var document = window.FindControl<DocumentView>("View")!.Document;
+            var state = window.ActiveDrawingGuides!;
+            int history = document.HI;
+            state.Add(CanvasGuideKind.Horizontal, new SD.PointF(0, 64));
+            var show = window.ShowDrawingGuideProfiles();
+            var dialog = Assert.Single(window.OwnedWindows);
+            Field<TextBox>(dialog, "Guide preset name").Text = "Thumbnail";
+            ClickButton(dialog, "Save Current Guides");
+            Assert.Equal("Thumbnail", Field<ListBox>(dialog, "Saved guide presets").SelectedItem);
+            ClickButton(dialog, "Close");
+            await show;
+            state.Items.Clear();
+            show = window.ShowDrawingGuideProfiles();
+            dialog = Assert.Single(window.OwnedWindows);
+            Field<ListBox>(dialog, "Saved guide presets").SelectedItem = "Thumbnail";
+            ClickButton(dialog, "Apply");
+            await show;
+            Assert.Equal(64, Assert.Single(state.Items).Position.Y);
+            Assert.False(document.Dirty);
+            Assert.Equal(history, document.HI);
+        }
+        finally { window.Close(); File.Delete(path); }
+    }
+
+    private static void ClickButton(Window dialog, string label) =>
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == label)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static T Field<T>(Window dialog, string name) where T : Control =>
         dialog.GetVisualDescendants().OfType<T>().Single(control => AutomationProperties.GetName(control) == name);
