@@ -1,54 +1,26 @@
-name: Windows release
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Legacy WinForms build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: windows-release-${{ github.sha }}
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  release:
+  legacy:
+    if: github.ref == 'refs/tags/legacy-winforms'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build Windows executables and portable ZIP
+      - name: Build the preserved WinForms source
         shell: pwsh
         run: ./Build-Release.ps1
-      - name: Create reviewable GitHub release draft
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "build-$env:GITHUB_SHA"
-          $short = $env:GITHUB_SHA.Substring(0, 7)
-          $assets = @('dist/GMPDT.exe', 'dist/GMPDT-win-x64.zip', 'dist/GMPDT-source.zip',
-            'dist/GMPDT-notices.zip', 'dist/SHA256SUMS.txt', 'dist/LICENSE')
-          $existing = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host "Release already exists for $tag."
-            exit 0
-          }
-          $notes = @"
-          Windows x64 build from commit $env:GITHUB_SHA.
-
-          - GMPDT.exe runs the editor. The portable ZIP also includes the local MCP bridge and plugin starter.
-          - Install the Windows x64 .NET 10 Desktop Runtime (10.0.15 or later) from https://dotnet.microsoft.com/download/dotnet/10.0.
-          - This Windows release supports OpenRaster, PNG, JPEG, BMP, GIF, and TIFF. The Magick.NET-based extra codecs are excluded.
-          - GMPDT-source.zip identifies the exact project source and build scripts used for the binary.
-          - GMPDT-notices.zip contains project and third-party notices. Verify downloads with SHA256SUMS.txt.
-
-          See docs/LICENSING.md for the project and dependency license terms.
-          "@
-          $notesPath = Join-Path $env:RUNNER_TEMP "gmpdt-release-$short.md"
-          Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
-          gh release create $tag @assets --draft --target $env:GITHUB_SHA --title "GMPDT $short" --notes-file $notesPath --repo $env:GITHUB_REPOSITORY
-          if ($LASTEXITCODE -ne 0) { throw 'Could not create the Windows release draft.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gmpdt-legacy-winforms
+          path: dist/*
+          if-no-files-found: error

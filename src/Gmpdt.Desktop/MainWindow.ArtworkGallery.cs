@@ -75,7 +75,7 @@ namespace PaintClone
             foreach (var path in Directory.EnumerateFiles(directory, "*", options))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!ArtworkGalleryExtensions.Contains(Path.GetExtension(path))) continue;
+                if (!ArtworkGalleryExtensions.Contains(Path.GetExtension(path)) || !DocumentIo.CanOpen(path)) continue;
                 sorted.Add(Path.GetFileName(path));
                 if (sorted.Count > ArtworkGalleryLimit) sorted.Remove(sorted.Max);
             }

@@ -8,11 +8,16 @@ namespace PaintClone
     /// <summary>Public document loading/saving surface for the Linux desktop front end.</summary>
     public static class DocumentIo
     {
+#if PORTABLE_AVALONIA_CODECS
+        public const string OpenPatterns = "*.ora;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.webp";
+        public const string SavePatterns = "*.ora;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
+#else
         public const string OpenPatterns =
             "*.ora;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.qoi;*.dds;*.tga;*.psd;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pnm;*.pcx";
 
         public const string SavePatterns =
             "*.ora;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.avif;*.jxl;*.qoi;*.tga;*.jp2;*.dds";
+#endif
 
         public static bool CanOpen(string path) =>
             path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) || ImageCodecs.CanOpen(path);

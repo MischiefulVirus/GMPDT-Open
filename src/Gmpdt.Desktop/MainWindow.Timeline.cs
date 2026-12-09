@@ -13,7 +13,11 @@ using Avalonia.Platform.Storage;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
+#if MAGICK_CODECS
 using ImageMagick;
+#else
+using SkiaSharp;
+#endif
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
 using AvaloniaBitmap = Avalonia.Media.Imaging.Bitmap;
@@ -142,14 +146,15 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// Reads every frame and per-frame delay from a GIF using the in-process
-        /// ImageMagick codec (no external tools) and appends it to the timeline.
+        /// Reads every frame and per-frame delay from a GIF using the
+        /// selected in-process codec and appends them to the timeline.
         /// </summary>
         public static int ImportGif(string path, AnimationTimeline timeline)
         {
             if (timeline == null) throw new ArgumentNullException(nameof(timeline));
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose a GIF to import.", nameof(path));
 
+#if MAGICK_CODECS
             using var images = new MagickImageCollection();
             images.Read(path);
             if (images.Count > 1) images.Coalesce();
@@ -179,6 +184,47 @@ namespace PaintClone
             {
                 foreach (var frame in decoded) frame.Image.Dispose();
             }
+#else
+            using var codec = SKCodec.Create(path);
+            if (codec == null || codec.EncodedFormat != SKEncodedImageFormat.Gif)
+                throw new InvalidDataException("Choose a valid GIF to import.");
+            int count = Math.Max(1, codec.FrameCount);
+            if (timeline.Count + count > MaxFrames)
+                throw new InvalidOperationException($"The timeline can hold {MaxFrames} frames.");
+            int width = codec.Info.Width, height = codec.Info.Height;
+            if (width is < 1 or > MaxSide || height is < 1 or > MaxSide ||
+                (long)width * height * (timeline.Count + count) > MaximumPixels)
+                throw new InvalidDataException("The animated GIF exceeds the timeline's image size or memory limit.");
+            if (timeline.Count != 0 && timeline[0].Image.Size != new SD.Size(width, height))
+                throw new InvalidOperationException("All timeline frames must have the same dimensions.");
+
+            var frameInfo = codec.FrameInfo;
+            // Stage decoded frames. A decode error must leave the original timeline untouched.
+            var decoded = new List<Frame>(count);
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var bitmap = new SD.Bitmap(width, height);
+                    using var frame = bitmap.Pixels.PeekPixels();
+                    var result = codec.GetPixels(frame.Info, frame.GetPixels(), frame.RowBytes, new SKCodecOptions(i));
+                    if (result != SKCodecResult.Success)
+                    {
+                        bitmap.Dispose();
+                        throw new InvalidDataException($"Could not decode GIF frame {i + 1}.");
+                    }
+                    int delay = frameInfo.Length > i ? frameInfo[i].Duration : DefaultDelay;
+                    decoded.Add(new Frame(bitmap, ClampDelay(delay)));
+                }
+                timeline.frames.AddRange(decoded);
+                return count;
+            }
+            catch
+            {
+                foreach (var frame in decoded) frame.Image.Dispose();
+                throw;
+            }
+#endif
         }
 
         private static int ClampDelay(int delay) => Math.Clamp(delay, MinimumDelay, MaximumDelay);

@@ -31,6 +31,13 @@ This repository starts from a clean snapshot of the reviewed source. The develop
 
 The release profile uses Windows codecs for PNG, JPEG, BMP, GIF, and TIFF, alongside GMPDT's OpenRaster workflow. It omits Magick.NET and its native delegates. The official release script checks the dependency graph and tests the packaged editor and bridge before creating the ZIP.
 
+The unified Avalonia distribution likewise compiles and restores with
+`EnableMagickCodecs=false` rather than stripping files from a development binary. Its portable
+PNG/JPEG/BMP/WebP and GIF paths, OpenRaster, and standalone CMYK TIFF export do not depend on
+Magick.NET. The candidate packages collect version-specific dependency attribution from their
+resolved NuGet graphs, include the corresponding source archive, and check the extracted editor
+and bridge before they are eligible for release review.
+
 The opt-in development profile uses Magick.NET 15.1.1. Its Windows native DLL includes statically linked delegates with licenses including LGPL and identifies its ImageMagick version as 7.1.2-36. Distributing that profile requires the applicable attribution and license texts, relevant corresponding source, and an LGPL-compliant library replacement or relinking mechanism. The pinned version is also affected by upstream security advisories. The historical vendor notice is retained for reference with this optional source configuration. [LGPL 2.1, section 6](https://opensource.org/license/lgpl-2-1) · [LGPLv3, section 4](https://opensource.org/license/lgpl-3-0) · [ImageMagick advisory](https://github.com/ImageMagick/ImageMagick/security/advisories/GHSA-5gg9-p566-q4cg)
 
 The Windows releases use the separately installed Microsoft .NET 10 Desktop Runtime. They contain the .NET application host and application code. The Windows runtime binaries covered by Microsoft's .NET Library License or Windows SDK License are supplied by Microsoft with the runtime. [Microsoft's Windows .NET licensing information](https://github.com/dotnet/core/blob/main/license-information-windows.md)

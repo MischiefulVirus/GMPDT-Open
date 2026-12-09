@@ -1,48 +1,37 @@
-# Unified Avalonia editor: Windows and Linux QA builds
+# Unified GMPDT release candidate
 
-The same `src/Gmpdt.Desktop/Gmpdt.Desktop.csproj`, canvas, and document engine build for both
-`win-x64` and `linux-x64`. The **Avalonia Windows and Linux preview** workflow on
-`linux-port` runs the shared headless tests on both host platforms. Portable QA archives are only built
-after a manual workflow run; a normal push only uploads test results. The
-current WinForms build and release workflows remain the Windows reference. A green headless
-run checks the shared code, not native dialogs, clipboard, IME, drag-and-drop, or visual parity.
+The same Avalonia project (`src/Gmpdt.Desktop/Gmpdt.Desktop.csproj`) builds for Windows x64
+and Linux x64. Install the **.NET 10 Runtime (10.0.15 or later)** for your platform. The packages do not require
+the Windows Desktop Runtime or the .NET SDK. Fully extract the archive before launching.
 
-## Try an Actions artifact
+- **Windows:** run `GMPDT.exe`; the MCP bridge is in `mcp/GMPDT.Mcp.exe`.
+- **Linux:** run `./GMPDT`; the MCP bridge is in `mcp/GMPDT.Mcp`. The default backend is
+  selected by Avalonia. Opt into native Wayland with `GMPDT_BACKEND=wayland ./GMPDT` inside
+  an active Wayland session. If the runtime was installed in `~/.dotnet` instead of system-wide,
+  use `DOTNET_ROOT="$HOME/.dotnet" ./GMPDT`. Linux needs standard native display, graphics and font libraries.
 
-Download and fully extract the inner ZIP for Windows or the inner tar.gz for Linux. Use an
-x64 operating system with the **.NET 10 Runtime** installed. This preview does not require
-WinForms or the Windows Desktop Runtime; it does require the platform's ordinary desktop
-and native graphics libraries. Keep the surrounding DLLs in the same folder as the launcher.
+The published launchers use the same managed DLL, whose internal name is currently
+`GMPDT.Linux.dll` on both platforms. Leave the bundled files alongside the launchers.
 
-- **Windows:** launch `GMPDT.exe`. The Windows apphost is renamed in the archive only. The
-  managed assembly is still `GMPDT.Linux.dll`, and the old WinForms build remains separate.
-- **Linux:** launch `./GMPDT.Linux` or `dotnet GMPDT.Linux.dll`. The tar archive preserves
-  the launcher's executable bit. Linux uses its normal Avalonia backend by default. Set
-  `GMPDT_BACKEND=wayland` in an active Wayland session to opt in to the native Wayland path.
+## Candidate gate and handoff
 
-The short-lived CI archives are editor-only, not installers or GitHub Release assets.
-They are for testing the shared editor and the ORA/PNG/JPEG/BMP workflows. They intentionally
-exclude **Magick.NET native delegates** from the development dependency graph. GIF/TIFF
-encoding and other operations that use those delegates may fail; their menu entries can
-still appear. This is a packaging limitation, not a claim of file-format parity. The
-headless tests run before that exclusion, against the normal development dependencies.
+The **Unified GMPDT Windows and Linux** workflow produces two independently tested packages
+from the same commit, with build provenance, dependency notices, a matching source archive,
+and SHA-256 checksums. There is no automatic upload to a public GitHub Release. For a public
+release, review both successful jobs and compare the two embedded commit identifiers,
+assemble one set of downloads from those outputs, verify checksums, then create and review
+the release draft. Never change a checksum without rebuilding the relevant package.
 
-Each archive identifies its exact commit and includes matching first-party source and
-the repository's notices. Do not promote these developer artifacts to a public release.
-Before shipping a unified installer, verify full native workflows on both OSes and complete
-a release-specific review of licensing and redistribution for the dependency graph. See
-[licensing](LICENSING.md) and the [WinForms parity ledger](WINFORMS-PARITY.md).
+The packages use a portable profile built with `-p:EnableMagickCodecs=false`, not a modified
+developer publish with files removed. PNG, JPEG, BMP, WebP, GIF and OpenRaster workflows use
+built-in codecs; some operations are import-only. The standalone CMYK TIFF export is
+independent. General TIFF and optional developer-format imports are not part of this
+distribution. A green package smoke verifies the extracted editor and actual MCP bridge on
+both hosted platforms, not full native dialog, clipboard, drag-and-drop or visual parity.
 
-## Build or test from source
+WinForms reference: [legacy source](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms)
+and [legacy Windows downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).
+Existing releases and history are retained; the legacy Windows-only workflow no longer
+drafts releases on a push to main.
 
-On the target operating system, from the repository root:
-
-```text
-dotnet test tests/Gmpdt.UiTests/Gmpdt.UiTests.csproj -c Release
-dotnet publish src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release -r win-x64 --self-contained false
-dotnet publish src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release -r linux-x64 --self-contained false
-```
-
-Choose the matching publish line for your OS. These local developer publishes restore the
-full dependency graph and retain the original `GMPDT.Linux` apphost name. The test results
-and commercial release workflows are independent from these developer builds.
+See also [MCP setup](MCP.md), [licensing](LICENSING.md), and the [parity ledger](WINFORMS-PARITY.md).

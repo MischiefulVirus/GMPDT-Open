@@ -14,10 +14,16 @@ namespace PaintClone
 {
     internal static class ImageCodecs
     {
+#if PORTABLE_AVALONIA_CODECS
+        const string RasterPatterns = "*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif" + ExtraPatterns;
+        const string TiffFilter = "";
+#else
         const string RasterPatterns = "*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff" + ExtraPatterns;
+        const string TiffFilter = "|TIFF image|*.tif";
+#endif
         internal const string ImportFilter = "Images|" + RasterPatterns + "|All files|*.*";
         internal const string OpenFilter = "Images|" + RasterPatterns + ";*.ora|All files|*.*";
-        internal const string SaveFilter = "Layered image (OpenRaster)|*.ora|PNG image|*.png|JPEG image|*.jpg|BMP image|*.bmp|GIF image|*.gif|TIFF image|*.tif" + ExtraSaveFilter;
+        internal const string SaveFilter = "Layered image (OpenRaster)|*.ora|PNG image|*.png|JPEG image|*.jpg|BMP image|*.bmp|GIF image|*.gif" + TiffFilter + ExtraSaveFilter;
 
 #if MAGICK_CODECS
         const string ExtraPatterns = ";*.dib;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.j2k;*.qoi;*.dds;*.tga;*.psd;*.psb;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pam;*.pnm;*.pcx;*.xbm;*.xpm";
@@ -31,13 +37,21 @@ namespace PaintClone
             [".exr"]="Exr", [".hdr"]="Hdr", [".pbm"]="Pbm", [".pgm"]="Pgm", [".ppm"]="Ppm",
             [".pam"]="Pam", [".pnm"]="Pnm", [".pcx"]="Pcx", [".xbm"]="Xbm", [".xpm"]="Xpm"
         };
+#elif PORTABLE_AVALONIA_CODECS
+        const string ExtraPatterns = ";*.webp";
+        const string ExtraSaveFilter = "|WebP image|*.webp";
 #else
         const string ExtraPatterns = "";
         const string ExtraSaveFilter = "";
 #endif
 
         internal static bool CanSave(string extension) => extension.ToLowerInvariant() is
-            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff"
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif"
+#if PORTABLE_AVALONIA_CODECS
+            or ".webp"
+#else
+            or ".tif" or ".tiff"
+#endif
 #if MAGICK_CODECS
             or ".webp" or ".ico" or ".avif" or ".jxl" or ".qoi" or ".tga" or ".jp2" or ".dds"
 #endif
@@ -116,6 +130,9 @@ namespace PaintClone
                 image.Save(path, extension == ".png" ? ImageFormat.Png : extension == ".gif" ? ImageFormat.Gif : ImageFormat.Tiff);
                 return;
             }
+#if PORTABLE_AVALONIA_CODECS
+            if (extension == ".webp") image.SaveWebP(path);
+#endif
 #if MAGICK_CODECS
             using var png = new MemoryStream();
             image.Save(png, ImageFormat.Png);

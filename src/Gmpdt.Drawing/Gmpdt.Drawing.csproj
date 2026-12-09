@@ -13,11 +13,20 @@
     <NoWarn>$(NoWarn);CS0618;CA1416</NoWarn>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(EnableMagickCodecs)' != 'false'">
+    <DefineConstants>$(DefineConstants);MAGICK_CODECS</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EnableMagickCodecs)' == 'false'">
+    <DefineConstants>$(DefineConstants);PORTABLE_AVALONIA_CODECS</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="GMPDT.Linux" />
+    <InternalsVisibleTo Include="PaintClone.Core" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" Condition="'$(EnableMagickCodecs)' != 'false'" />
   </ItemGroup>
 
 </Project>

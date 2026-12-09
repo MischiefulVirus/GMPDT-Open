@@ -1335,9 +1335,11 @@ namespace PaintClone
             new FilePickerFileType("JPEG image") { Patterns = new[] { "*.jpg", "*.jpeg" } },
             new FilePickerFileType("BMP image") { Patterns = new[] { "*.bmp" } },
             new FilePickerFileType("GIF image") { Patterns = new[] { "*.gif" } },
-            new FilePickerFileType("TIFF image") { Patterns = new[] { "*.tif", "*.tiff" } },
             new FilePickerFileType("WebP image") { Patterns = new[] { "*.webp" } },
+#if MAGICK_CODECS
+            new FilePickerFileType("TIFF image") { Patterns = new[] { "*.tif", "*.tiff" } },
             new FilePickerFileType("Other formats") { Patterns = new[] { "*.avif", "*.jxl", "*.qoi", "*.tga", "*.jp2", "*.dds", "*.ico" } },
+#endif
         };
 
         private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)

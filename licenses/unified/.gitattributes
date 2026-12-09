@@ -1,0 +1,3 @@
+# Preserve verbatim formatting of upstream redistribution notices.
+Avalonia-12.2.1-NOTICE.md -whitespace
+dotnet-apphost-10.0.15-THIRD-PARTY-NOTICES.txt -whitespace

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+#if MAGICK_CODECS
 using System.Globalization;
+using ImageMagick;
+#endif
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -8,7 +11,6 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using ImageMagick;
 using SkiaSharp;
 using SD = System.Drawing;
 
@@ -169,6 +171,7 @@ namespace PaintClone
                 return new SD.Bitmap(data);
             }
 
+#if MAGICK_CODECS
             string format = extension.ToLower(CultureInfo.InvariantCulture) switch
             {
                 ".dib" => "Dib", ".avif" => "Avif", ".heic" or ".heif" => "Heic",
@@ -192,6 +195,9 @@ namespace PaintClone
             image.ColorSpace = ColorSpace.sRGB;
             using var normalized = new MemoryStream(image.ToByteArray(MagickFormat.Png32), writable: false);
             return new SD.Bitmap(normalized);
+#else
+            throw new InvalidDataException("The downloaded data is not a supported raster image.");
+#endif
         }
 
         private static void ValidateSize(long width, long height)

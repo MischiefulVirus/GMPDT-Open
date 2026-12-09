@@ -6,8 +6,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <DefineConstants>$(DefineConstants);MAGICK_CODECS</DefineConstants>
     <NoWarn>$(NoWarn);CS0618;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EnableMagickCodecs)' != 'false'">
+    <DefineConstants>$(DefineConstants);MAGICK_CODECS</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EnableMagickCodecs)' == 'false'">
+    <DefineConstants>$(DefineConstants);PORTABLE_AVALONIA_CODECS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -55,6 +62,6 @@
     <InternalsVisibleTo Include="Gmpdt.UiTests" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <ProjectReference Include="../../PluginSdk/PaintClone.PluginSdk.csproj" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" Condition="'$(EnableMagickCodecs)' != 'false'" />
   </ItemGroup>
 </Project>

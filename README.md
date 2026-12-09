@@ -1,32 +1,33 @@
 # GMPDT
 
-GMPDT is a Windows raster graphics editor with a local [Model Context Protocol](https://modelcontextprotocol.io/) bridge. Paint by hand or let an MCP client create canvases, edit layers, run effects, inspect pixels, and export artwork through the same editor. The .NET plugin SDK lets developers add effects that appear in the editor and in MCP.
+GMPDT is a raster graphics editor for Windows and Linux. Both platforms use the
+same Avalonia editor, canvas, effects, and document engine. Work by hand or use
+the local [Model Context Protocol](https://modelcontextprotocol.io/) bridge to
+create canvases, edit layers, run effects, inspect pixels, and export artwork.
 
-[![Windows verification](https://github.com/MischiefulVirus/GMPDT-Open/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/MischiefulVirus/GMPDT-Open/actions/workflows/windows-ci.yml)
-[![Windows release](https://github.com/MischiefulVirus/GMPDT-Open/actions/workflows/windows-release.yml/badge.svg)](https://github.com/MischiefulVirus/GMPDT-Open/actions/workflows/windows-release.yml)
+[![Unified Windows and Linux checks](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml/badge.svg)](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
 
-- Paint with customizable brushes, editable text and shapes, selections, blend modes, and layered OpenRaster projects.
-- Use Direct3D 11 acceleration for supported effects and gradient previews, with CPU fallbacks. Try procedural filters, glitch effects, dithering, and the Denpa collection.
-- Use 53 MCP tools for editing, inspection, export, and palette management. Build custom filters or generators with the plugin SDK.
-- [Read the editor guide](docs/PAINTCLONE-GUIDE.md) or browse the [full feature reference](docs/REFERENCE.md).
+- Paint with customizable brushes, editable text and shapes, selections, blend modes, and OpenRaster layers.
+- Use procedural filters, glitch effects, dithering, timeline animation, and 53 local MCP commands.
+- Build custom effects with the .NET plugin SDK. See the [editor guide](docs/PAINTCLONE-GUIDE.md) and [feature reference](docs/REFERENCE.md).
 
-## Linux build
+## Downloads
 
-The `linux-port` branch contains a native Linux editor (Avalonia + SkiaSharp, no Wine or GDI+). It
-builds from the same engine sources and includes a headless UI test suite and MCP automation over a
-Unix domain socket. See [Linux port notes](docs/LINUX-PORT.md) for architecture, verified features,
-build commands and current limitations.
+Choose the Windows or Linux x64 archive from an [official unified release](https://github.com/lowonopsec/GMPDT-Open/releases)
+when available. Until then, Windows and Linux release candidates are available through
+the [unified workflow](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml).
+Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) for your platform and
+fully extract the archive. Launch `GMPDT.exe` on Windows or `./GMPDT` on Linux.
+The same archive contains the bridge in `mcp/`. See [packaging and supported formats](docs/AVALONIA-PACKAGING.md).
 
-## Install on Windows
-
-Install Microsoft's [Windows x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) version 10.0.15 or later. Download **GMPDT-win-x64.zip** from [GitHub Releases](https://github.com/MischiefulVirus/GMPDT-Open/releases) and extract it. Run `GMPDT.exe`. The ZIP includes `GMPDT.Mcp.exe` and a plugin starter. The standalone `GMPDT.exe` asset runs the editor. See each release's checksums and matching source archive.
-
-The Windows release supports OpenRaster, PNG, JPEG, BMP, GIF, and TIFF. Local development builds can use the extended codec profile. See [build and codec options](docs/BUILD.md).
+The original Windows-only WinForms editor is preserved as [legacy source](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms)
+and [legacy downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).
+Those are separate from the unified application and the original source remains in this repository.
 
 ## Connect an MCP client
 
 1. Start GMPDT and enable **Automation → Enable local MCP control**.
-2. Configure your client to launch the absolute path to `GMPDT.Mcp.exe` as a local stdio server.
+2. Configure your client to launch the packaged bridge (`mcp/GMPDT.Mcp.exe` on Windows or `mcp/GMPDT.Mcp` on Linux) by absolute path. Pass the editor's explicit PID with `--pid`.
 3. Call `get_state` before editing. Start with a scratch image and export to an explicit local path.
 
 For Qoder IDE, open **Settings → MCP → My Servers → Add** and use the following configuration. Open a project and use Agent mode. [Qoder MCP documentation](https://docs.qoder.com/user-guide/chat/model-context-protocol)
@@ -35,28 +36,26 @@ For Qoder IDE, open **Settings → MCP → My Servers → Add** and use the foll
 {
   "mcpServers": {
     "gmpdt": {
-      "command": "C:\\Tools\\GMPDT\\GMPDT.Mcp.exe",
-      "args": []
+      "command": "C:\\Tools\\GMPDT\\mcp\\GMPDT.Mcp.exe",
+      "args": ["--pid", "12345"]
     }
   }
 }
 ```
 
-Try asking an agent to create a scratch canvas, draw a gradient on a new layer, show a preview, and export a PNG to a path you specify. Or ask it to list Denpa effects, apply one to a duplicate layer, and sample the result. [Connection details and tool reference](docs/MCP.md)
+Replace `12345` with the editor's process ID. Try asking an agent to create a scratch canvas, draw a gradient on a new layer, show a preview, and export a PNG to a path you specify. Or ask it to list Denpa effects, apply one to a duplicate layer, and sample the result. [Connection details and tool reference](docs/MCP.md)
 
 ## Build and contribute
 
-On Windows with the .NET 10 SDK and PowerShell 7, run:
+With the .NET 10 SDK installed, from the repository root:
 
-```powershell
-dotnet restore PaintClone.csproj --locked-mode
-dotnet restore Mcp/PaintClone.Mcp.csproj --locked-mode
-dotnet build PaintClone.csproj -c Release --no-restore
-dotnet build Mcp/PaintClone.Mcp.csproj -c Release --no-restore
-pwsh ./tests/McpSmoke.ps1
+```sh
+dotnet test tests/Gmpdt.UiTests/Gmpdt.UiTests.csproj -c Release
+dotnet build src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release
 ```
 
-See the [build and release guide](docs/BUILD.md), [plugin SDK guide](docs/PAINTCLONE-PLUGIN-SDK.md), [contribution guide](CONTRIBUTING.md), and [roadmap](ROADMAP.md).
+See [packaging](docs/AVALONIA-PACKAGING.md), [contributing](CONTRIBUTING.md), and
+[building the legacy version](docs/BUILD.md).
 
 ## Project history
 

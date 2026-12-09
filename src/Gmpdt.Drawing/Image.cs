@@ -4,7 +4,9 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+#if MAGICK_CODECS
 using ImageMagick;
+#endif
 using SkiaSharp;
 
 namespace System.Drawing.Imaging
@@ -95,6 +97,7 @@ namespace System.Drawing
         internal static SKBitmap Decode(byte[] data)
         {
             var decoded = SKBitmap.Decode(data);
+#if MAGICK_CODECS
             if (decoded == null)
             {
                 try
@@ -109,6 +112,7 @@ namespace System.Drawing
                     throw new InvalidOperationException("The image could not be decoded by the native codec stack.", error);
                 }
             }
+#endif
             if (decoded == null) throw new InvalidOperationException("The image could not be decoded.");
             if (decoded.Width == 0 || decoded.Height == 0) throw new InvalidOperationException("The image is empty.");
 
@@ -277,9 +281,13 @@ namespace System.Drawing
             if (format.Equals(ImageFormat.Png)) EncodePng(stream, Pixels, 100);
             else if (format.Equals(ImageFormat.Jpeg)) EncodeJpeg(stream, Pixels, 90);
             else if (format.Equals(ImageFormat.Bmp)) BmpWriter.Write(stream, Pixels);
+#if MAGICK_CODECS
             else if (format.Equals(ImageFormat.Gif)) EncodeWithMagick(stream, Pixels, MagickFormat.Gif);
             else if (format.Equals(ImageFormat.Tiff)) EncodeWithMagick(stream, Pixels, MagickFormat.Tiff);
             else if (format.Equals(ImageFormat.Icon)) EncodeWithMagick(stream, Pixels, MagickFormat.Ico);
+#else
+            else if (format.Equals(ImageFormat.Gif)) PortableGifEncoder.Write(stream, Pixels);
+#endif
             else throw new NotSupportedException("Saving to " + format + " is not supported by the native codec layer.");
         }
 
@@ -295,8 +303,12 @@ namespace System.Drawing
             if (encoder.FormatID == ImageFormat.Jpeg.Guid) EncodeJpeg(stream, Pixels, (int)quality);
             else if (encoder.FormatID == ImageFormat.Png.Guid) EncodePng(stream, Pixels, (int)quality);
             else if (encoder.FormatID == ImageFormat.Bmp.Guid) BmpWriter.Write(stream, Pixels);
+#if MAGICK_CODECS
             else if (encoder.FormatID == ImageFormat.Gif.Guid) EncodeWithMagick(stream, Pixels, MagickFormat.Gif);
             else if (encoder.FormatID == ImageFormat.Tiff.Guid) EncodeWithMagick(stream, Pixels, MagickFormat.Tiff);
+#else
+            else if (encoder.FormatID == ImageFormat.Gif.Guid) PortableGifEncoder.Write(stream, Pixels);
+#endif
             else throw new NotSupportedException("The requested image encoder is not available.");
         }
 
@@ -325,6 +337,18 @@ namespace System.Drawing
             finally { flat.Dispose(); }
         }
 
+#if PORTABLE_AVALONIA_CODECS
+        internal void SaveWebP(string filename)
+        {
+            using var image = SKImage.FromBitmap(Pixels);
+            using var data = image.Encode(SKEncodedImageFormat.Webp, 100);
+            if (data == null) throw new NotSupportedException("The WebP encoder is unavailable.");
+            using var stream = File.Create(filename);
+            data.SaveTo(stream);
+        }
+#endif
+
+#if MAGICK_CODECS
         private static void EncodeWithMagick(Stream stream, SKBitmap bitmap, MagickFormat format)
         {
             byte[] png;
@@ -335,6 +359,7 @@ namespace System.Drawing
             if (format == MagickFormat.Gif) magick.ColorSpace = ColorSpace.sRGB;
             magick.Write(stream, format);
         }
+#endif
     }
 
     internal static class BmpWriter
