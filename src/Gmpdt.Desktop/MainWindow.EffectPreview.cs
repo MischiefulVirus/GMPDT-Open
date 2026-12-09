@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 
 namespace PaintClone
@@ -64,6 +65,7 @@ namespace PaintClone
             if (effect == null || effect.Run == null || effect.Special != null) return;
             lastEffect = effect;
             lastEffectValues = values != null ? (double[])values.Clone() : Array.Empty<double>();
+            RememberRecentEffect(effect);
             RepeatEffectStateChanged?.Invoke();
         }
 
@@ -189,6 +191,7 @@ namespace PaintClone
             var window = dialog.Window;
             var apply = dialog.Apply;
             var status = dialog.Status;
+            var showOriginal = AddEffectComparisonControl(window);
 
             bool closed = false;
             int version = 0;
@@ -200,6 +203,33 @@ namespace PaintClone
 
             bool StillValid() =>
                 EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot);
+
+            void DisplayReadyPreview()
+            {
+                if (showOriginal.IsChecked == true)
+                {
+                    view.ClearEditFrame();
+                    status.Text = "Preview ready. Showing original; Apply uses the effect.";
+                }
+                else
+                {
+                    ShowEffectPreviewFrame(document, layer, rendered, width, height);
+                    status.Text = "Preview ready";
+                }
+            }
+
+            showOriginal.IsCheckedChanged += (_, _) =>
+            {
+                if (closed) return;
+                // Never show the cached pixels for an older set of parameters. The
+                // matching worker will display the latest result if After is selected.
+                if (rendered == null || renderedVersion != version || !StillValid())
+                {
+                    view.ClearEditFrame();
+                    return;
+                }
+                DisplayReadyPreview();
+            };
 
             async Task PreviewLatest()
             {
@@ -229,8 +259,7 @@ namespace PaintClone
                     renderedValues = values;
                     renderedEffect = requestedEffect;
                     renderedVersion = requested;
-                    ShowEffectPreviewFrame(document, layer, result, width, height);
-                    status.Text = "Preview ready";
+                    DisplayReadyPreview();
                     apply.IsEnabled = true;
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -241,7 +270,8 @@ namespace PaintClone
                     if (!closed && requested == version)
                     {
                         apply.IsEnabled = false;
-                        if (captureEffect != null) view.ClearEditFrame();
+                        renderedVersion = -1;
+                        view.ClearEditFrame();
                         status.Text = "Preview failed: " + error.Message;
                     }
                 }
@@ -313,11 +343,34 @@ namespace PaintClone
             UpdateStatus();
         }
 
+        private static CheckBox AddEffectComparisonControl(Window window)
+        {
+            // Keep the comparison visible even on effects with a scrolling list of
+            // parameters. Standard checkbox focus/Space behavior avoids a modal
+            // shortcut conflicting with custom filter text or parameter editors.
+            var original = new CheckBox
+            {
+                Name = "EffectShowOriginal",
+                Content = "Show original (before)",
+                Margin = new Thickness(18, 6, 18, 0),
+            };
+            ToolTip.SetTip(original, "Compare the canvas before and after this effect. Apply always uses the latest effect preview.");
+            var parameters = (Control)window.Content;
+            window.Content = null;
+            var layout = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(original, Dock.Top);
+            layout.Children.Add(original);
+            layout.Children.Add(parameters);
+            window.Content = layout;
+            return original;
+        }
+
         private static int[] RenderEffectPixels(Effect effect, int[] source, int width, int height,
             double[] values, byte[] mask, bool alphaLock, CancellationToken cancellation)
         {
             // Hand every render a private copy so the captured source stays immutable even
             // if an effect writes into its input buffer.
+            using var backgroundEffect = EffectComputeContext.BeginBackgroundEffect();
             var result = Fx.RenderEffect(effect, (int[])source.Clone(), width, height, values, mask, cancellation);
             if (result == null || result.Length != source.Length)
                 throw new InvalidOperationException("The effect did not produce a full-size image.");
@@ -347,14 +400,14 @@ namespace PaintClone
                 return;
             }
 
-            using var rendered = Px.Make(width, height);
-            Px.Set(rendered, pixels);
             var previewLayers = new List<Layer>();
             try
             {
                 foreach (var current in document.Layers)
                 {
-                    var sample = CanvasViewport.Sample(current == layer ? rendered : current.Bmp, bounds, size);
+                    var sample = current == layer
+                        ? EffectPreviewArgbSampler.Sample(pixels, width, height, bounds, size)
+                        : CanvasViewport.Sample(current.Bmp, bounds, size);
                     previewLayers.Add(current.View(sample, bounds));
                 }
                 using var frame = Document.Compose(previewLayers, size.Width, size.Height);

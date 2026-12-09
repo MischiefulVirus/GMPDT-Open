@@ -111,6 +111,7 @@ namespace PaintClone
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
+            InitializeEffectDiscovery();
             InitializeCustomPixelFilterMenu();
             SyncPluginEffectMenu();
             PluginsRefreshed += () =>

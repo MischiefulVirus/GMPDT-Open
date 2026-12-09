@@ -129,14 +129,43 @@ text or shapes. Adjustments aren't ordinary raster layers. A transform that
 would cut pixels off the canvas may be rejected; move the objects inward or
 increase the canvas size, then try again.
 
+## Find and compare effects
+
+In a standard raster document, open **Effects → Find Effects…**. Search by
+name, category, or words from an effect's description. Try `glitch dct`, or
+choose a category to narrow the list. The finder includes adjustments and
+already enabled plug-ins. The original effects and adjustment menus still work.
+
+![Find Effects searching for glitch, with categories, Favorites, Recent, and Preview visible.](images/find-effects-glitch.png)
+
+- Turn on **Recent only** to reopen a successfully applied effect with fresh
+  defaults. Trying a preview and canceling does not add it. **Ctrl+F** stays
+  separate: it repeats the last effect with the exact accepted settings.
+- Select a result and choose **Add Favorite**. Turn on **Favorites only** to get
+  back to it, or choose **Remove Favorite** to unpin it. Favorites are saved
+  locally in your editor profile. They remember the effect, not slider settings.
+  A saved plug-in favorite may be unavailable while its plug-in is disabled.
+- Choose **Preview…** to try the selected effect on the canvas without changing
+  its layer. You can also use **↑/↓** and **Enter** from the search box or results.
+  Even a simple effect such as **Invert Colors** can preview from the finder; its
+  original menu command still applies immediately. A result labeled **Open Tool…**
+  opens that tool's own workflow instead.
+- In the preview dialog, turn on **Show original (before)** to see the canvas
+  without this pending effect. Clear it to see the latest render. Use **Tab** to
+  focus the checkbox and **Space** to toggle it. Changing parameters while looking
+  at the original still updates the preview in the background.
+- **Apply** uses the latest ready effect, even while the original is visible.
+  **Ctrl+Z** undoes the edit in one step. **Cancel** keeps your pixels and undo
+  history as they were.
+
+To work with a native 16-bit document, use the [precision tab's own controls](../HIGH-BIT-DEPTH.md).
+
 ## Exercise: turn Afterimage into a glitch variant
 
 1. Open your Afterimage copy. Select **Highlights** and choose
    **Layers → Duplicate Layer** (**Ctrl+Shift+D**).
-2. Choose a filter from **Effects**. For a glitch piece, try the **Denpa** or
-   **Glitch** section. An effect with parameters previews on the canvas; change
-   a value, compare, and accept only the version you want. Some simple effects
-   apply immediately, so keep the duplicate.
+2. Open **Effects → Find Effects…** and try **Denpa** or **Glitch**. Compare the
+   duplicate using **Show original (before)**, then choose **Apply**.
 3. Lower the duplicate's opacity in the Layers panel, or try a different
    blending mode in **Layer Properties** (**F4**).
 4. To keep a supported effect editable, instead choose **Layers → Illustration
@@ -152,3 +181,5 @@ channels, adjust sliders, and save a local preset without writing a plugin.
 Individual effects and parameter ranges are listed in the
 [effect reference](../REFERENCE.md). To use another app, see
 [RGB PSD interchange limits](../LAYERED-PSD.md).
+
+Testing a candidate? See [how to reproduce and share effect workflow results](../EFFECT-WORKFLOW-VERIFICATION.md).

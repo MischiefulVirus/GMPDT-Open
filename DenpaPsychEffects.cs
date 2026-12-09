@@ -698,6 +698,17 @@ namespace PaintClone
                 return (int[])source.Clone();
             var accelerated = GpuEffects.TryResizePremultiplied(source, sourceWidth, sourceHeight, destinationWidth, destinationHeight);
             if (accelerated != null) return accelerated;
+            return PsychResizePremultipliedCpu(source, sourceWidth, sourceHeight, destinationWidth, destinationHeight);
+        }
+
+        internal static int[] PsychResizePremultipliedCpu(int[] source, int sourceWidth, int sourceHeight,
+            int destinationWidth, int destinationHeight, bool allowSimd = true)
+        {
+            if (sourceWidth == destinationWidth && sourceHeight == destinationHeight)
+                return (int[])source.Clone();
+#if GMPDT_UNIFIED
+            bool useSimd = allowSimd && DenpaResizeSimd.IsSupported;
+#endif
             var result = new int[destinationWidth * destinationHeight];
             var left = new int[destinationWidth];
             var right = new int[destinationWidth];
@@ -731,6 +742,13 @@ namespace PaintClone
                         double c = A(p01) * (1 - tx) * ty, d = A(p11) * tx * ty;
                         double alpha = a + b + c + d;
                         if (alpha <= 0.5) continue;
+#if GMPDT_UNIFIED
+                        if (useSimd)
+                        {
+                            result[write + x] = DenpaResizeSimd.Pack(p00, p10, p01, p11, a, b, c, d, alpha);
+                            continue;
+                        }
+#endif
                         result[write + x] = DenpaPack(
                             (R(p00) * a + R(p10) * b + R(p01) * c + R(p11) * d) / alpha,
                             (G(p00) * a + G(p10) * b + G(p01) * c + G(p11) * d) / alpha,

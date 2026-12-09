@@ -18,11 +18,14 @@ public class EffectsMenuTests
             var repeat = Assert.IsType<MenuItem>(effects.Items[0]);
             Assert.Equal("RepeatEffectMenu", repeat.Name);
             Assert.IsType<Separator>(effects.Items[1]);
+            var discovery = Assert.IsType<MenuItem>(effects.Items[2]);
+            Assert.Equal("FindEffectsMenu", discovery.Name);
+            Assert.Equal("_Find Effects…", discovery.Header);
             var custom = Assert.Single(effects.Items.OfType<MenuItem>(), item => item.Name == "CustomPixelFilterMenu");
             Assert.Equal("Custom Pixel Filter…", custom.Header);
             Assert.Same(custom, effects.Items.OfType<MenuItem>().Last(item => !item.Classes.Contains("pluginEffectMenu")));
             var categories = effects.Items.OfType<MenuItem>()
-                .Where(item => item != repeat && item != custom && !item.Classes.Contains("pluginEffectMenu")).ToArray();
+                .Where(item => item != repeat && item != discovery && item != custom && !item.Classes.Contains("pluginEffectMenu")).ToArray();
             var expected = Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key);
             Assert.Equal(expected.Select(group => group.Key), categories.Select(item => (string)item.Header!));
             var glitch = Assert.Single(categories, item => (string)item.Header! == "Glitch");
@@ -41,7 +44,7 @@ public class EffectsMenuTests
         try
         {
             var root = window.FindControl<MenuItem>("EffectsMenu")!;
-            var effectItems = LeafItems(root).Where(item => item.Name is not ("RepeatEffectMenu" or "CustomPixelFilterMenu")).ToArray();
+            var effectItems = LeafItems(root).Where(item => item.Name is not ("RepeatEffectMenu" or "FindEffectsMenu" or "CustomPixelFilterMenu")).ToArray();
             var custom = Assert.Single(root.Items.OfType<MenuItem>(), item => item.Name == "CustomPixelFilterMenu");
             var adjustments = LeafItems(window.FindControl<MenuItem>("AdjustMenu")!).ToArray();
             Assert.Equal(Fx.Effects.Count(), effectItems.Length);

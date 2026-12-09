@@ -6,24 +6,41 @@ namespace PaintClone
 {
     internal static class Program
     {
+        internal static UiRendererPlan RendererPlan { get; private set; }
+
         [STAThread]
         public static int Main(string[] args)
         {
-            if (NativeWayland && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            var plan = UiRendererPlan.FromEnvironment();
+            if (plan.StartupIssue(Environment.GetEnvironmentVariable("DISPLAY"),
+                                  Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) is { } error)
             {
-                Console.Error.WriteLine("GMPDT_BACKEND=wayland requires a Wayland session. Unset it to use the default backend.");
+                Console.Error.WriteLine(error);
                 return 1;
             }
-            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            if (plan.InvalidPreference)
+                Console.Error.WriteLine("Unknown GMPDT_UI_RENDERER. Expected auto, gpu, or software. Using auto.");
+            if (plan.ReplacedNativeWayland)
+                Console.Error.WriteLine("Using X11/XWayland for explicitly requested software UI rendering.");
+            return BuildAvaloniaApp(plan).StartWithClassicDesktopLifetime(args);
         }
 
-        private static bool NativeWayland => OperatingSystem.IsLinux() &&
-            string.Equals(Environment.GetEnvironmentVariable("GMPDT_BACKEND"), "wayland", StringComparison.OrdinalIgnoreCase);
+        public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(UiRendererPlan.FromEnvironment());
 
-        public static AppBuilder BuildAvaloniaApp()
+        private static AppBuilder BuildAvaloniaApp(UiRendererPlan plan)
         {
+            RendererPlan = plan;
             var app = AppBuilder.Configure<App>();
-            return (NativeWayland ? app.UseWayland().UseSkia().UseHarfBuzz() : app.UsePlatformDetect()).WithInterFont().LogToTrace();
+            if (plan.WindowSystem == UiWindowSystem.Wayland)
+                app.UseWayland().UseSkia().UseHarfBuzz();
+            else
+                app.UsePlatformDetect();
+
+            if (plan.WindowSystem == UiWindowSystem.Win32)
+                app.With(new Win32PlatformOptions { RenderingMode = plan.WindowsModes() });
+            else if (plan.WindowSystem == UiWindowSystem.X11)
+                app.With(new X11PlatformOptions { RenderingMode = plan.X11Modes() });
+            return app.WithInterFont().LogToTrace();
         }
     }
 }

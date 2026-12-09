@@ -243,6 +243,7 @@
                   ToggleType="CheckBox" Click="OnEnableLocalMcp" />
       </MenuItem>
       <MenuItem Header="_Help">
+        <MenuItem Header="Graphics Diagnostics…" Click="OnGraphicsDiagnostics" />
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>
     </Menu>

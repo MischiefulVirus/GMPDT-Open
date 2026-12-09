@@ -1592,6 +1592,12 @@ namespace PaintClone
             r = Math.Max(1, r);
             var accelerated = GpuEffects.TryBlur(s, w, h, r, BlurKernel.Box);
             if (accelerated != null) return accelerated;
+#if GMPDT_UNIFIED
+            // Preserve the original route for malformed legacy buffers or out-of-range calls.
+            // Normal effects have exact w×h buffers and radii 1–20.
+            if (r <= PackedArgbBoxBlur.MaxRadius && w >= 0 && h >= 0 && (long)w * h == s.Length)
+                return PackedArgbBoxBlur.Apply(s, w, h, r, RenderCancellation);
+#endif
             var tmp = new int[s.Length]; var outp = new int[s.Length];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)

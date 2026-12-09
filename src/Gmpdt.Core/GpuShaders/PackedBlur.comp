@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Rebuild: glslangValidator -V --target-env vulkan1.0 -Os PackedBlur.comp -o PackedBlur.spv
+#version 450
+layout(local_size_x=64) in;
+layout(std430, set=0, binding=0) buffer Pixels { uint words[]; };
+layout(push_constant) uniform Parameters {
+    int width, height, stride, radius, mode, limit, source, destination, offsets, first, count;
+};
+uvec4 channel(uint pixel) { return (uvec4(pixel) >> uvec4(0, 8, 16, 24)) & 255u; }
+uint pack(uvec4 c) { return c.x | (c.y << 8u) | (c.z << 16u) | (c.w << 24u); }
+uvec4 sample_at(ivec2 p) {
+    p = clamp(p, ivec2(0), ivec2(width-1,height-1));
+    return channel(words[source + p.y * stride + p.x]);
+}
+int luma(uvec4 c) { return int(c.x * 114u + c.y * 587u + c.z * 299u); }
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= count) return;
+    int n = first + i;
+    ivec2 p = ivec2(n % width, n / width);
+    uvec4 sum = uvec4(0);
+    uint samples = 0;
+    if (mode == 2) {
+        uvec4 center = sample_at(p);
+        int lum = luma(center);
+        for (int dy = -radius; dy <= radius; dy++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                uvec4 c = sample_at(p + ivec2(dx, dy));
+                if (abs(luma(c) - lum) <= limit) { sum += c; samples++; }
+            }
+        }
+        if (samples == 0u) { sum = center; samples = 1u; }
+    } else if (mode == 3) {
+        for (int k = 0; k <= radius; k++) {
+            ivec2 d = ivec2(int(words[offsets + 2*k]), int(words[offsets + 2*k + 1]));
+            sum += sample_at(p + d);
+        }
+        samples = uint(radius + 1);
+    } else {
+        ivec2 direction = mode == 0 ? ivec2(1, 0) : ivec2(0, 1);
+        for (int k = -radius; k <= radius; k++) sum += sample_at(p + k * direction);
+        samples = uint(2 * radius + 1);
+    }
+    words[destination + p.y * stride + p.x] = pack(sum / samples);
+}

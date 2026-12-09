@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "target": "vulkan1.0",
+  "glslang_flags": [
+    "-V",
+    "--target-env",
+    "vulkan1.0",
+    "-Os"
+  ],
+  "glslang_version": "Glslang Version: 11:16.6.0\nESSL Version: OpenGL ES GLSL 3.20 glslang Khronos. 16.6.0\nGLSL Version: 4.60 glslang Khronos. 16.6.0\nSPIR-V Version 0x00010600, Revision 1\nGLSL.std.450 Version 100, Revision 1\nKhronos Tool ID 8\nSPIR-V Generator Version 11\nGL_KHR_vulkan_glsl version 100\nARB_GL_gl_spirv version 100",
+  "source_sha256": "4d6cac7ae7ca635c69e79e1febac9a19fd258e2f3953809d9e6b3e78c1032572",
+  "spirv_sha256": "9cc0df32d85c0e72ea425ae2992601afbdf5621ef0049424b2fdd1d6607a015e"
+}
