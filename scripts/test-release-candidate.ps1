@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Retry the upstream xUnit discovery failure once, never a failed test.
 # https://github.com/xunit/xunit/issues/3576
-$testArguments = @($args)
+param([Parameter(Mandatory)] [string[]] $TestArguments)
 $log = [IO.Path]::GetTempFileName()
 try {
     & dotnet test @testArguments 2>&1 | Tee-Object -FilePath $log

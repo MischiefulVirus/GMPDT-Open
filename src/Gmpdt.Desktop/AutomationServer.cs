@@ -15,6 +15,8 @@ namespace PaintClone
     internal sealed class AutomationServer : IDisposable
     {
         private static readonly UTF8Encoding Utf8 = new(false);
+        private static readonly byte[] LineEnd = [(byte)'\n'];
+        private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(30);
 
         private readonly MainWindow window;
         private readonly CancellationTokenSource stop = new();
@@ -38,7 +40,6 @@ namespace PaintClone
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     await pipe.WaitForConnectionAsync(stop.Token).ConfigureAwait(false);
                     using var reader = new StreamReader(pipe, Utf8, false, 4096, true);
-                    using var writer = new StreamWriter(pipe, Utf8, 4096, true) { AutoFlush = true };
                     object result;
                     try
                     {
@@ -63,7 +64,14 @@ namespace PaintClone
                     {
                         result = new { ok = false, error = ex.Message };
                     }
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(result).AsMemory(), stop.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await WriteReplyAsync(pipe, result, ReplyTimeout, stop.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                    {
+                        // A timed-out response only closes this session. The next client can connect.
+                    }
                 }
                 catch (OperationCanceledException) { return; }
                 catch (IOException)
@@ -72,6 +80,18 @@ namespace PaintClone
                     catch (OperationCanceledException) { return; }
                 }
             }
+        }
+
+        internal static async Task WriteReplyAsync(Stream output, object reply, TimeSpan timeout, CancellationToken stopToken)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+            deadline.CancelAfter(timeout);
+            deadline.Token.ThrowIfCancellationRequested();
+            // Write directly to the pipe. A buffered text writer could try to flush again
+            // on disposal after a canceled write, delaying the next session.
+            await output.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(reply).AsMemory(), deadline.Token)
+                .ConfigureAwait(false);
+            await output.WriteAsync(LineEnd.AsMemory(), deadline.Token).ConfigureAwait(false);
         }
 
         public void Dispose()

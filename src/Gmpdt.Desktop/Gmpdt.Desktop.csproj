@@ -41,6 +41,7 @@
     <ProjectReference Include="../Gmpdt.Core/Gmpdt.Core.csproj" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <Compile Include="../Gmpdt.UpdateHelper/InstallLease.cs" Link="Updates/InstallLease.cs" />
+    <Compile Include="../Gmpdt.UpdateHelper/PackageTree.cs" Link="Updates/PackageTree.cs" />
     <Compile Include="../../Mcp/BoundedLineReader.cs" Link="Automation/BoundedLineReader.cs" />
     <Compile Include="../../WarpCanvasEdit.cs" Link="Linked/WarpCanvasEdit.cs" />
     <!-- Reuse the original WinForms symbol artwork and icon mapping on the Skia drawing shim. -->

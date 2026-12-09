@@ -8,12 +8,14 @@ using System.Linq;
 using System.Security;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace PaintClone
 {
     static class Ora
     {
+        private const long MaxStackCharacters = 16 * 1024 * 1024;
         internal const string PrintProfileEntry = "gmpdt/color/print-output.icc";
         static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
         static readonly string[] Ops = { "svg:src-over", "svg:multiply", "svg:plus", "svg:color-burn", "svg:color-dodge", "svg:overlay", "svg:difference", "svg:src-over", "svg:lighten", "svg:darken", "svg:screen", "svg:src-over", "svg:src-over", "svg:src-over" };
@@ -234,59 +236,102 @@ namespace PaintClone
             }
         }
 
+        internal static XElement ReadStackMetadata(Stream stream, long maxCharacters = MaxStackCharacters)
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = maxCharacters,
+                IgnoreComments = true,
+                IgnoreProcessingInstructions = true,
+            };
+            try
+            {
+                using var reader = XmlReader.Create(stream, settings);
+                var root = XDocument.Load(reader).Root;
+                if (root == null || root.Name.LocalName != "image")
+                    throw new InvalidDataException("OpenRaster stack metadata is missing its image element.");
+                return root;
+            }
+            catch (XmlException error)
+            {
+                throw new InvalidDataException("OpenRaster stack metadata is invalid or too large.", error);
+            }
+        }
+
         public static Document Load(string path)
         {
             using (var z = ZipFile.OpenRead(path))
             {
-                XDocument xd; using (var s = z.GetEntry("stack.xml").Open()) xd = XDocument.Load(s);
-                int w = (int)xd.Root.Attribute("w"), h = (int)xd.Root.Attribute("h"); var d = new Document(w, h) { PrintProfile = LoadPrintProfile(z, xd.Root) };
-                foreach (var el in xd.Root.Descendants("layer").Reverse())
+                var stack = z.GetEntry("stack.xml") ?? throw new InvalidDataException("Missing OpenRaster stack metadata.");
+                // Leave room for multibyte text; the parser also enforces the decoded-character budget.
+                if (stack.Length > 4 * MaxStackCharacters)
+                    throw new InvalidDataException("OpenRaster stack metadata is too large.");
+                XElement root;
+                using (var stream = stack.Open()) root = ReadStackMetadata(stream);
+                if (!int.TryParse((string)root.Attribute("w"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int w) ||
+                    !int.TryParse((string)root.Attribute("h"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int h) ||
+                    w <= 0 || h <= 0 || (long)w * h > int.MaxValue / 4)
+                    throw new InvalidDataException("OpenRaster canvas dimensions are missing or unsupported.");
+
+                var d = new Document(w, h);
+                try
                 {
-                    int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
-                    var bmp = ReadLayerPixels(z, (string)el.Attribute("src"), w, h, x, y);
-                    var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
-                    TryRestoreMask(z, el, l, w, h, x, y);
-                    l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
-                    float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
-                    int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;
-                    if (Enum.TryParse((string)el.Attribute(EditorNamespace + "blend"), out BlendMode custom) && Enum.IsDefined(custom))
-                        l.Blend = custom;
-                    var settings = (string)el.Attribute(EditorNamespace + "settings");
-                    if (!string.IsNullOrEmpty(settings) && settings.Length <= 1_000_000)
+                    d.PrintProfile = LoadPrintProfile(z, root);
+                    foreach (var el in root.Descendants("layer").Reverse())
                     {
-                        try
+                        int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
+                        var bmp = ReadLayerPixels(z, (string)el.Attribute("src"), w, h, x, y);
+                        var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
+                        d.Layers.Add(l);
+                        TryRestoreMask(z, el, l, w, h, x, y);
+                        l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
+                        float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
+                        int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;
+                        if (Enum.TryParse((string)el.Attribute(EditorNamespace + "blend"), out BlendMode custom) && Enum.IsDefined(custom))
+                            l.Blend = custom;
+                        var settings = (string)el.Attribute(EditorNamespace + "settings");
+                        if (!string.IsNullOrEmpty(settings) && settings.Length <= 1_000_000)
                         {
-                            l.Settings = System.Text.Json.JsonSerializer.Deserialize<LayerSettings>(Convert.FromBase64String(settings))
-                                ?? new LayerSettings();
-                            // Keep the flattened layer if optional editable metadata is malformed.
-                            if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
-                                l.Settings = l.Settings with { ComicPanels = null };
-                            if (l.Settings.Adjustment is { } adjustment &&
-                                !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
-                            if (l.Settings.LayerEffect is { } layerEffect &&
-                                !ValidAdjustment(layerEffect)) l.Settings = l.Settings with { LayerEffect = null };
+                            try
+                            {
+                                l.Settings = System.Text.Json.JsonSerializer.Deserialize<LayerSettings>(Convert.FromBase64String(settings))
+                                    ?? new LayerSettings();
+                                // Keep the flattened layer if optional editable metadata is malformed.
+                                if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
+                                    l.Settings = l.Settings with { ComicPanels = null };
+                                if (l.Settings.Adjustment is { } adjustment &&
+                                    !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
+                                if (l.Settings.LayerEffect is { } layerEffect &&
+                                    !ValidAdjustment(layerEffect)) l.Settings = l.Settings with { LayerEffect = null };
+                            }
+                            catch (FormatException) { }
+                            catch (System.Text.Json.JsonException) { }
                         }
-                        catch (FormatException) { }
-                        catch (System.Text.Json.JsonException) { }
-                    }
-                    if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
-                        l.Visible = true;
-                    TryRestoreInk(z, el, l, w, h, x, y);
-                    if (l.HasClippedCoverage)
-                    {
-                        l.Visible = l.Ink?.Depth == 8 && (string)el.Attribute(EditorNamespace + "coverage-visible") == "true";
-                        if (l.Ink?.Depth == 8)
+                        if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
+                            l.Visible = true;
+                        TryRestoreInk(z, el, l, w, h, x, y);
+                        if (l.HasClippedCoverage)
                         {
-                            l.Ink = l.Ink.Recolor(0xFFFFFF);
-                            l.Ink.ProjectOnto(l.Bmp);
+                            l.Visible = l.Ink?.Depth == 8 && (string)el.Attribute(EditorNamespace + "coverage-visible") == "true";
+                            if (l.Ink?.Depth == 8)
+                            {
+                                l.Ink = l.Ink.Recolor(0xFFFFFF);
+                                l.Ink.ProjectOnto(l.Bmp);
+                            }
+                            // A missing or corrupt payload falls back to a hidden ordinary row.
                         }
-                        // A missing or corrupt payload falls back to a hidden ordinary row.
                     }
-                    d.Layers.Add(l);
+                    if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));
+                    d.Cur = d.Layers.Count - 1; d.Timelapse.Read(z);
+                    d.Commit("Open Image", keepText: true); d.MarkSaved(); return d;
                 }
-                if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));
-                d.Cur = d.Layers.Count - 1; d.Timelapse.Read(z);
-                d.Commit("Open Image", keepText: true); d.MarkSaved(); return d;
+                catch
+                {
+                    d.Dispose();
+                    throw;
+                }
             }
         }
     }

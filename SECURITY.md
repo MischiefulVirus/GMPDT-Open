@@ -4,4 +4,25 @@ Report suspected vulnerabilities privately through [GitHub private vulnerability
 
 Reports are triaged against current `main` and the latest release. Historical development builds are unsupported.
 
-MCP is opt-in and exposes the editor to programs running as the same Windows user. A connected client may inspect open documents, read and write accessible local files through editor tools, and change artwork. The named pipe is not a sandbox or an authorization boundary between same-user programs. Enable it for trusted local sessions. Plugins run in-process with the editor user's permissions and require editor approval. Do not enable a package unless you trust its code and source.
+## Windows and Linux trust boundaries
+
+- **Local automation:** GMPDT MCP is off by default. It uses a current-user-only
+  Windows named pipe or a local Unix-domain socket. It is not a sandbox or an
+  authorization boundary between programs running as the same user. A connected
+  client can inspect open documents, read or write files the editor can access,
+  and change artwork. Enable it only for trusted local sessions and turn it off
+  when finished. See [MCP setup and limits](docs/MCP.md).
+- **Plugins:** Approved plugins run in the editor process with the editor's
+  permissions. Approval is not a sandbox. Install packages only from sources
+  you trust, and remove approval before replacing a plugin with an unfamiliar
+  package. Do not enable a plugin based on its name or description alone.
+- **Updates:** The portable updater installs only when you approve the update
+  and restart. It verifies the package against the official GitHub release
+  metadata and SHA-256 checksum file. Both come from the same GitHub repository;
+  this is not independent code signing. Use the
+  [official release page](https://github.com/lowonopsec/GMPDT-Open/releases/latest)
+  if you need to install manually.
+
+For QA, use disposable projects and isolated app folders. Verify that failures
+leave the original file or installation intact, and keep test fixtures free of
+accounts, credentials, and personal documents.

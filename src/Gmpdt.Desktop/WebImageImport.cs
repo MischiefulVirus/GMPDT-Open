@@ -138,21 +138,48 @@ namespace PaintClone
                     !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
                         !mime.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("The link returned a page or unsupported image data.");
-                if (response.Content.Headers.ContentLength > MaxDownloadBytes)
+                long? contentLength = response.Content.Headers.ContentLength;
+                if (contentLength > MaxDownloadBytes)
                     throw new InvalidDataException("The image file is too large.");
+                if (contentLength is <= 0)
+                    throw new InvalidDataException("The image response is empty.");
 
+                long limit = contentLength ?? MaxDownloadBytes;
                 using var body = await response.Content.ReadAsStreamAsync(token);
                 using var bytes = new MemoryStream();
                 var buffer = new byte[64 * 1024];
-                int read;
-                while ((read = await body.ReadAsync(buffer.AsMemory(), token)) > 0)
+                while (true)
                 {
-                    if (bytes.Length + read > MaxDownloadBytes)
-                        throw new InvalidDataException("The image file is too large.");
+                    long remaining = limit - bytes.Length;
+                    // A single sentinel byte distinguishes exact length from excess data.
+                    int capacity = (int)Math.Min(buffer.Length, remaining + 1);
+                    int read = await body.ReadAsync(buffer.AsMemory(0, capacity), token);
+                    if (read == 0) break;
+                    if (read > remaining)
+                        throw new InvalidDataException(contentLength.HasValue
+                            ? "The image response does not match its declared size."
+                            : "The image file is too large.");
                     bytes.Write(buffer, 0, read);
                 }
+                if (contentLength.HasValue && bytes.Length != contentLength.Value)
+                    throw new InvalidDataException("The image response does not match its declared size.");
+                if (bytes.Length == 0)
+                    throw new InvalidDataException("The image response is empty.");
+
                 token.ThrowIfCancellationRequested();
-                return await Task.Run(() => Decode(bytes.ToArray(), Path.GetExtension(name)), token);
+                var bitmap = await Task.Run(() => Decode(bytes.ToArray(), Path.GetExtension(name)), token);
+                // Native decoding may already be running when the timeout or caller
+                // cancellation fires. Do not return a late bitmap to the editor.
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    return bitmap;
+                }
+                catch (OperationCanceledException)
+                {
+                    bitmap.Dispose();
+                    throw;
+                }
             }
 
             throw new InvalidDataException("The image server redirected too many times.");

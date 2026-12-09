@@ -92,32 +92,26 @@ public sealed partial class MainWindow
         }
     }
 
-    private static async Task VerifyPortableInstallAsync(string root, InstalledUpdateBuild installed, CancellationToken cancellationToken)
+    internal static async Task VerifyPortableInstallAsync(string root, InstalledUpdateBuild installed, CancellationToken cancellationToken)
     {
-        string folder = Path.Combine(root, "updater");
-        var start = HelperProcess(Path.Combine(folder, PortableHelperName), folder);
-        start.RedirectStandardError = true;
-        foreach (var arg in new[] { "--verify-install", root, installed.Commit, installed.Runtime })
-            start.ArgumentList.Add(arg);
-        using var helper = Process.Start(start) ??
-            throw new InvalidOperationException("GMPDT couldn't check this installation.");
+        // A preflight is a read-only policy check. Do not launch the updater from
+        // a directory whose inventory and file types have not been checked yet.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
+        CancellationToken token = limit.Token;
         try
         {
-            var diagnostic = helper.StandardError.ReadToEndAsync(limit.Token);
-            await helper.WaitForExitAsync(limit.Token);
-            if (helper.ExitCode == 0) return;
-            _ = await diagnostic;
+            await Task.Run(() => PackageTree.Validate(PackageTree.CanonicalDirectory(root),
+                installed.Commit, installed.Runtime, cancellationToken: token), token).WaitAsync(token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IOException("Checking the install folder took too long. Try again or update from a new archive.");
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
             throw new PortableUpdatePreflightException(
                 "GMPDT couldn't update this folder safely. Check that the application folder contains only the extracted GMPDT files, or extract the new archive into a separate folder.");
-        }
-        catch (OperationCanceledException)
-        {
-            try { if (!helper.HasExited) helper.Kill(); }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            if (cancellationToken.IsCancellationRequested) throw;
-            throw new IOException("Checking the install folder took too long. Try again or update from a new archive.");
         }
     }
 

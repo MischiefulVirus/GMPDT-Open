@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace PaintClone.Updater;
 
@@ -33,8 +39,10 @@ internal static class PackageTree
 
     internal static string Launcher(string rid) => rid == "win-x64" ? "GMPDT.exe" : "GMPDT";
 
-    internal static void Validate(string dir, string commit, string rid, bool allowExtraFiles = false)
+    internal static void Validate(string dir, string commit, string rid, bool allowExtraFiles = false,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!IsCommit(commit) || rid != PlatformRid)
             throw new InvalidDataException("Invalid package build identity.");
         EnsureUnlinkedDirectory(dir);
@@ -46,6 +54,7 @@ internal static class PackageTree
         var directories = new HashSet<string>(Paths);
         foreach (string relative in Lines(ReadText(Path.Combine(dir, Inventory), MaximumInventoryBytes)))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (relative.Length > 512 || relative.Split('/').Any(InvalidComponent) || !files.Add(relative) || files.Count > 4096)
                 throw new InvalidDataException("The package file inventory is invalid.");
             for (int i = relative.IndexOf('/'); i >= 0; i = relative.IndexOf('/', i + 1))
@@ -61,6 +70,7 @@ internal static class PackageTree
         {
             foreach (string child in Directory.EnumerateFileSystemEntries(item.path))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (++seen > 8192)
                     throw new InvalidDataException("The package directory contains too many files.");
                 string relative = item.relative + Path.GetFileName(child);

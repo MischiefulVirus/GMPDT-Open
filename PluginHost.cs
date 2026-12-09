@@ -77,20 +77,27 @@ namespace PaintClone
             try
             {
                 if (Directory.Exists(Root))
+                {
+                    RequireUnlinkedDirectory(Root);
                     foreach (var folder in Directory.EnumerateDirectories(Root).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                     {
                         string manifest = Path.Combine(folder, "plugin.json");
-                        if (!File.Exists(manifest)) continue;
                         var package = new Package(folder);
-                        packages.Add(package);
                         try
                         {
+                            RequireUnlinkedDirectory(folder);
+                            if (!File.Exists(manifest)) continue;
                             package.Manifest = ReadJson<Manifest>(manifest);
                             Validate(package.Manifest);
                             package.Enabled = !noPlugins && enabled.Contains(package.Manifest.Id);
                         }
-                        catch (Exception error) { package.Status = "Invalid package. " + error.Message; }
+                        catch (Exception error)
+                        {
+                            package.Status = "Invalid package. " + error.Message;
+                        }
+                        packages.Add(package);
                     }
+                }
             }
             catch (Exception error)
             {
@@ -119,9 +126,11 @@ namespace PaintClone
 
         internal static Manifest InspectFolder(string folder)
         {
+            RequireUnlinkedDirectory(folder);
             var manifest = ReadJson<Manifest>(Path.Combine(folder, "plugin.json"));
             Validate(manifest);
             if (!File.Exists(Path.Combine(folder, manifest.Assembly))) throw new InvalidDataException("The plugin DLL is missing.");
+            CheckedPackageFile(folder, Path.Combine(folder, manifest.Assembly));
             return manifest;
         }
 
@@ -133,6 +142,7 @@ namespace PaintClone
                 throw new IOException("A package with this ID is already installed.");
             folder = Path.GetFullPath(folder);
             Directory.CreateDirectory(Root);
+            RequireUnlinkedDirectory(Root);
             string destination = Path.Combine(Root, manifest.Id);
             if (Directory.Exists(destination)) throw new IOException("The plugin folder already exists.");
             if (Root.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -173,6 +183,8 @@ namespace PaintClone
         public static HashSet<string> ReadEnabled()
         {
             var result = new HashSet<string>(StringComparer.Ordinal);
+            if (!Directory.Exists(Root)) return result;
+            RequireUnlinkedDirectory(Root);
             if (File.Exists(Preferences))
                 result.UnionWith((ReadJson<string[]>(Preferences) ?? Array.Empty<string>())
                     .Where(id => id != null && id.Length <= 96 && PluginId.IsMatch(id)));
@@ -188,6 +200,7 @@ namespace PaintClone
             ids.ExceptWith(displayedIds);
             ids.UnionWith(checkedIds);
             Directory.CreateDirectory(Root);
+            RequireUnlinkedDirectory(Root);
             string temp = Path.Combine(Root, Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
@@ -197,11 +210,52 @@ namespace PaintClone
             finally { File.Delete(temp); }
         }
 
+        static void RequireUnlinkedDirectory(string path)
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                throw new InvalidDataException("Plugin directories must not be linked.");
+        }
+
+        static void RequireUnlinkedFile(string path)
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                throw new InvalidDataException("Plugin files must not be linked or special entries.");
+        }
+
+        internal static string CheckedPackageFile(string folder, string candidate)
+        {
+            string root = Path.GetFullPath(folder);
+            string path = Path.GetFullPath(candidate);
+            string relative = Path.GetRelativePath(root, path);
+            var parts = relative.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
+            if (Path.IsPathRooted(relative) || parts.Any(part => part == "." || part == ".." || part.Length == 0))
+                throw new InvalidDataException("Plugin files must stay inside their package folder.");
+
+            RequireUnlinkedDirectory(root);
+            string current = root;
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                current = Path.Combine(current, parts[i]);
+                RequireUnlinkedDirectory(current);
+            }
+            RequireUnlinkedFile(path);
+            return path;
+        }
+
         static T ReadJson<T>(string path)
         {
+            RequireUnlinkedFile(path);
             using var file = File.OpenRead(path);
-            if (file.Length > 64 * 1024) throw new InvalidDataException("Plugin JSON exceeds 64 KB.");
-            return JsonSerializer.Deserialize<T>(file, Json);
+            long length = file.Length;
+            if (length > 64 * 1024) throw new InvalidDataException("Plugin JSON exceeds 64 KB.");
+            // Keep actual reads within the same cap even if the source grows during a read.
+            var bytes = new byte[(int)length];
+            file.ReadExactly(bytes);
+            if (file.ReadByte() != -1) throw new InvalidDataException("Plugin JSON changed while reading.");
+            using var snapshot = new MemoryStream(bytes, writable: false);
+            return JsonSerializer.Deserialize<T>(snapshot, Json);
         }
 
         static bool TextFits(string value, int limit) =>
@@ -226,6 +280,7 @@ namespace PaintClone
             {
                 string path = Path.Combine(package.Folder, manifest.Assembly);
                 if (!File.Exists(path)) throw new FileNotFoundException("Entry DLL is missing: " + manifest.Assembly);
+                path = CheckedPackageFile(package.Folder, path);
                 var context = new PackageLoadContext(path);
                 package.Context = context;
                 var assembly = context.LoadManagedFile(path);
@@ -342,20 +397,23 @@ namespace PaintClone
             {
                 var sdk = typeof(IPaintClonePlugin).Assembly;
                 if (name.Name == sdk.GetName().Name) return sdk;
-                string path = dependencies.ResolveAssemblyToPath(name) ?? Path.Combine(folder, name.Name + ".dll");
-                return File.Exists(path) ? LoadManagedFile(path) : null;
+                string resolved = dependencies.ResolveAssemblyToPath(name);
+                if (resolved != null) return LoadManagedFile(resolved);
+                string adjacent = Path.Combine(folder, name.Name + ".dll");
+                return File.Exists(adjacent) ? LoadManagedFile(adjacent) : null;
             }
 
             internal Assembly LoadManagedFile(string path)
             {
-                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                path = CheckedPackageFile(folder, path);
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 return LoadFromStream(file);
             }
 
             protected override IntPtr LoadUnmanagedDll(string name)
             {
                 string path = dependencies.ResolveUnmanagedDllToPath(name);
-                return path == null ? IntPtr.Zero : LoadUnmanagedDllFromPath(path);
+                return path == null ? IntPtr.Zero : LoadUnmanagedDllFromPath(CheckedPackageFile(folder, path));
             }
         }
     }
