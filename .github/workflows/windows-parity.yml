@@ -1,8 +1,7 @@
 name: Windows visual parity
 
 on:
-  push:
-    branches: [linux-port]
+  workflow_dispatch:
 
 permissions:
   contents: read

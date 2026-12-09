@@ -1,6 +1,12 @@
-# GMPDT on Linux (`linux-port` branch)
+# Original GMPDT Linux port notes
 
-This branch adds a native Linux desktop build of GMPDT. It does not use Wine, Proton, WinForms or
+> **Historical reference.** These notes describe the first Linux port at
+> [its final pre-unification commit](https://github.com/lowonopsec/GMPDT-Open/tree/f42839bd81f08a548a79aca6796cc87793364c23).
+> For current Windows and Linux downloads and launch instructions, use the
+> [main README](../README.md) and the [public downloads](https://github.com/lowonopsec/GMPDT-Open/releases/latest).
+> Current GMPDT local automation is off by default; see [MCP setup](MCP.md).
+
+The original port added a native Linux desktop build of GMPDT. It does not use Wine, Proton, WinForms or
 GDI+: the editor UI is Avalonia, rasterization is SkiaSharp, and only the Windows-specific shell
 (rendering backend, dialogs, file pickers, clipboard, automation transport) was replaced. The image
 engine—document/layer model, history, selections, blend modes, OpenRaster IO, effects and codecs—is
@@ -52,7 +58,7 @@ copies `Magick.NET-Notice.txt` when the extended codec profile is enabled.
 ## Build and run
 
 ```bash
-# from the repository root, on the linux-port branch
+# historical example, from the repository root at the commit linked above
 dotnet build src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release
 ./src/Gmpdt.Desktop/bin/Release/net10.0/GMPDT.Linux
 
