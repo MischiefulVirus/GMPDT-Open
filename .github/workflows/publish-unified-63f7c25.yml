@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Publish verified unified-63f7c25
+on:
+  push:
+    branches: [release-unified-63f7c25]
+    paths: [.github/workflows/publish-unified-63f7c25.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-unified-63f7c25
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    if: github.repository == 'lowonopsec/GMPDT-Open' && github.ref == 'refs/heads/release-unified-63f7c25'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: lowonopsec/GMPDT-Open
+      RELEASE_SHA: 63f7c25b38de9cdb0ec2edff5ae67207e6fe36d5
+      RELEASE_TAG: unified-63f7c25
+      CANDIDATE_RUN: '48235069186'
+    steps:
+      - name: Verify and publish the exact tested candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh run view "$CANDIDATE_RUN" --json headSha,conclusion,jobs | jq -e --arg sha "$RELEASE_SHA" '.headSha==$sha and .conclusion=="success" and (.jobs | length==2 and all(.conclusion=="success"))'
+          work=$(mktemp -d)
+          cd "$work"
+          mkdir win-x64 linux-x64 assets
+          gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-win-x64-$RELEASE_SHA" --dir win-x64
+          gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-linux-x64-$RELEASE_SHA" --dir linux-x64
+          python3 - <<'PY'
+          import hashlib, os, tarfile, zipfile
+          from pathlib import Path
+          sha=os.environ['RELEASE_SHA']
+          assets=Path('assets')
+          def digest(path):
+              with path.open('rb') as handle: return hashlib.file_digest(handle,'sha256').hexdigest()
+          for rid,ext in [('win-x64','.zip'),('linux-x64','.tar.gz')]:
+              folder=Path(rid)
+              binary='GMPDT-'+rid+ext
+              sums='GMPDT-'+rid+'-SHA256SUMS.txt'
+              source='GMPDT-source.zip'
+              assert sorted(x.name for x in folder.iterdir())==sorted([binary,sums,source])
+              checksums={key:value for value,key in (row.split('  ') for row in (folder/sums).read_text().splitlines())}
+              assert checksums=={p:digest(folder/p) for p in [binary,source]}
+              with zipfile.ZipFile(folder/source) as z:
+                  assert z.comment.decode()==sha
+              expected=f'Commit: {sha}\nRuntime: {rid}\nConfiguration: framework-dependent unified distribution\n'
+              if rid=='win-x64':
+                  with zipfile.ZipFile(folder/binary) as z:
+                      assert z.read('GMPDT/BUILD-INFO.txt').decode()==expected
+                      assert 'GMPDT/GMPDT.exe' in z.namelist()
+                      assert 'GMPDT/mcp/GMPDT.Mcp.exe' in z.namelist()
+              else:
+                  with tarfile.open(folder/binary,'r:gz') as t:
+                      assert t.extractfile('GMPDT/BUILD-INFO.txt').read().decode()==expected
+                      assert t.getmember('GMPDT/GMPDT').mode & 0o111
+                      assert t.getmember('GMPDT/mcp/GMPDT.Mcp').mode & 0o111
+              (folder/binary).rename(assets/binary)
+              if (assets/source).exists(): assert digest(assets/source)==digest(folder/source)
+              else: (folder/source).rename(assets/source)
+          (assets/'SHA256SUMS.txt').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(assets.iterdir())),encoding='ascii')
+          PY
+          (cd assets; sha256sum --check SHA256SUMS.txt)
+          cat > release-notes.md <<'NOTES'
+          The unified GMPDT editor for **Windows x64** and **Linux x64**, with expanded illustration tools and an editable 16-bit workspace.
+          
+          ## What's new
+          
+          - **Illustration tools:** expanded Brush Lab presets, textures, response curves and multi-pass brushes; improved layer controls, masking, guides, comic and animation workflows.
+          - **16-bit editing:** native document tabs with layers and masks, pressure painting, textured brushes, smudge, bucket fill, polygon selection, and magic wand. Apply Levels, Gaussian Blur, and other adjustments with a live preview while keeping the original precision.
+          - **New interchange options:** open supported flattened, uncompressed RGB16 PSDs without reducing the samples. Conventional embedded RGB ICC-to-sRGB conversion is available when a compatible Little CMS 2 library is installed; it is not bundled in these packages.
+          - **New tutorials:** [the illustrated user guide](https://github.com/lowonopsec/GMPDT-Open/blob/unified-63f7c25/docs/user-guide/README.md) includes annotated screenshots and editable projects.
+          
+          ## Downloads
+          
+          - **Windows x64:** extract `GMPDT-win-x64.zip` and run `GMPDT.exe`.
+          - **Linux x64:** extract `GMPDT-linux-x64.tar.gz` and run `./GMPDT`.
+          - Both need the **.NET 10 Runtime, version 10.0.15 or later**. These are portable archives, not installers. The matching source and SHA-256 checksums are included below.
+          
+          Both packages passed tests and an extracted startup and MCP bridge smoke check. The ordinary canvas still uses its 8-bit pipeline, and the portable build does not include all developer-only image codecs.
+          
+          [Full changes since the previous release](https://github.com/lowonopsec/GMPDT-Open/compare/unified-9b40302...unified-63f7c25)
+          NOTES
+          release=$(gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name==$tag)] | if length>1 then error("Duplicate tag") else .[0] end')
+          if [ "$release" = null ]; then
+            gh release create "$RELEASE_TAG" --target "$RELEASE_SHA" --draft --title 'GMPDT Unified — Illustration and 16-bit Tools' --notes-file release-notes.md
+            release=$(gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name==$tag)] | .[0]')
+          fi
+          jq -e --arg sha "$RELEASE_SHA" '.draft == true and .target_commitish == $sha' <<< "$release"
+          release_id=$(jq -r .id <<< "$release")
+          url="$base/releases/$release_id/assets"
+          for file in assets/*; do
+            name=$(basename "$file")
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            existing=$(gh api "$url" | jq -c --arg name "$name" 'map(select(.name==$name)) | .[0]')
+            if [ "$existing" = null ]; then
+              gh release upload "$RELEASE_TAG" "$file"
+            else
+              jq -e --arg d "sha256:$digest" '.state=="uploaded" and .digest==$d' <<< "$existing"
+            fi
+          done
+          (cd assets; sha256sum *) | jq -Rn '[inputs | split("  ") | {name:.[1], digest:("sha256:"+.[0])}] | sort_by(.name)' > expected-assets.json
+          for try in 1 2 3 4 5; do
+            gh api "$url" | jq '[.[] | select(.state=="uploaded") | {name,digest}] | sort_by(.name)' > actual-assets.json
+            cmp -s expected-assets.json actual-assets.json && break
+            sleep 3
+          done
+          cmp expected-assets.json actual-assets.json
+          test "$(gh api "$base/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh api "$base/releases/latest" | jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft==false and (.assets|length)==4'
+          test "$(gh api "$base/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$RELEASE_SHA"
