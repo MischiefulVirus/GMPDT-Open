@@ -18,7 +18,11 @@ public class EffectsMenuTests
             var repeat = Assert.IsType<MenuItem>(effects.Items[0]);
             Assert.Equal("RepeatEffectMenu", repeat.Name);
             Assert.IsType<Separator>(effects.Items[1]);
-            var categories = effects.Items.OfType<MenuItem>().Where(item => item != repeat && !item.Classes.Contains("pluginEffectMenu")).ToArray();
+            var custom = Assert.Single(effects.Items.OfType<MenuItem>(), item => item.Name == "CustomPixelFilterMenu");
+            Assert.Equal("Custom Pixel Filter…", custom.Header);
+            Assert.Same(custom, effects.Items.OfType<MenuItem>().Last(item => !item.Classes.Contains("pluginEffectMenu")));
+            var categories = effects.Items.OfType<MenuItem>()
+                .Where(item => item != repeat && item != custom && !item.Classes.Contains("pluginEffectMenu")).ToArray();
             var expected = Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key);
             Assert.Equal(expected.Select(group => group.Key), categories.Select(item => (string)item.Header!));
             var glitch = Assert.Single(categories, item => (string)item.Header! == "Glitch");
@@ -36,11 +40,13 @@ public class EffectsMenuTests
         var window = new MainWindow();
         try
         {
-            var effectItems = LeafItems(window.FindControl<MenuItem>("EffectsMenu")!).Where(item => item.Name != "RepeatEffectMenu").ToArray();
+            var root = window.FindControl<MenuItem>("EffectsMenu")!;
+            var effectItems = LeafItems(root).Where(item => item.Name is not ("RepeatEffectMenu" or "CustomPixelFilterMenu")).ToArray();
+            var custom = Assert.Single(root.Items.OfType<MenuItem>(), item => item.Name == "CustomPixelFilterMenu");
             var adjustments = LeafItems(window.FindControl<MenuItem>("AdjustMenu")!).ToArray();
             Assert.Equal(Fx.Effects.Count(), effectItems.Length);
             Assert.Equal(Fx.Adjust.Count(), adjustments.Length);
-            foreach (var item in effectItems.Concat(adjustments))
+            foreach (var item in effectItems.Concat(adjustments).Append(custom))
             {
                 var actual = Assert.IsType<Image>(item.Icon);
                 var icon = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(actual.Source);
@@ -48,7 +54,8 @@ public class EffectsMenuTests
                 icon.Save(nativeImage, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
                 nativeImage.Position = 0;
                 using var decoded = new System.Drawing.Bitmap(nativeImage);
-                var expected = Px.Get(EditorIcons.ForEffect((string)item.Header!));
+                var sourceIcon = EditorIcons.ForEffect(item == custom ? "Custom Pixel Filter" : (string)item.Header!);
+                var expected = Px.Get(sourceIcon);
                 var actualPixels = Px.Get(decoded);
                 Assert.Equal((20, 20), (decoded.Width, decoded.Height));
                 Assert.Contains(actualPixels, pixel => (uint)pixel >> 24 != 0);

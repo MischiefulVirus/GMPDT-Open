@@ -10,10 +10,12 @@ namespace PaintClone
         // the optional second group draws the part of the symbol changed by the effect.
         static readonly Dictionary<string, (string Outline, string Change)> symbols = new()
         {
+            ["Morphological Anti-alias"] = ("0818343452527070", "1827364554637281"),
             ["Radial Chromatic Aberration"] = ("004488/084480/4445", "204020/286888/0628/8062"),
             ["Concentric Blur"] = ("103070858777372511010310/2242646555352322", "4445/175778/0150"),
             ["Radial Streak Blur"] = ("4433/4414/4455/4474", "2200/3404/6608/6688/6484/7270"),
             ["Spiral Speed Lines"] = ("404161737566/484727151326", "80605040313243/08283848474635"),
+            ["Custom Pixel Filter"] = ("3010103324151848/5058787565678880", "344555/3657"),
             ["Glyph Mosaic"] = ("0080880800/034182/2640506586", "112132/444645/627475"),
             ["Wired Skyline"] = ("208831/406261/8168/081830", "13435383/255587/306088"),
             ["VHS Tracking Failure"] = ("10808808/0113/6575", "03335373/05456685/174777"),

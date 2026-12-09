@@ -12,6 +12,14 @@ namespace PaintClone
 
         static IEnumerable<Effect> ExtendedEffects()
         {
+            yield return new Effect
+            {
+                Name = "Morphological Anti-alias", Cat = "Artistic",
+                Description = "Smooth contrasting stair-step edges without blurring straight lines.",
+                Ps = new[] { P("Threshold", 1, 255, 42), P("Strength %", 0, 100, 85), P("Maximum stair span", 1, 32, 12) },
+                Run = (source, width, height, p) => MorphologicalAntialias.Render(source, width, height,
+                    (int)p[0], (int)p[1], (int)p[2], RenderCancellation)
+            };
             yield return new Effect { Name = "Dream", Cat = "Artistic", Ps = new[] { P("Softness", 1, 40, 12), P("Glow", 0, 100, 45), P("Fade", 0, 100, 20) },
                 Run = (s, w, h, p) => Dream(s, w, h, (int)p[0], p[1] / 100, p[2] / 100) };
             yield return new Effect { Name = "Pastel", Cat = "Artistic", Ps = new[] { P("Softness", 1, 30, 7), P("Levels", 2, 32, 12), P("Brightness", 0, 40, 12) },

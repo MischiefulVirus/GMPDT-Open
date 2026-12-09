@@ -21,7 +21,11 @@ public sealed partial class MainWindow
     private void InitializeCustomPixelFilterMenu()
     {
         if (this.FindControl<MenuItem>("EffectsMenu") is not { } menu) return;
-        var item = new MenuItem { Header = "Custom Pixel Filter…" };
+        var item = new MenuItem
+        {
+            Name = "CustomPixelFilterMenu", Header = "Custom Pixel Filter…",
+            Icon = OriginalMenuIcon(EditorIcons.ForEffect("Custom Pixel Filter")),
+        };
         AutomationProperties.SetName(item, "Custom Pixel Filter");
         item.Click += async (_, _) => await EditCustomPixelFilterAsync();
         menu.Items.Add(item);

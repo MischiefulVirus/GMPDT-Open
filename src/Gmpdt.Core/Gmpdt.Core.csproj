@@ -47,6 +47,7 @@
     <Compile Include="../../ImageResampling.cs" Link="Linked/ImageResampling.cs" />
     <Compile Include="../../LargeRasterPreview.cs" Link="Linked/LargeRasterPreview.cs" />
     <Compile Include="../../LayerBlending.cs" Link="Linked/LayerBlending.cs" />
+    <Compile Include="../../MorphologicalAntialias.cs" Link="Linked/MorphologicalAntialias.cs" />
     <Compile Include="../../MotionIllustrationEffects.cs" Link="Linked/MotionIllustrationEffects.cs" />
     <Compile Include="../../ObjectEffects.cs" Link="Linked/ObjectEffects.cs" />
     <Compile Include="../../OraFile.cs" Link="Linked/OraFile.cs" />
