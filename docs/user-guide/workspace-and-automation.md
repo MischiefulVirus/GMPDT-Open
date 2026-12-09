@@ -79,7 +79,7 @@ covered separately in the [plug-in SDK guide](../PAINTCLONE-PLUGIN-SDK.md).
 
 | Symptom | Check |
 | --- | --- |
-| The menu from this guide isn't there | Verify that you're using a current `illustration-tools` build, not the earlier stable release or WinForms version. |
+| The menu from this guide isn't there | Verify that you are using the [latest unified release](https://github.com/lowonopsec/GMPDT-Open/releases/latest), not the archived WinForms editor. |
 | The Windows executable closes immediately | Extract the entire ZIP, then check that the x64 .NET 10 Runtime is available. |
 | Linux says it cannot open a display | Launch from a terminal in the graphical session, not a plain remote shell. Try the opt-in native Wayland launcher only from a Wayland session. |
 | Tablet strokes all look the same | Check **Edit → Pen Pressure**, the per-brush override, and the backend. On Linux try the default X11/XWayland launcher first. Brush Lab's test pad can check how a preset responds without relying on physical pen events. |

@@ -65,12 +65,10 @@ If soft proof or CMYK PSD reports a dependency error, check for Little CMS 2 (`l
 
 ## Edit and export at 16 bits per channel
 
-Use the **illustration-tools test branch** for this workflow, not the [public
-unified release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302).
-The [`4ef6508` test packages](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48231654971)
-passed the Windows and Linux portable tests. The extra tools noted below are
-from `b5a0e48`, which passed 706 local Linux tests; a hosted package result for
-that exact commit wasn't recorded at this checkpoint.
+Use the [latest unified release](https://github.com/lowonopsec/GMPDT-Open/releases/latest)
+of GMPDT for this workflow. The archived WinForms build does not have this
+16-bit workspace. Check [Get started](README.md#get-started) if these commands
+are missing.
 
 1. Choose **File → New 16-bit Document** for a transparent project, or **File → Open** for a still 16-bit PNG or a compatible `.gmp16` file. This opens a precision tab next to your ordinary tabs. **File → 16-bit PNG Tool** opens the same workspace in a separate window.
 2. Select **Paint**, enter `1234ABCD6789` in **RGB hex**, and draw on a clear area at full opacity. Switch to **Inspect** and click the solid center of the line. The exact readout is R 4660, G 43981, B 26505, and A 65535. **Erase** changes the full 16-bit alpha channel.
