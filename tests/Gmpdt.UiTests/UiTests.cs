@@ -912,7 +912,7 @@ public class UiTests
     }
 
     [AvaloniaFact]
-    public void Clipboard_Copy_And_Paste_Adds_Cropped_Layer()
+    public async System.Threading.Tasks.Task Clipboard_Copy_And_Paste_Adds_Cropped_Layer()
     {
         using var s = new Session();
         var window = s.Window;
@@ -930,6 +930,9 @@ public class UiTests
         window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
         window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
         Dispatcher.UIThread.RunJobs();
+
+        for (int elapsed = 0; elapsed < 3000 && view.Document.Layers.Count < 2; elapsed += 20)
+            await System.Threading.Tasks.Task.Delay(20);
 
         var doc = view.Document;
         Assert.Equal(2, doc.Layers.Count);

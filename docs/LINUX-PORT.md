@@ -30,7 +30,7 @@ Mcp/                   Unchanged MCP stdio bridge, now able to locate the Linux 
   Direct3D helpers so effects and gradients take their existing CPU fallback paths.
 - **Gmpdt.Desktop** hosts a custom `DocumentView` control that composites the document into a
   `WriteableBitmap`, plus the tool/layer/effect UI, file dialogs over Avalonia `StorageProvider`,
-  in-app clipboard, and a Unix-domain-socket automation server using the same JSON protocol as the
+  system image clipboard, and a Unix-domain-socket automation server using the same JSON protocol as the
   Windows named pipe.
 - **Automation/MCP** runs automatically on Linux on `paintclone.editor.<pid>`. The unchanged
   `GMPDT.Mcp` client finds the running `GMPDT.Linux` process (or accepts `--pid`).
@@ -139,11 +139,15 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Eraser. The headless tests and Linux X11 session verified width changes and antialiasing against
   painted pixels. Paintbrush now uses the portable preset rasterizer described below; Eraser and
   Pencil retain their previous renderers.
-- [ ] **Remaining workspace differences.** The WinForms brush browser, full tool grid and
-  tool-specific options, and extended palette and theme controls remain open. Linux uses inline
-  layer properties and its native window frame.
-- [ ] **Remaining brush options.** WinForms preset collections and stroke previews, custom tips,
-  dynamics, hardness, spacing, patterns, stabilization, brush blend modes, and selection clipping
+- [x] **Palette presets and exchange.** The Colors pane uses the WinForms Default, Professional,
+  and Imported palettes and the shared import/export formats. Larger palettes are paged; swatches
+  can set either color. Tests exercise preset choice, imported palette persistence, and export.
+- [x] **Effects grouping.** Top-level categories sort as in WinForms; Glitch holds Compression,
+  Pixel Data, Signal, and the other registered subgroups instead of displaying slash labels.
+- [ ] **Remaining workspace differences.** The full tool grid, tool-specific controls, and theme
+  controls remain open. Linux uses inline layer properties and its native window frame.
+- [ ] **Remaining brush options.** Custom tips, dynamics, hardness, spacing, patterns,
+  stabilization, brush blend modes, and selection clipping
   controls remain open. Linux keeps its existing opacity slider for Paintbrush, Pencil and Paint
   Bucket. The browser previews and Paintbrush both depend on the original `BrushStroke` renderer,
   which currently shares a source file with the WinForms tool adapter. The built-in preset data
@@ -154,8 +158,9 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Headless tests verified pane visibility, name-based preset selection, default size, soft brush
   pixels, and undo. The next [Windows capture](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48185398829)
   shows the pane and a 45% startup fit versus the reference's 44%. Preset opacity is applied in the
-  renderer without resetting the user control. The full library, imported tips, stabilization,
-  live clipped brush preview, and dynamics UI remain open.
+  renderer without resetting the user control. Digital illustration and Other brushes now show
+  the shared built-in library. Imported tips, stabilization, live clipped brush preview, and
+  dynamics UI remain open.
 - [x] **Lasso and Magic Wand.** The Tools grid shows the original-style glyphs after Rectangle
   and Ellipse Select. S cycles all four. Freehand lasso uses a polygon preview; Magic Wand uses
   the shared flood selection with the default tolerance and active-layer sampling. Selection edits
@@ -268,8 +273,9 @@ current Brushes milestone was not part of that run.
   spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Transform, feather, and extended options are not fully ported.
-- **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
-  size; there is no system clipboard image interop.
+- **Image clipboard.** Copy and Cut publish a bitmap (the selected bounds if present).
+  Paste accepts clipboard image pixels or a local image file and adds a centered, undoable layer.
+  Images larger than the canvas are cropped; clipboard web links are not fetched.
 - **Drag and drop opens new image tabs.** The Avalonia 12 X11 backend accepts local files from
   other applications and embedded bitmaps. URL-only drops are not fetched. Native local file
   transfer was verified with a separate GTK source on a virtual X11 display.

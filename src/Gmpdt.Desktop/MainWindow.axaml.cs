@@ -51,9 +51,6 @@ namespace PaintClone
         private bool syncing;
         private bool layerOpacityDirty;
 
-        private int[] clipboard;
-        private int clipboardWidth, clipboardHeight;
-
         private bool painting;
         private SD.Graphics strokeGraphics;
         private SD.PointF lastPaint;
@@ -908,51 +905,6 @@ namespace PaintClone
             Px.Set(bitmap, result);
             doc.Touch();
             doc.Commit(name);
-        }
-
-        private void CopySelection(bool cut)
-        {
-            if (doc == null) return;
-            if (cut && !doc.HasSel)
-            {
-                this.FindControl<TextBlock>("StatusLeft").Text = "Select an area before cutting.";
-                return;
-            }
-            var pixels = Px.Get(doc.Active.Bmp);
-            if (doc.Mask != null)
-            {
-                for (int i = 0; i < pixels.Length; i++)
-                    if (doc.Mask[i] == 0) pixels[i] = 0;
-            }
-            clipboard = pixels;
-            clipboardWidth = doc.W;
-            clipboardHeight = doc.H;
-
-            if (!cut)
-            {
-                this.FindControl<TextBlock>("StatusLeft").Text = doc.HasSel ? "Copied selection." : "Copied layer.";
-                return;
-            }
-            for (int i = 0; i < pixels.Length; i++)
-                if (doc.Mask[i] != 0) pixels[i] = 0;
-            Px.Set(doc.Active.Bmp, pixels);
-            doc.Commit("Cut");
-            view.Refresh();
-        }
-
-        private void PasteClipboard()
-        {
-            if (doc == null) return;
-            if (clipboard == null || clipboardWidth != doc.W || clipboardHeight != doc.H)
-            {
-                this.FindControl<TextBlock>("StatusLeft").Text = "Clipboard is empty or from a different canvas size.";
-                return;
-            }
-            doc.AddLayer(false);
-            doc.Active.Name = "Pasted";
-            Px.Set(doc.Active.Bmp, (int[])clipboard.Clone());
-            doc.Commit("Paste");
-            view.Refresh();
         }
 
         private void Undo()
