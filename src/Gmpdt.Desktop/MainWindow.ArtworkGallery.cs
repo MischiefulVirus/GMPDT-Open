@@ -197,12 +197,13 @@ namespace PaintClone
             {
                 string path = Path.Combine(directory, selection);
                 // An entry may have disappeared or changed while the window was open.
-                var document = await Task.Run(() =>
+                await Task.Run(() =>
                 {
                     if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                         throw new IOException("The selected artwork is no longer a file in this folder.");
-                    return DocumentIo.Open(path);
                 });
+                if (windowClosed || await TryOpenPrecisionPathAsync(path)) return;
+                var document = await Task.Run(() => DocumentIo.Open(path));
                 if (windowClosed)
                 {
                     document.Dispose();

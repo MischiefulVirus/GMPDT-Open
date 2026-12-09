@@ -29,8 +29,20 @@ namespace PaintClone
         public static bool CanSave(string extension) =>
             IsLayeredFormat(extension) || ImageCodecs.CanSave(extension);
 
+        internal static bool IsPrecisionPath(string path)
+        {
+            var extension = Path.GetExtension(path);
+            if (string.Equals(extension, ".gmp16", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(extension, ".apng", StringComparison.OrdinalIgnoreCase)) return false;
+            using var stream = File.OpenRead(path);
+            return HighDepthPng.LooksLikeSixteenBitPng(stream);
+        }
+
         public static Document Open(string path)
         {
+            if (IsPrecisionPath(path))
+                throw new NotSupportedException("Use File → Open in GMPDT to edit this file at 16-bit precision. The ordinary 8-bit document API will not convert it implicitly.");
             if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
             {
                 var imported = LayeredPsd.Load(path);

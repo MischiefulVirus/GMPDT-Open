@@ -49,16 +49,7 @@ public sealed partial class MainWindow
 
     internal async Task<bool> TryOpenPrecisionPathAsync(string path)
     {
-        var extension = Path.GetExtension(path);
-        bool projectFile = extension.Equals(".gmp16", StringComparison.OrdinalIgnoreCase);
-        if (!projectFile && !extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) return false;
-
-        var precision = await Task.Run(() =>
-        {
-            using var stream = File.OpenRead(path);
-            if (projectFile) return true;
-            return HighDepthPng.LooksLikeSixteenBitPng(stream);
-        });
+        bool precision = await Task.Run(() => DocumentIo.IsPrecisionPath(path));
         if (!precision) return false;
         if (windowClosed) return true;
 

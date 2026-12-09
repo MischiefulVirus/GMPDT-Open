@@ -757,7 +757,7 @@ namespace PaintClone
             || line.Equals("link", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Keeps only supported local image/OpenRaster files. Folders, missing files, plugin
+        /// Keeps only supported local images and projects. Folders, missing files, plugin
         /// directories, URL-like strings and unsupported extensions are all rejected here, so
         /// the drop lane cannot reach any other file intake path.
         /// </summary>
@@ -792,7 +792,10 @@ namespace PaintClone
 
                     if (Directory.Exists(path)) { rejected.Add("directory"); continue; }
                     if (!File.Exists(path)) { rejected.Add("not-found"); continue; }
-                    if (!DocumentIo.CanOpen(path)) { rejected.Add("unsupported"); continue; }
+                    // PNG/APNG already pass CanOpen. Among the remaining formats,
+                    // precision project recognition is only an extension check.
+                    if (!DocumentIo.CanOpen(path) && !DocumentIo.IsPrecisionPath(path))
+                    { rejected.Add("unsupported"); continue; }
                     if (!seen.Add(path)) { rejected.Add("duplicate"); continue; }
                     accepted.Add(path);
                 }
@@ -836,7 +839,10 @@ namespace PaintClone
             foreach (string path in paths)
             {
                 if (windowClosed) return;
-                if (!File.Exists(path) || Directory.Exists(path) || !DocumentIo.CanOpen(path)) continue;
+                if (!File.Exists(path) || Directory.Exists(path)) continue;
+                if (await TryOpenDroppedPrecisionAsync(path)) continue;
+                if (windowClosed) return;
+                if (!DocumentIo.CanOpen(path)) continue;
 
                 string destination = await ChooseDropDestinationAsync(path);
                 // A cancel (null) stops the whole batch, matching the WinForms dialog loop.
@@ -881,6 +887,10 @@ namespace PaintClone
 
         private static SD.Bitmap LoadDropPlacementBitmap(string path)
         {
+            // This runs off the UI thread after the chooser. Recheck a path that
+            // could have been replaced since the initial native-depth routing.
+            if (DocumentIo.IsPrecisionPath(path))
+                throw new NotSupportedException("Open the file in the 16-bit precision workspace rather than placing it on an 8-bit layer.");
             if (DocumentIo.IsLayeredFormat(path))
             {
                 using var layered = DocumentIo.Open(path);
@@ -1064,8 +1074,8 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// Opens dropped files sequentially into new image tabs. Decoding runs off the UI
-        /// thread and the same <see cref="windowClosed"/> and <see cref="AddDocument(Document)"/>
+        /// Opens dropped files sequentially into new image tabs or separate 16-bit workspaces.
+        /// Decoding runs off the UI thread and the same <see cref="windowClosed"/> and <see cref="AddDocument(Document)"/>
         /// protections used by startup intake prevent a late decode from touching a closed
         /// window. Unlike startup intake, an existing document is never replaced.
         /// </summary>
@@ -1078,7 +1088,10 @@ namespace PaintClone
                 if (windowClosed) return;
                 try
                 {
-                    if (!File.Exists(path) || Directory.Exists(path) || !DocumentIo.CanOpen(path)) continue;
+                    if (!File.Exists(path) || Directory.Exists(path)) continue;
+                    if (await TryOpenDroppedPrecisionAsync(path)) continue;
+                    if (windowClosed) return;
+                    if (!DocumentIo.CanOpen(path)) continue;
 
                     var document = await Task.Run(() => DocumentIo.Open(path));
                     if (windowClosed)
@@ -1095,6 +1108,23 @@ namespace PaintClone
                         ShowDropStatus($"Could not open {Path.GetFileName(path)}: {error.Message}");
                 }
             }
+        }
+
+        // A recognized precision file never enters the normal 8-bit destination chooser,
+        // even if decoding fails. The original file remains untouched.
+        private async Task<bool> TryOpenDroppedPrecisionAsync(string path)
+        {
+            try
+            {
+                if (!await TryOpenPrecisionPathAsync(path)) return false;
+                if (!windowClosed) ShowDropStatus("Opened in the 16-bit precision workspace.");
+            }
+            catch (Exception error)
+            {
+                Trace.WriteLine($"Dropped file '{path}' could not be opened in the precision workspace: {error}");
+                if (!windowClosed) ShowDropStatus($"Could not open {Path.GetFileName(path)}: {error.Message}");
+            }
+            return true;
         }
 
         private void ShowDropStatus(string message)

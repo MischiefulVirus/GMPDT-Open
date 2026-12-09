@@ -16,7 +16,8 @@ namespace PaintClone
         /// This mirrors the WinForms <c>Program.Main</c> plus <c>MainForm.Shown</c> handoff:
         /// recognized startup switches are consumed, every remaining argument is treated as a
         /// single path (the OS already removed quoting, so paths with spaces arrive intact),
-        /// and each supported file is opened sequentially into its own tab.
+        /// and each supported file is opened sequentially. Precision files open in their own
+        /// 16-bit editor window without replacing the regular editor's blank document.
         /// </summary>
         /// <remarks>
         /// <c>--enable-mcp</c> is handled by desktop startup; plugin switches are still
@@ -66,8 +67,8 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// Opens the given startup arguments one at a time. The initial blank tab is kept only
-        /// when nothing could be opened, matching the WinForms <c>if (Doc == null)</c> fallback.
+        /// Opens the given startup arguments one at a time. Only a successful regular document
+        /// replaces the initial blank tab; precision documents open in a separate workspace.
         /// </summary>
         public async Task IntakeStartupFilesAsync(IReadOnlyList<string> args)
         {
@@ -87,6 +88,8 @@ namespace PaintClone
                     // not to the WinForms drop handler's plugin-folder path).
                     if (Directory.Exists(path)) continue;
                     if (!File.Exists(path)) continue;
+                    if (await TryOpenPrecisionPathAsync(path)) continue;
+                    if (windowClosed) return;
                     if (!DocumentIo.CanOpen(path)) continue;
 
                     var document = await Task.Run(() => DocumentIo.Open(path));

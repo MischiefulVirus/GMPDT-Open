@@ -1,8 +1,12 @@
 # 16-bit PNG tool
 
 In the unified Windows/Linux editor, **File → Open** sends still 16-bit PNGs
-and .gmp16 projects to separate precision windows rather than converting them
-to 8-bit layers. Use **File → 16-bit PNG Tool** to create a transparent precision
+and .gmp16 projects to the precision workspace rather than converting them
+to 8-bit layers. Startup arguments and local drag-and-drop use the same
+lossless route. Dropping one of these files does not flatten it into an 8-bit
+document; ordinary files still offer the usual drop destinations. The raster
+document API, including the existing MCP `open_image` command, refuses an
+implicit precision conversion. Use **File → 16-bit PNG Tool** to create a transparent precision
 canvas. Click or scrub the preview to inspect the exact RGBA
 sample values (0–65,535). Grayscale is shown as the same value in R, G, and B.
 The inspector shows full opacity for images without alpha, except pixels
