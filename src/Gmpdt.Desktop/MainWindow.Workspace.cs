@@ -183,10 +183,9 @@ namespace PaintClone
             }
             SelectTool((int)PaintTool.Brush);
 
-            this.FindControl<Image>("PaletteIcon").Source = workspaceIcons["Palette"];
             this.FindControl<Image>("ColorWheel").Source = SharedColorWheel.Value;
             view.FitCompleted += SyncZoom;
-            InitializePalette();
+            InitializePalettePanel();
         }
 
         private void SyncHistory()
@@ -316,40 +315,6 @@ namespace PaintClone
             primary = color;
             UpdateSwatches();
             e.Handled = true;
-        }
-
-        private void InitializePalette()
-        {
-            var palette = this.FindControl<UniformGrid>("PaletteGrid");
-            const int columns = 12;
-            for (int column = 0; column < columns; column++)
-            {
-                int gray = 255 - column * 255 / (columns - 1);
-                palette.Children.Add(CreateSwatch(SColor.FromArgb(gray, gray, gray)));
-            }
-            foreach (double lightness in new[] { 0.73, 0.5, 0.27 })
-                for (int column = 0; column < columns; column++)
-                    palette.Children.Add(CreateSwatch(SColor.FromArgb(Fx.FromHsl(column * 30, 0.94, lightness))));
-        }
-
-        private Button CreateSwatch(SColor color)
-        {
-            var swatch = new Button
-            {
-                Background = ToBrush(color), CornerRadius = new CornerRadius(0), Margin = new Thickness(0, 0, 2, 2),
-                Padding = new Thickness(0), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
-            };
-            string label = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-            AutomationProperties.SetName(swatch, label);
-            ToolTip.SetTip(swatch, label);
-            swatch.Click += (_, _) =>
-            {
-                primary = color;
-                UpdateSwatches();
-                view.Focus();
-            };
-            return swatch;
         }
 
         private void OnPrimaryHexKeyDown(object sender, KeyEventArgs e)
