@@ -13,10 +13,9 @@ dotnet build Mcp/PaintClone.Mcp.csproj -c Release
 dotnet Mcp/bin/Release/net10.0/GMPDT.Mcp.dll --pid 12345 call get_state # replace 12345 with the editor PID
 ```
 
-The bridge publishes the canonical 53-tool schema. Avalonia routes 52 commands; `detect_plugins`
-is not implemented on this surface. Use the desktop's plugin manager to rescan trusted packages.
-Some routed commands still have option or response differences, so do not infer parity from
-`tools/list` alone. See [the port's implemented subset](LINUX-PORT.md#known-limitations) and
+The bridge publishes the canonical 53-tool schema, and Avalonia routes all 53 commands.
+`detect_plugins` uses the same trusted refresh as the desktop plugin manager; it does not install or
+authorize packages. Routing is not a guarantee of option-level parity with WinForms. See [the port's implemented subset](LINUX-PORT.md#known-limitations) and
 [parity ledger](WINFORMS-PARITY.md). In particular, `get_preview` renders the **committed** composite;
 use `get_state` for pending edit state. MCP tests do not exercise native clipboard, drag and drop,
 file picker or window focus behavior.
@@ -55,7 +54,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 
 - **Layered effects** · Inspect the active tab with `get_state`. Use `edit_layers` to duplicate a raster layer, find a stable effect ID and its parameters with `list_effects`, then call `apply_effect`. Use `get_preview` to inspect the merged image and `history` with `action: "undo"` to undo.
 - **Programmatic artwork** · Start with `new_image`, use `add_layer` and `paint_stroke`, then `save_as` with a fully qualified local path to a file you own. Use the .ora extension to preserve layers.
-- **Plugin development** · Compile the [starter plugin](PAINTCLONE-PLUGIN-SDK.md), approve it in the editor, then verify with `list_plugins` and `list_effects`. Rescan from the Avalonia plugin manager or through `detect_plugins` on WinForms. Enable executable plugins only from the editor.
+- **Plugin development** · Compile the [starter plugin](PAINTCLONE-PLUGIN-SDK.md), approve it in the editor, then verify with `list_plugins` and `list_effects`. Rescan from the plugin manager or through `detect_plugins`. Enable executable plugins only from the editor.
 
 ## Protocol, errors and trust
 

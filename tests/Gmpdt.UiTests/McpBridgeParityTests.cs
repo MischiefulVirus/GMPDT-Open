@@ -274,7 +274,11 @@ public class McpBridgeParityTests
         await ToolValueAsync(bridge, "set_placement", new { x = 21, y = 20, width = 8, height = 8 });
         Assert.True((await ToolValueAsync(bridge, "finish_edit", new { })).GetProperty("finished").GetBoolean());
         var after = await ToolValueAsync(bridge, "sample_pixel", new { x = 24, y = 23 });
-        Assert.Equal("#FFFF0000", after.GetProperty("color").GetString());
+        // Transformed selection interpolation can round the original opaque red by one byte.
+        string argb = after.GetProperty("color").GetString();
+        Assert.InRange(Convert.ToInt32(argb.Substring(1, 2), 16), 254, 255);
+        Assert.InRange(Convert.ToInt32(argb.Substring(3, 2), 16), 254, 255);
+        Assert.EndsWith("0000", argb);
         await ToolValueAsync(bridge, "history", new { action = "undo" });
         var undone = await ToolValueAsync(bridge, "sample_pixel", new { x = 24, y = 23 });
         Assert.Equal("#00000000", undone.GetProperty("color").GetString());
@@ -332,6 +336,63 @@ public class McpBridgeParityTests
         Assert.Equal("#FFFFFF00", inverted.GetProperty("color").GetString());
         var advanced = await ToolValueAsync(bridge, "set_adjustment", new { effect = id, create = true });
         Assert.Equal(1, advanced.GetProperty("index").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public async Task Plugin_Rescan_Uses_Only_An_Isolated_Catalog()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-mcp-plugin-catalog-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        // Bind the actual catalog and refresh code to scratch with executable loading disabled.
+        PaintClone.PluginHost.Load(root, true, new System.Collections.Generic.HashSet<string>());
+        try
+        {
+            await using var bridge = await McpBridgeTestFixture.StartAsync(RequireBridge());
+            await InitializeAsync(bridge, CurrentProtocol);
+            await WaitForEditorAsync(bridge);
+            Assert.Equal(0, (await ToolValueAsync(bridge, "detect_plugins", new { })).GetProperty("count").GetInt32());
+            string package = Path.Combine(root, "invalid-fixture");
+            Directory.CreateDirectory(package);
+            File.WriteAllText(Path.Combine(package, "plugin.json"), "{");
+            Assert.Equal(1, (await ToolValueAsync(bridge, "detect_plugins", new { })).GetProperty("count").GetInt32());
+            var listed = await ToolValueAsync(bridge, "list_plugins", new { });
+            var info = FirstItem(listed.GetProperty("plugins"));
+            Assert.False(info.GetProperty("enabled").GetBoolean());
+            Assert.Contains("Invalid package", info.GetProperty("status").GetString());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            PaintClone.PluginHost.Load(root, true, new System.Collections.Generic.HashSet<string>());
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Brush_Uses_Current_Color_And_Spacing_And_Tab_Switch_Commits_A_Draft()
+    {
+        await using var bridge = await McpBridgeTestFixture.StartAsync(RequireBridge());
+        await InitializeAsync(bridge, CurrentProtocol);
+        await WaitForEditorAsync(bridge);
+        await ToolValueAsync(bridge, "new_image", new { width = 32, height = 32, transparent = true, name = "scratch" });
+        await ToolValueAsync(bridge, "set_editor", new { brushSize = 4, hardness = 100, primary = "#FF0000" });
+        var points = new[] { new { x = 4, y = 4 }, new { x = 20, y = 4 } };
+        await ToolValueAsync(bridge, "paint_stroke", new { points, spacing = 400, antialias = false });
+        Assert.Equal("#FFFF0000", (await ToolValueAsync(bridge, "sample_pixel", new { x = 4, y = 4 })).GetProperty("color").GetString());
+        Assert.Equal("#00000000", (await ToolValueAsync(bridge, "sample_pixel", new { x = 12, y = 4 })).GetProperty("color").GetString());
+        await ToolValueAsync(bridge, "paint_stroke", new { points, spacing = 1, antialias = false });
+        Assert.Equal("#FFFF0000", (await ToolValueAsync(bridge, "sample_pixel", new { x = 12, y = 4 })).GetProperty("color").GetString());
+
+        var baseline = (await ToolValueAsync(bridge, "get_state", new { })).GetProperty("historyIndex").GetInt32();
+        await ToolValueAsync(bridge, "draw_text", new { x = 2, y = 10, text = "Keep", size = 12, finish = false });
+        var state = await ToolValueAsync(bridge, "get_state", new { });
+        var index = state.GetProperty("tabs").EnumerateArray().Single(tab => tab.GetProperty("active").GetBoolean()).GetProperty("index").GetInt32();
+        await ToolValueAsync(bridge, "select_tab", new { index });
+        Assert.Equal(JsonValueKind.Object, (await ToolValueAsync(bridge, "get_state", new { })).GetProperty("pendingEdit").ValueKind);
+        await ToolValueAsync(bridge, "select_tab", new { index = 0 });
+        await ToolValueAsync(bridge, "select_tab", new { index });
+        var committed = await ToolValueAsync(bridge, "get_state", new { });
+        Assert.Equal(JsonValueKind.Null, committed.GetProperty("pendingEdit").ValueKind);
+        Assert.Equal(baseline + 1, committed.GetProperty("historyIndex").GetInt32());
     }
 
     [AvaloniaFact]

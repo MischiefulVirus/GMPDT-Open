@@ -15,9 +15,8 @@ namespace PaintClone
         /// editor actions (the active <see cref="PaletteStore"/>, <see cref="CustomBrushLibrary"/>,
         /// shared palette encoders and brush loader) so the result shapes match the reference.
         ///
-        /// <c>list_plugins</c> reports only the already-loaded trusted catalog; it never rescans
-        /// or runs plugin code. <c>detect_plugins</c> is deliberately not wired here because it
-        /// would start discovery/loading, so the dispatcher keeps it as an unknown command.
+        /// <c>list_plugins</c> reports the loaded catalog; <c>detect_plugins</c> uses the same
+        /// explicit trusted refresh as the plugin manager. It never installs or authorizes packages.
         /// </summary>
         internal bool TryExecuteAutomationLibraries(string command, JsonElement args, out object result)
         {
@@ -110,6 +109,10 @@ namespace PaintClone
                     result = new { name = selected.Name };
                     return true;
                 }
+                case "detect_plugins":
+                    RefreshPlugins();
+                    result = new { count = PluginHost.Packages.Count };
+                    return true;
                 case "list_plugins":
                     result = new
                     {

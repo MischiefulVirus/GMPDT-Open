@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
@@ -39,13 +40,15 @@ namespace PaintClone
             if (TryExecuteAutomationWorkflow(command, args, out var workflowResult)) return workflowResult;
             if (TryExecuteAutomationLayerStudio(command, args, out var studioResult)) return studioResult;
             if (HasCanvasDraft && command is not ("get_preview" or "sample_pixel" or "finish_edit" or
-                "cancel_edit" or "set_placement" or "update_text" or "close_tab"))
+                "cancel_edit" or "set_placement" or "update_text" or "close_tab" or "select_tab" or
+                "new_image" or "open_image"))
                 throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
             if (command == "new_image")
             {
                 var created = new Document(Integer(args, "width", 1, 20000), Integer(args, "height", 1, 20000),
                     !Boolean(args, "transparent", false));
                 created.Name = String(args, "name", "Untitled");
+                FinishPendingOperation();
                 AddDocument(created);
                 return new { name = created.Name, width = created.W, height = created.H };
             }
@@ -53,6 +56,7 @@ namespace PaintClone
             {
                 string path = LocalPath(args);
                 var opened = DocumentIo.Open(path);
+                FinishPendingOperation();
                 AddDocument(opened);
                 return new { name = opened.Name, width = opened.W, height = opened.H };
             }
@@ -61,7 +65,11 @@ namespace PaintClone
             if (command is "select_tab" or "close_tab")
             {
                 var tab = documents[Integer(args, "index", 0, documents.Count - 1)];
-                if (command == "select_tab") ActivateDocument(tab);
+                if (command == "select_tab")
+                {
+                    if (tab != activeTab) FinishPendingOperation();
+                    ActivateDocument(tab);
+                }
                 else
                 {
                     if (tab == activeTab)
@@ -71,6 +79,7 @@ namespace PaintClone
                     }
                     if ((tab.Document.Dirty || (tab == activeTab && HasCanvasDraft)) && !Boolean(args, "discard", false))
                         throw new InvalidOperationException("Save the tab first or pass discard=true.");
+                    if (tab == activeTab) CancelCanvasDraft();
                     RemoveDocument(tab);
                 }
                 return new { ok = true };
@@ -227,44 +236,19 @@ namespace PaintClone
                 pointsElement.GetArrayLength() is < 1 or > 10000)
                 throw new ArgumentException("Provide between 1 and 10,000 points.");
             var points = pointsElement.EnumerateArray().Select(PositionOf).ToArray();
-            float size = Number(args, "size", 0.25f, 500, 12);
+            float size = Number(args, "size", 0.25f, 500, (float)brushSize);
+            int hardness = Integer(args, "hardness", 0, 100, (int)Math.Round(brushHardness));
+            int spacing = Integer(args, "spacing", 1, 400, Math.Max(1, brushPreset.DefaultSpacing));
             bool erase = Boolean(args, "erase", false);
-            bool antialias = Boolean(args, "antialias", true);
-            var color = SD.Color.FromArgb(ColorValue(args, "color", erase ? 0 : unchecked((int)0xFF000000)));
-            int[] original = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
-
-            using (var g = SD.Graphics.FromImage(doc.Active.Bmp))
-            {
-                g.SmoothingMode = antialias ? SD.Drawing2D.SmoothingMode.AntiAlias : SD.Drawing2D.SmoothingMode.None;
-                if (erase) g.CompositingMode = SD.Drawing2D.CompositingMode.SourceCopy;
-                using var brush = new SD.SolidBrush(erase ? SD.Color.Transparent : color);
-                float radius = Math.Max(0.5f, size / 2);
-                SD.PointF previous = points[0];
-                Dab(g, brush, previous, radius);
-                float step = Math.Max(0.5f, size * 0.25f);
-                foreach (var point in points.Skip(1))
-                {
-                    float dx = point.X - previous.X, dy = point.Y - previous.Y;
-                    float distance = MathF.Sqrt(dx * dx + dy * dy);
-                    int count = Math.Max(1, (int)(distance / step));
-                    for (int i = 1; i <= count; i++)
-                    {
-                        var at = new SD.PointF(previous.X + dx * i / count, previous.Y + dy * i / count);
-                        Dab(g, brush, at, radius);
-                    }
-                    previous = point;
-                }
-            }
-
-            if (original != null)
-                Px.Set(doc.Active.Bmp, doc.ApplyMask(original, Px.Get(doc.Active.Bmp)));
-            doc.Commit(erase ? "Erase stroke" : "Brush stroke", preserveLayerAlpha: false);
-            return new { changed = true };
-        }
-
-        private static void Dab(SD.Graphics g, SD.Brush brush, SD.PointF center, float radius)
-        {
-            g.FillEllipse(brush, center.X - radius, center.Y - radius, radius * 2, radius * 2);
+            bool antialias = Boolean(args, "antialias", this.FindControl<ToggleButton>("BrushAntialias")?.IsChecked == true);
+            var color = SD.Color.FromArgb(ColorValue(args, "color", primary.ToArgb()));
+            var options = new BrushPresetRaster.AutomationOptions(spacing, doc.Mask, erase, doc.Active.Settings.AlphaLock);
+            var raster = new BrushPresetRaster(doc.Active.Bmp, doc.W, doc.H,
+                erase ? BrushPreset.Builtins[0] : brushPreset, color, secondary, size, hardness, 1, antialias,
+                automation: options);
+            foreach (var point in points) raster.Add(point);
+            if (raster.Modified) doc.Commit("Brush stroke", preserveLayerAlpha: false);
+            return new { changed = raster.Modified };
         }
 
         private object AutomationGradient(JsonElement args)

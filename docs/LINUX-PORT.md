@@ -304,11 +304,10 @@ current Brushes milestone was not part of that run.
 - **Effect previews.** Parameterized built-in effects use a nonmutating on-canvas preview until
   confirmation. Special effects, repeat/defaults shortcuts, and all other confirmation surfaces
   remain separate parity work.
-- **MCP subset.** Avalonia routes 52 of the 53 canonical commands. The missing command is
-  `detect_plugins`, which reloads executable packages; the user can rescan via the desktop plugin
-  manager. Document, selection, shape, brush/palette, editable layer, export and timelapse commands
-  are routed, but routing alone does not establish option-level parity. In particular, the MCP
-  brush stroke still needs a comparison for preset, hardness and spacing behavior. See the
+- **MCP coverage.** All 53 canonical commands are routed. Headless tests cover representative
+  operations through the real bridge, including brush spacing and draft commit on tab switch.
+  The plugin rescan test uses a temporary catalog with executable loading disabled; neither test
+  coverage nor routing alone demonstrates complete WinForms parity. See the
   [parity ledger](WINFORMS-PARITY.md) and [MCP verification instructions](MCP.md).
 - **No plugin manager UI.** The plugin host and SDK compile and remain part of the engine; there is
   no Linux UI for installing/toggling plugins, and plugin discovery was not exercised in this port.

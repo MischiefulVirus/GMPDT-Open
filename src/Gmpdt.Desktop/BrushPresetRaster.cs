@@ -20,6 +20,8 @@ namespace PaintClone
         internal sealed record RecolorOptions(int TolerancePercent, byte[] Selection, bool PixelClipping,
             int SpacingPercent = 1, SD2D.HatchStyle? Hatch = null, Action<SD.Rectangle> Touch = null);
 
+        internal sealed record AutomationOptions(int SpacingPercent, byte[] Selection, bool Erase, bool AlphaLock);
+
         private static readonly ConditionalWeakTable<BrushPreset, byte[]> grainTiles = new();
 
         private readonly SD.Bitmap bitmap;
@@ -29,6 +31,7 @@ namespace PaintClone
         private readonly bool aa;
         private readonly int color, secondaryColor;
         private readonly RecolorOptions recolor;
+        private readonly AutomationOptions automation;
         private readonly int recolorTolerance;
         private readonly int[] recolorPattern;
         private readonly byte[] grainTile;
@@ -43,10 +46,11 @@ namespace PaintClone
 
         internal BrushPresetRaster(SD.Bitmap target, int width, int height, BrushPreset preset,
             SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias,
-            RecolorOptions recolor = null)
+            RecolorOptions recolor = null, AutomationOptions automation = null)
         {
             bitmap = target ?? throw new ArgumentNullException(nameof(target));
             this.recolor = recolor;
+            this.automation = automation;
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
             this.width = Math.Min(width, target.Width);
@@ -54,7 +58,7 @@ namespace PaintClone
             radius = Math.Max(.25f, (float)diameter / 2);
             hardness = (float)hardnessPercent / 100f;
             spacing = Math.Max(preset.RequiresDabs ? Math.Max(.7f, radius * .11f) : .1f,
-                (float)diameter * (recolor?.SpacingPercent ?? Math.Max(1, preset.DefaultSpacing)) / 100f);
+                (float)diameter * (recolor?.SpacingPercent ?? automation?.SpacingPercent ?? Math.Max(1, preset.DefaultSpacing)) / 100f);
             strokeOpacity = Math.Clamp((float)opacity, 0, 1);
             aa = antialias;
             color = primary.ToArgb();
@@ -152,10 +156,10 @@ namespace PaintClone
                         float u = px - t * dx, v = py - t * dy, d = u * u + v * v;
                         if (d >= reachSquared) continue;
                         int selection = 255;
-                        if (recolor?.Selection is { } mask)
+                        if ((recolor?.Selection ?? automation?.Selection) is { } mask)
                         {
                             selection = mask[y * width + x];
-                            if (recolor.PixelClipping) selection = selection >= 128 ? 255 : 0;
+                            if (recolor?.PixelClipping == true) selection = selection >= 128 ? 255 : 0;
                             if (selection == 0) continue;
                         }
                         int coverage;
@@ -169,7 +173,7 @@ namespace PaintClone
                         else coverage = aa ? (int)(Math.Min(1, (reach - MathF.Sqrt(d)) / fade) * 255 + 0.5f) : 255;
                         float noise = Grain(x, y);
                         if (preset.Grain > 0) coverage = (int)(coverage * (1 - preset.Grain * noise));
-                        if (recolor != null) coverage = (coverage * selection + 127) / 255;
+                        if (recolor != null || automation != null) coverage = (coverage * selection + 127) / 255;
                         if (preset.Opacity < 1) coverage = (int)(coverage * preset.Opacity + .5f);
                         if (strokeOpacity < 1) coverage = (int)(coverage * strokeOpacity + .5f);
                         if (coverage <= 0) continue;
@@ -202,6 +206,11 @@ namespace PaintClone
                         // preserves its alpha; brush blend/overwrite does not affect this mode.
                         int result = recolor == null ? Px.Over(original, (source & 0xFFFFFF) | (coverage << 24))
                             : Px.Lerp(original, (original & unchecked((int)0xFF000000)) | (source & 0xFFFFFF), coverage);
+                        if (automation?.Erase == true)
+                            result = (original & 0xFFFFFF) | (((original >>> 24) * (255 - coverage) / 255) << 24);
+                        else if (automation != null)
+                            result = Px.Over(original, (source & 0xFFFFFF) | (((source >>> 24) * coverage / 255) << 24));
+                        if (automation?.AlphaLock == true) result = Px.WithOriginalAlpha(original, result);
                         if (row[col] == result) continue;
                         row[col] = result;
                         changed = true;

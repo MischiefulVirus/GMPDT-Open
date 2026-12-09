@@ -21,10 +21,11 @@ take precedence. The ledger below retains its original baseline for comparison.
   PNG previews, pixel sampling, painting, undo/redo, draft selection/text and representative
   editor, palette, gradient, effect and layer operations. Handler tests independently exercise
   additional commands for advanced layers, shape drafts, exports and libraries.
-- **MCP scope:** 52 commands route; `detect_plugins` is still missing. Brush preset, hardness
-  and spacing in `paint_stroke`, behavior while changing document tabs with an active draft,
-  and comprehensive WinForms-to-Avalonia result comparisons are still open. No claim of complete
-  MCP or native platform parity.
+- **MCP scope:** all 53 commands route. Brushes use the editor raster for the active preset,
+  hardness and spacing; tab switches commit pending drafts as in WinForms; plugin rescans use
+  the existing trusted loader, with executable loading disabled during automated tests. Full
+  option-by-option output comparisons against WinForms, native integration, and a bridge
+  execution test for every canonical command remain open. No claim of complete parity.
 
 | Surface | Evidence on Avalonia | Still open |
 |---|---|---|
