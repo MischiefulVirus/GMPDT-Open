@@ -160,7 +160,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   sits below the document tabs and to the left of the viewport, as in WinForms. Round, Soft
   Airbrush, and Hard Overlay Glaze display actual previews from the portable stroke renderer.
   Headless tests verified pane visibility, name-based preset selection, default size, soft brush
-  pixels, and undo. The next [Windows capture](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48185398829)
+  pixels, and undo. The next [Windows capture](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48185398829)
   shows the pane and a 45% startup fit versus the reference's 44%. Preset opacity is applied in the
   renderer without resetting the user control. Digital illustration and Other brushes now show
   the shared built-in library. Imported tips, stabilization, live clipped brush preview, and
@@ -233,7 +233,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   New layer/Active layer placement dialog remain unverified or unported. Linux uses a separate Export command
   for flattened copies of multilayer files. Exact overflow ordering, tab rendering, and platform
   picker behavior still need comparison with WinForms.
-- [ ] **Windows runtime comparison.** [Run 48182287467](https://github.com/MischiefulVirus/GMPDT-Open/actions/runs/48182287467)
+- [ ] **Windows runtime comparison.** [Run 48182287467](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48182287467)
   built and launched WinForms and Avalonia on the same Windows runner. Captures were inspected at
   1044 × 788 and 96 DPI. The then-missing Brushes pane, sparse Tools grid, and initial canvas zoom
   were visibly different. That baseline predates the new Brushes pane; matching the full UI and

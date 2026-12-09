@@ -4,4 +4,4 @@ GMPDT's project spaces welcome people with different backgrounds and levels of e
 
 Harassment, threats, discriminatory abuse, sexual harassment, and sharing personal information without permission are unacceptable. This applies to issues, pull requests, discussions and interactions made on behalf of the project.
 
-Report conduct concerns privately through [MischiefulVirus on GitHub](https://github.com/MischiefulVirus) or use GitHub's reporting tools when a private maintainer channel is unavailable. Include links and enough context to investigate. The maintainer may remove content, limit participation, or report abuse to GitHub. If the concern involves the maintainer, use GitHub's reporting tools directly.
+Report conduct concerns privately through [lowonopsec on GitHub](https://github.com/lowonopsec) or use GitHub's reporting tools when a private maintainer channel is unavailable. Include links and enough context to investigate. The maintainer may remove content, limit participation, or report abuse to GitHub. If the concern involves the maintainer, use GitHub's reporting tools directly.

@@ -16,4 +16,4 @@
 - Normal raster edits update the affected compositing region and large undo history is bounded.
 - Ctrl+V routes clipboard text to live text inputs. Denpa includes generators that work on transparent layers.
 
-See [build releases](https://github.com/MischiefulVirus/GMPDT-Open/releases) for commit-specific history.
+See [build releases](https://github.com/lowonopsec/GMPDT-Open/releases) for commit-specific history.

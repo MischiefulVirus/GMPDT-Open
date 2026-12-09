@@ -1,6 +1,6 @@
 # Security policy
 
-Report suspected vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/MischiefulVirus/GMPDT-Open/security/advisories/new), if available. If it is unavailable, contact [the maintainer](https://github.com/MischiefulVirus) privately for a reporting channel. Use a synthetic image or project and redact tokens, paths and personal data. Include the build SHA, steps to reproduce, and the boundary you believe was crossed.
+Report suspected vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/lowonopsec/GMPDT-Open/security/advisories/new), if available. If it is unavailable, contact [the maintainer](https://github.com/lowonopsec) privately for a reporting channel. Use a synthetic image or project and redact tokens, paths and personal data. Include the build SHA, steps to reproduce, and the boundary you believe was crossed.
 
 Reports are triaged against current `main` and the latest release. Historical development builds are unsupported.
 

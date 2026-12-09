@@ -13,12 +13,45 @@ create canvases, edit layers, run effects, inspect pixels, and export artwork.
 
 ## Downloads
 
-Choose the Windows or Linux x64 archive from an [official unified release](https://github.com/lowonopsec/GMPDT-Open/releases)
-when available. Until then, Windows and Linux release candidates are available through
-the [unified workflow](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml).
-Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) for your platform and
-fully extract the archive. Launch `GMPDT.exe` on Windows or `./GMPDT` on Linux.
-The same archive contains the bridge in `mcp/`. See [packaging and supported formats](docs/AVALONIA-PACKAGING.md).
+[Latest release](https://github.com/lowonopsec/GMPDT-Open/releases/latest) ·
+[SHA-256 checksums](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/SHA256SUMS.txt)
+
+### Linux (x86_64)
+
+1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) **10.0.15 or later**.
+   You don't need the SDK. Run `dotnet --list-runtimes` to check for `Microsoft.NETCore.App 10.0.x`.
+2. Download [`GMPDT-linux-x64.tar.gz`](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz),
+   then extract and launch it from the folder where you saved the download:
+
+   ```sh
+   tar -xzf GMPDT-linux-x64.tar.gz
+   cd GMPDT
+   ./GMPDT
+   ```
+
+   Or run these commands in a new folder to download and launch directly:
+
+   ```sh
+   curl -fLO https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz
+   tar -xzf GMPDT-linux-x64.tar.gz
+   cd GMPDT
+   ./GMPDT
+   ```
+
+3. If you installed .NET under `~/.dotnet` and the launcher can't find it, use
+   `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT` from the extracted folder.
+
+The default launcher chooses the normal desktop backend. To opt into native Wayland from
+a Wayland session, run `env GMPDT_BACKEND=wayland ./GMPDT`. To start with local MCP enabled,
+run `./GMPDT --enable-mcp`.
+
+### Windows (x64)
+
+Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+10.0.15 or later, fully extract [`GMPDT-win-x64.zip`](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip),
+and run `GMPDT.exe`.
+
+Both archives bundle the MCP bridge in `mcp/`. See [supported formats and packaging](docs/AVALONIA-PACKAGING.md).
 
 The original Windows-only WinForms editor is preserved as [legacy source](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms)
 and [legacy downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).
