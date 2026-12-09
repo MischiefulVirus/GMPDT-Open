@@ -102,20 +102,31 @@ jobs:
           
           [Full changes since the previous release](https://github.com/lowonopsec/GMPDT-Open/compare/unified-9b40302...unified-63f7c25)
           NOTES
-          release=$(gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name==$tag)] | if length>1 then error("Duplicate tag") else .[0] end')
+          release_title='GMPDT Unified — Illustration and 16-bit Tools'
+          lookup() {
+            gh api --paginate "$base/releases?per_page=100" |
+              jq -cs --arg tag "$RELEASE_TAG" --arg title "$release_title" '[.[][] | select(.tag_name==$tag or (.draft and .name==$title and ((.body//"") | contains("/blob/"+$tag+"/docs/user-guide/README.md"))))] | if length>1 then error("Duplicate matching release; refusing to publish") else .[0] end'
+          }
+          release=$(lookup)
           if [ "$release" = null ]; then
-            gh release create "$RELEASE_TAG" --target "$RELEASE_SHA" --draft --title 'GMPDT Unified — Illustration and 16-bit Tools' --notes-file release-notes.md
-            release=$(gh api --paginate "$base/releases?per_page=100" | jq -s --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name==$tag)] | .[0]')
+            release=$(gh api -X POST "$base/releases" -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" -f name="$release_title" -F draft=true -F prerelease=false -F body=@release-notes.md)
           fi
-          jq -e --arg sha "$RELEASE_SHA" '.draft == true and .target_commitish == $sha' <<< "$release"
+          jq -e --arg n "$release_title" '.draft==true and .name==$n and (.id|type=="number")' <<< "$release"
           release_id=$(jq -r .id <<< "$release")
+          canonical=$(gh api -X PATCH "$base/releases/$release_id" -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" -F draft=true)
+          jq -c '{id,tag_name,draft,target_commitish}' <<< "$canonical"
+          jq -e --arg tag "$RELEASE_TAG" '.draft==true and .tag_name==$tag' <<< "$canonical"
+          upload=$(jq -r '.upload_url | split("{")[0]' <<< "$canonical")
+          test "$upload" = "https://uploads.github.com/$base/releases/$release_id/assets"
           url="$base/releases/$release_id/assets"
           for file in assets/*; do
             name=$(basename "$file")
             digest=$(sha256sum "$file" | cut -d' ' -f1)
             existing=$(gh api "$url" | jq -c --arg name "$name" 'map(select(.name==$name)) | .[0]')
             if [ "$existing" = null ]; then
-              gh release upload "$RELEASE_TAG" "$file"
+              printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
+                curl --silent --show-error --fail-with-body --connect-timeout 15 --max-time 120 -H @- -H 'Content-Type: application/octet-stream' --data-binary "@$file" "$upload?name=$name" |
+                jq -e --arg n "$name" '.name==$n and .state=="uploaded"'
             else
               jq -e --arg d "sha256:$digest" '.state=="uploaded" and .digest==$d' <<< "$existing"
             fi
@@ -128,6 +139,10 @@ jobs:
           done
           cmp expected-assets.json actual-assets.json
           test "$(gh api "$base/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          if ! existing_ref=$(gh api "$base/git/ref/tags/$RELEASE_TAG" --jq .object.sha); then
+            existing_ref=$(gh api -X POST "$base/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_SHA" --jq .object.sha)
+          fi
+          test "$existing_ref" = "$RELEASE_SHA"
+          gh api -X PATCH "$base/releases/$release_id" -f tag_name="$RELEASE_TAG" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
           gh api "$base/releases/latest" | jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft==false and (.assets|length)==4'
           test "$(gh api "$base/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$RELEASE_SHA"
