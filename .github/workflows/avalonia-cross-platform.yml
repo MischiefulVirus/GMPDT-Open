@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Avalonia Windows and Linux preview
+
+on:
+  push:
+    branches: [linux-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/linux-port'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+
+    env:
+      EDITOR_PROJECT: src/Gmpdt.Desktop/Gmpdt.Desktop.csproj
+      TEST_PROJECT: tests/Gmpdt.UiTests/Gmpdt.UiTests.csproj
+      EDITOR_RID: ${{ matrix.rid }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install Linux headless font and codec prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libfontconfig1 fonts-dejavu-core
+      - name: Test the shared Avalonia editor
+        shell: pwsh
+        run: |
+          dotnet test $env:TEST_PROJECT --configuration Release --logger trx --results-directory artifacts/test-results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and archive a portable editor for testing
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $staging = Join-Path $env:RUNNER_TEMP "GMPDT-Avalonia-$env:EDITOR_RID"
+          $artifacts = (New-Item -ItemType Directory -Path artifacts -Force).FullName
+          dotnet publish $env:EDITOR_PROJECT --configuration Release --runtime $env:EDITOR_RID --self-contained false --output $staging
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          # The editor currently builds with the opt-in development codecs. Do not
+          # distribute Magick's native delegates with a CI preview; see LICENSING.md.
+          Get-ChildItem -LiteralPath $staging -Recurse -File -Filter '*Magick.Native*' |
+            Remove-Item -Force
+          if (Get-ChildItem -LiteralPath $staging -Recurse -File -Filter '*Magick.Native*') {
+            throw 'The preview archive must not contain Magick native delegates.'
+          }
+
+          $dll = Join-Path $staging 'GMPDT.Linux.dll'
+          if (!(Test-Path -LiteralPath $dll -PathType Leaf)) { throw 'Avalonia editor DLL is missing.' }
+          $runtime = (Get-Content -LiteralPath (Join-Path $staging 'GMPDT.Linux.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions
+          if ($runtime.includedFrameworks -or (!$runtime.framework -and !$runtime.frameworks)) {
+            throw 'The preview must use the separately installed .NET runtime.'
+          }
+          $windows = $env:EDITOR_RID -eq 'win-x64'
+          if ($windows) {
+            # Rename the Windows apphost only. Assets and internals still use the
+            # shared assembly name, and the apphost still points to that DLL.
+            Rename-Item -LiteralPath (Join-Path $staging 'GMPDT.Linux.exe') -NewName 'GMPDT.exe'
+          } else {
+            # Exercise the packaged managed entry point without accessing a display.
+            $env:GMPDT_BACKEND = 'wayland'
+            Remove-Item Env:WAYLAND_DISPLAY -ErrorAction SilentlyContinue
+            $probe = dotnet $dll 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 1 -or $probe -notmatch 'requires a Wayland session') {
+              throw "Packaged editor did not reach its Wayland guard: $probe"
+            }
+            # The expected probe failure must not become the step's exit code.
+            $global:LASTEXITCODE = 0
+          }
+
+          Copy-Item -LiteralPath 'LICENSE','docs/LICENSING.md','docs/AVALONIA-PACKAGING.md' -Destination $staging
+          Copy-Item -LiteralPath 'licenses/third-party' -Destination $staging -Recurse
+          Copy-Item -LiteralPath 'Mcp/LICENSE' -Destination (Join-Path $staging 'MCP-LICENSE.txt')
+          Copy-Item -LiteralPath 'PluginSdk/LICENSE' -Destination (Join-Path $staging 'PLUGIN-SDK-LICENSE.txt')
+          @("Commit: $env:GITHUB_SHA", "Runtime: $env:EDITOR_RID", 'Configuration: Release; framework-dependent; CI-only preview') |
+            Set-Content -LiteralPath (Join-Path $staging 'BUILD-INFO.txt') -Encoding utf8
+          git archive --format=zip --prefix=GMPDT-source/ --output (Join-Path $staging 'GMPDT-source.zip') $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $stem = "GMPDT-Avalonia-$env:EDITOR_RID-$env:GITHUB_SHA"
+          if ($windows) {
+            Compress-Archive -Path (Join-Path $staging '*') -DestinationPath (Join-Path $artifacts "$stem.zip")
+          } else {
+            tar -czf (Join-Path $artifacts "$stem.tar.gz") -C $staging .
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Upload headless test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-tests-${{ matrix.rid }}-${{ github.sha }}
+          path: artifacts/test-results/*.trx
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload portable QA archive (not a release)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-preview-${{ matrix.rid }}-${{ github.sha }}
+          path: artifacts/GMPDT-Avalonia-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
