@@ -6,8 +6,8 @@ GMPDT combines a tabbed painting workspace with illustration-oriented tools, a l
 
 The product is named **GMPDT**, while the internal root namespace and local preference folder retain the older **PaintClone** name. This is why the executable is `GMPDT.exe`, the bridge is `GMPDT.Mcp.exe`, and preferences appear under `%LOCALAPPDATA%\PaintClone`.
 
-- **Repository:** https://github.com/MischiefulVirus/GMPDT-Open
-- **Releases:** https://github.com/MischiefulVirus/GMPDT-Open/releases
+- **Repository:** https://github.com/lowonopsec/GMPDT-Open
+- **Releases:** https://github.com/lowonopsec/GMPDT-Open/releases
 - **Platform:** Windows x64
 - **Runtime:** .NET 10, Windows Forms
 - **Rendering:** 32-bit ARGB CPU pipelines with optional Direct3D 11 acceleration for supported blur and gradient paths
@@ -89,7 +89,7 @@ GMPDT does not require an account, cloud service, HTTP listener, or external API
 
 ### Release package
 
-Download a Windows x64 artifact from the [releases page](https://github.com/MischiefulVirus/GMPDT-Open/releases).
+Download a Windows x64 artifact from the [releases page](https://github.com/lowonopsec/GMPDT-Open/releases).
 
 - Use **`GMPDT.exe`** for the single-file editor. Both downloads require the Windows x64 .NET 10 Desktop Runtime.
 - Use **`GMPDT-win-x64.zip`** for the complete editor package, including the MCP bridge, guides, and plugin starter kit.
@@ -140,7 +140,7 @@ To launch with local automation enabled:
 ## Build from source
 
 ```powershell
-git clone https://github.com/MischiefulVirus/GMPDT-Open.git
+git clone https://github.com/lowonopsec/GMPDT-Open.git
 cd GMPDT-Open
 
 dotnet build .\PaintClone.csproj -c Release
@@ -1929,5 +1929,5 @@ The embedded schema is authoritative for the installed build.
 
 - [Editing and automation guide](PAINTCLONE-GUIDE.md)
 - [Plugin SDK guide](PAINTCLONE-PLUGIN-SDK.md)
-- [GitHub repository](https://github.com/MischiefulVirus/GMPDT-Open)
-- [Releases](https://github.com/MischiefulVirus/GMPDT-Open/releases)
+- [GitHub repository](https://github.com/lowonopsec/GMPDT-Open)
+- [Releases](https://github.com/lowonopsec/GMPDT-Open/releases)
