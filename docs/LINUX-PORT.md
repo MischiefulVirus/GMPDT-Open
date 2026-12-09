@@ -101,6 +101,9 @@ Additional manual/integration checks on the running window:
 
 ## Parity checklist
 
+See the [WinForms parity ledger](WINFORMS-PARITY.md) for the source-linked feature inventory,
+known divergences, and required acceptance criteria before each new porting task.
+
 The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `PixelOp`, and
 `Canvas.Ants` in [`App.cs`](../App.cs), plus `DrawSelectionOutline` in
 [`CanvasEditUi.cs`](../CanvasEditUi.cs).
