@@ -44,18 +44,26 @@ namespace PaintClone
         private ComboBox textFamily, textAlignment;
         private NumericUpDown textFontSize;
         private readonly List<(SD.FontStyle Flag, ToggleButton Toggle)> textStyleToggles = new();
+        private readonly HashSet<string> unlistedTextFonts = new(StringComparer.OrdinalIgnoreCase);
         private ToggleButton editableText, textVertical, textAntialias;
         private float textCharacterSpacing, textLineSpacing, textOutlineWidth;
         private bool textOptionsUpdating;
 
         private bool HasTextDraft => textDraft != null;
 
-        private static TextBlock TextFontLabel(string family) => new()
+        private TextBlock TextFontLabel(string family)
         {
-            Text = family ?? string.Empty,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+            bool unlisted = family != null && unlistedTextFonts.Contains(family);
+            var label = new TextBlock
+            {
+                Text = unlisted ? $"{family} (not installed)" : family ?? string.Empty,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            if (unlisted)
+                ToolTip.SetTip(label, "This document requests a font missing from the local font list. The editor may use a fallback when you change the text.");
+            return label;
+        }
 
         private void InitializeTextTool()
         {
@@ -283,10 +291,16 @@ namespace PaintClone
             textOptionsUpdating = true;
             try
             {
-                var fonts = textFamily.ItemsSource.Cast<string>().ToArray();
-                if (!fonts.Contains(data.Family) && !string.IsNullOrWhiteSpace(data.Family))
-                    textFamily.ItemsSource = fonts.Append(data.Family).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
-                textFamily.SelectedItem = string.IsNullOrWhiteSpace(data.Family) ? "Arial" : data.Family;
+                string family = string.IsNullOrWhiteSpace(data.Family) ? "Arial" : data.Family;
+                var fonts = textFamily.Items.OfType<string>().ToArray();
+                string matchingItem = fonts.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item, family));
+                if (matchingItem == null)
+                {
+                    unlistedTextFonts.Add(family);
+                    textFamily.ItemsSource = fonts.Append(family).OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToArray();
+                    matchingItem = family;
+                }
+                textFamily.SelectedItem = matchingItem;
                 textFontSize.Value = (decimal)Math.Clamp(float.IsFinite(data.Size) ? data.Size : 24, 1, 500);
                 textAlignment.SelectedIndex = Math.Clamp(data.Alignment, 0, 2);
                 foreach (var (flag, toggle) in textStyleToggles)
@@ -381,8 +395,12 @@ namespace PaintClone
         {
             var style = textStyleToggles.Aggregate(SD.FontStyle.Regular,
                 (flags, entry) => entry.Toggle.IsChecked == true ? flags | entry.Flag : flags);
+            string family = (string)textFamily.SelectedItem ?? "Arial";
+            if (draft.Existing && draft.Layer.Settings.Text is { } original &&
+                StringComparer.OrdinalIgnoreCase.Equals(original.Family, family))
+                family = original.Family; // Keep the document spelling, not the catalog spelling.
             return new TextLayerData(canvasTextInput.Text ?? "", draft.Origin.X, draft.Origin.Y,
-                (string)textFamily.SelectedItem ?? "Arial", (float)(textFontSize.Value ?? 24),
+                family, (float)(textFontSize.Value ?? 24),
                 (int)style, Math.Max(0, textAlignment.SelectedIndex),
                 (draft.Reverse ? secondary : primary).ToArgb(), textAntialias.IsChecked == true,
                 textOutlineWidth, (draft.Reverse ? primary : secondary).ToArgb(),
@@ -494,8 +512,11 @@ namespace PaintClone
             try
             {
                 if (doc != current.Document || doc.Active != current.Layer ||
-                    (data.Content.Length == 0 && !current.Existing)) return;
+                    (data.Content.Length == 0 && !current.Existing) ||
+                    (current.Existing && current.Layer.Settings.Text == data)) return;
 
+                // Opening and accepting unchanged text must not replace its stored pixels,
+                // especially when the original project used a font missing on this machine.
                 using var layout = new DesktopTextLayout(data);
                 var documentBounds = new SD.Rectangle(0, 0, doc.W, doc.H);
                 if (current.Editable)

@@ -9,11 +9,16 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
 import zipfile
 import zlib
+
+# Keep the exact package checkout free of generated scripts/__pycache__ files.
+sys.dont_write_bytecode = True
+from packaged_updater_smoke import smoke_detached_update
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = "PACKAGE-FILES.txt"
@@ -131,6 +136,7 @@ def smoke(staging, rid, sha):
                 raise RuntimeError("Packaged updater did not reject an unowned file in the install directory")
         finally:
             foreign_file.unlink()
+        smoke_detached_update(staging, rid, sha, env, call_bridge)
         fixture = base / "Precision smoke.gmp16"
         expected_precision = precision_fixture(fixture)
         with (base / "editor.log").open("w+b") as log:
@@ -316,7 +322,6 @@ def main():
         (staging / "BUILD-INFO.txt").write_text(build_info, encoding="utf-8")
         create_inventory(staging)
         if windows:
-            check_windows_gui_launcher(launcher)
             archive = output / (stem + ".zip")
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
                 for file in sorted(staging.rglob("*")):
@@ -343,6 +348,8 @@ def main():
         if (payload / "BUILD-INFO.txt").read_text(encoding="utf-8") != build_info:
             raise RuntimeError("Extracted archive build provenance differs from the checked out commit/RID")
         validate_inventory(payload)
+        if windows:
+            check_windows_gui_launcher(payload / launcher.name)
         if not windows and not all(host.stat().st_mode & 0o111 for host in (
                 payload / launcher.name, packaged_bridge, packaged_updater)):
             raise RuntimeError("An extracted Linux apphost is not executable")

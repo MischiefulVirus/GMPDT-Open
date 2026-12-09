@@ -137,7 +137,7 @@ public sealed partial class MainWindow
         catch (Exception error) when (RecoveryFailure(error))
         {
             if (!windowClosed && !recoveryReportedFailure)
-                this.FindControl<TextBlock>("StatusLeft").Text = "Could not refresh a recovery copy. Save this document normally.";
+                this.FindControl<TextBlock>("StatusLeft").Text = "Recovery copy not refreshed. Use File > Save to keep your latest edits.";
             recoveryReportedFailure = true;
         }
     }

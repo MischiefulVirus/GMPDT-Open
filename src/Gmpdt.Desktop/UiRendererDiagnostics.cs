@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -7,12 +8,14 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Threading;
+using PaintClone.Updater;
 
 namespace PaintClone;
 
@@ -25,7 +28,15 @@ internal static class UiRendererDiagnostics
     {
         var observed = new SelectableTextBlock { Text = "Checking the first rendered frame…", TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(observed, "Observed UI renderer");
-        var close = new Button { Content = "Close", IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right };
+        var close = new Button { Content = "Close", IsDefault = true, IsCancel = true };
+        var copy = new Button { Content = "Copy Diagnostic Report" };
+        var copyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        AutomationProperties.SetName(copyStatus, "Diagnostic report copy status");
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { copy, close }
+        };
         var grid = new Grid();
         grid.Children.Add(new RendererProbe(value => observed.Text = value)
         {
@@ -55,7 +66,8 @@ internal static class UiRendererDiagnostics
                     Text = effectStatus ?? "Separate from interface rendering; each effect determines its own compute support.",
                     TextWrapping = TextWrapping.Wrap
                 },
-                close
+                copyStatus,
+                buttons
             }
         });
         var dialog = new Window
@@ -65,6 +77,28 @@ internal static class UiRendererDiagnostics
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new Border { Padding = new Thickness(18), Child = grid }
         };
+        copy.Click += async (_, _) =>
+        {
+            copyStatus.IsVisible = true;
+            if (dialog.Clipboard is not { } clipboard)
+            {
+                copyStatus.Text = "Clipboard unavailable.";
+                return;
+            }
+            copy.IsEnabled = false;
+            try
+            {
+                var build = InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
+                await clipboard.SetTextAsync(BuildReport(plan, observed.Text, effectStatus, build));
+                copyStatus.Text = "Copied. Nothing was sent.";
+            }
+            catch (Exception error) when (error is InvalidOperationException or
+                NotSupportedException or System.Runtime.InteropServices.ExternalException)
+            {
+                copyStatus.Text = "Couldn’t copy the report.";
+            }
+            finally { copy.IsEnabled = true; }
+        };
         close.Click += (_, _) => dialog.Close();
         dialog.KeyDown += (_, e) =>
         {
@@ -72,6 +106,19 @@ internal static class UiRendererDiagnostics
         };
         return dialog;
     }
+
+    internal static string BuildReport(UiRendererPlan plan, string observed, string effectStatus,
+        InstalledUpdateBuild build) => string.Join("\n", new[]
+    {
+        "GMPDT Graphics Diagnostics",
+        $"Build: {build?.Tag ?? "development or unknown"}",
+        $"Platform: {(OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Other")} {RuntimeInformation.ProcessArchitecture}",
+        $".NET: {Environment.Version}",
+        $"Interface preference: {plan?.PreferenceLabel ?? "not captured"}",
+        $"Configured path: {plan?.ConfiguredPath ?? "not captured"}",
+        observed ?? "Observed frame: not available.",
+        effectStatus ?? "Image-processing compute: not reported."
+    });
 
     private sealed class RendererProbe(Action<string> report) : Control
     {

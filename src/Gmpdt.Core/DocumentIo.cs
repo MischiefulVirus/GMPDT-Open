@@ -79,7 +79,7 @@ namespace PaintClone
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
             {
-                Ora.Save(document, path);
+                AtomicDocumentWrite.Write(path, temporary => Ora.Save(document, temporary));
             }
             else if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
             {
@@ -87,14 +87,17 @@ namespace PaintClone
             }
             else
             {
-                ImageCodecs.Save(document.Composite(), path, Path.GetExtension(path));
+                Export(document.Composite(), path);
             }
             document.FilePath = path;
             document.Name = Path.GetFileName(path);
             document.MarkSaved();
         }
 
-        public static void Export(Bitmap image, string path) =>
-            ImageCodecs.Save(image, path, Path.GetExtension(path));
+        public static void Export(Bitmap image, string path)
+        {
+            string extension = Path.GetExtension(path);
+            AtomicDocumentWrite.Write(path, temporary => ImageCodecs.Save(image, temporary, extension));
+        }
     }
 }

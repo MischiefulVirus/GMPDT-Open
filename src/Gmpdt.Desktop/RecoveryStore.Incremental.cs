@@ -61,8 +61,9 @@ internal sealed partial class RecoveryStore
                 if (candidate <= MaxDeltaBytes && candidate < baseBytes / 2 && candidate <= MaxCopyBytes - baseBytes)
                 {
                     SyncRecoveryFile(temp);
-                    Prune(fileName, baseBytes + candidate);
+                    PrepareCheckpointCommit(fileName);
                     File.Move(temp, deltaPath, overwrite: true);
+                    FinishCheckpointCommit(fileName);
                     return baseline;
                 }
             }
@@ -73,10 +74,11 @@ internal sealed partial class RecoveryStore
             if (bytes > MaxCopyBytes)
                 throw new InvalidDataException("The recovery copy is over 64 MiB. Save this image normally instead.");
             SyncRecoveryFile(temp);
-            Prune(fileName, bytes);
+            PrepareCheckpointCommit(fileName);
             // If a crash happens before the old delta is removed, its generation no longer matches.
             File.Move(temp, path, overwrite: true);
             TryDeleteOrdinary(deltaPath);
+            FinishCheckpointCommit(fileName);
             return new BaseRevision(generation, frame);
         }
         finally { TryDeleteOrdinary(temp); }

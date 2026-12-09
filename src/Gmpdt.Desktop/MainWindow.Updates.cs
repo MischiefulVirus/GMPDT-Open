@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     private readonly CancellationTokenSource updateUiLifetime = new();
     private bool updateStartupCheckScheduled;
     private bool updateUiBusy;
+    private string updateReadyTag;
     internal Func<InstalledUpdateBuild> ResolveInstalledUpdateBuild { get; set; } =
         () => InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
     internal Func<InstalledUpdateBuild, CancellationToken, Task<UpdateRelease>> FetchUpdateRelease { get; set; } =
@@ -32,6 +33,11 @@ public sealed partial class MainWindow
     {
         this.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked =
             UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath);
+        this.FindControl<MenuItem>("UpdateCheckStatusMenu").Click += async (_, _) =>
+        {
+            if (updateReadyTag != null)
+                await CheckForUpdatesAsync(automatic: false);
+        };
         Opened += OnUpdateUiOpened;
         Closed += (_, _) => updateUiLifetime.Cancel();
     }
@@ -62,19 +68,10 @@ public sealed partial class MainWindow
 
     private void SetUpdateCheckStatus(string status, bool showInStatusBar = false)
     {
-        this.FindControl<MenuItem>("UpdateCheckStatusMenu").Header = $"Updates: {status}";
+        var statusMenu = this.FindControl<MenuItem>("UpdateCheckStatusMenu");
+        statusMenu.Header = $"Updates: {status}" + (updateReadyTag == null ? "" : " (review)");
+        statusMenu.IsEnabled = updateReadyTag != null && !updateUiBusy;
         if (showInStatusBar) this.FindControl<TextBlock>("StatusLeft").Text = $"Updates: {status}";
-    }
-
-    private async Task<bool> CanShowStartupOfferAsync()
-    {
-        // Keep the checked result visible if the user stays in a modal a long time.
-        for (int i = 0; i < 120 && StartupUpdatesEnabled(); i++)
-        {
-            if (!tabDialogOpen && !OwnedWindows.Any()) return true;
-            await Task.Delay(TimeSpan.FromMilliseconds(250), updateUiLifetime.Token);
-        }
-        return false;
     }
 
     private async void OnCheckUpdatesAtStartup(object sender, RoutedEventArgs e)
@@ -102,6 +99,7 @@ public sealed partial class MainWindow
         var menu = this.FindControl<MenuItem>("CheckForUpdatesMenu");
         updateUiBusy = true;
         menu.IsEnabled = false;
+        this.FindControl<MenuItem>("UpdateCheckStatusMenu").IsEnabled = false;
         UpdateRelease release = null;
         bool installing = false;
         try
@@ -109,6 +107,7 @@ public sealed partial class MainWindow
             var installed = ResolveInstalledUpdateBuild();
             if (installed == null)
             {
+                updateReadyTag = null;
                 SetUpdateCheckStatus("Not a portable release");
                 if (!automatic)
                     await ShowUpdateMessageAsync("GMPDT updates",
@@ -125,14 +124,18 @@ public sealed partial class MainWindow
             if (windowClosed || (automatic && !StartupUpdatesEnabled())) return;
             if (release == null)
             {
+                updateReadyTag = null;
                 SetUpdateCheckStatus($"No newer release ({DateTime.Now:t})", showInStatusBar: automatic);
                 if (!automatic)
                     await Dialogs.Info(this, "GMPDT updates", $"No newer update is available for this build ({installed.Tag}).");
                 return;
             }
 
+            updateReadyTag = release.Tag;
             SetUpdateCheckStatus($"{release.Tag} available", showInStatusBar: automatic);
-            if (automatic && !await CanShowStartupOfferAsync()) return;
+            // Do not open another modal over recovery or Save. Keep the result
+            // clickable in Help instead of polling or interrupting the user later.
+            if (automatic && (tabDialogOpen || OwnedWindows.Any(window => window.IsVisible))) return;
             if (!await CreateUpdateOfferDialog(installed, release, CanInstallPortableUpdate).ShowDialog<bool>(this))
                 return;
 
@@ -167,7 +170,11 @@ public sealed partial class MainWindow
         finally
         {
             updateUiBusy = false;
-            if (!windowClosed) menu.IsEnabled = true;
+            if (!windowClosed)
+            {
+                menu.IsEnabled = true;
+                this.FindControl<MenuItem>("UpdateCheckStatusMenu").IsEnabled = updateReadyTag != null;
+            }
         }
     }
 

@@ -19,6 +19,8 @@ See [update settings and manual downloads](../../README.md#updates). Use
 [GitHub Actions candidates](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
 or [build from source](../../README.md#build-and-contribute) only if you want to test unreleased changes.
 
+See [launch and update troubleshooting](../LAUNCH-AND-UPDATES.md) for common first-run problems and what to include in a bug report.
+
 ## Find your way around
 
 ![GMPDT workspace with arrows to the File menu, tool options, document tab, toolbar, Layers and Colors.](images/walkthrough-workspace.png)

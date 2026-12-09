@@ -203,9 +203,10 @@ internal sealed partial class RecoveryStore
                 throw new InvalidDataException("The recovery copy is over 64 MiB. Save this image normally instead.");
             using (var saved = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 saved.Flush(flushToDisk: true);
-            Prune(fileName, size);
+            PrepareCheckpointCommit(fileName);
             File.Move(temp, path, overwrite: true);
             TryDeleteOrdinary(path + DeltaSuffix);
+            FinishCheckpointCommit(fileName);
         }
         finally
         {
@@ -215,13 +216,44 @@ internal sealed partial class RecoveryStore
         }
     }
 
-    // Reserve room before replacing the destination. The previous revision of the
-    // document being copied is always preserved until its successor is ready.
-    private void Prune(string keep, long size)
+    // Do not evict a good copy to reserve space for an uncommitted checkpoint.
+    // If an earlier successful save left cleanup pending (for example, because a
+    // file was open), reconcile that existing overflow before adding more data.
+    private void PrepareCheckpointCommit(string keep)
     {
-        var all = List();
-        long bytes = size;
-        int count = 1;
+        var entries = List();
+        long available = MaxAggregateBytes;
+        if (entries.Count <= MaxCopies)
+        {
+            bool withinBudget = true;
+            foreach (var entry in entries)
+            {
+                if (entry.Bytes > available)
+                {
+                    withinBudget = false;
+                    break;
+                }
+                available -= entry.Bytes;
+            }
+            if (withinBudget) return;
+        }
+        Prune(entries, keep);
+    }
+
+    private void FinishCheckpointCommit(string keep)
+    {
+        // A housekeeping error must not turn a successful atomic replacement
+        // into a reported failed save or prevent reopening the new checkpoint.
+        try { Prune(List(), keep); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void Prune(IReadOnlyList<Entry> all, string keep)
+    {
+        var retained = all.FirstOrDefault(entry => entry.FileName == keep);
+        long bytes = retained?.Bytes ?? 0;
+        int count = retained == null ? 0 : 1;
         var cutoff = DateTime.UtcNow - Retention;
         foreach (var entry in all)
         {
@@ -233,10 +265,14 @@ internal sealed partial class RecoveryStore
                 continue;
             }
             string path = Path.Combine(directory, entry.FileName);
-            if (!TryDeleteOrdinary(path + DeltaSuffix) || !TryDeleteOrdinary(path))
+            // If another reader still holds the base open, leave its newest
+            // sidecar alone. A sidecar without a base is cleaned up below.
+            if (TryDeleteOrdinary(path))
+                TryDeleteOrdinary(path + DeltaSuffix);
+            else
             {
                 count++;
-                bytes += Math.Min(entry.Bytes, MaxAggregateBytes);
+                bytes = Math.Min(MaxAggregateBytes + 1, bytes + Math.Min(entry.Bytes, MaxAggregateBytes));
             }
         }
         if (count > MaxCopies || bytes > MaxAggregateBytes)

@@ -75,6 +75,8 @@ protected or contains extra files, download the portable archive above and
 extract it into a new folder. Keep artwork outside the app folder; your normal
 user settings and projects outside that folder are not replaced by an update.
 
+See [launch and update troubleshooting](docs/LAUNCH-AND-UPDATES.md) if Windows opens a terminal, startup checking is silent, or Linux cannot find .NET.
+
 The original Windows-only WinForms editor is preserved as [legacy source](https://github.com/lowonopsec/GMPDT-Open/tree/legacy-winforms)
 and [legacy downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/build-6a6e8a2d6cba796b1b03de12ba4a1b535f9f2cde).
 Those are separate from the unified application and the original source remains in this repository.
