@@ -10,6 +10,10 @@ behavior; optional Studio layouts may add flexibility without replacing that def
 **Open** = no sufficient equivalence evidence. Linux-only conveniences are not substitutes for
 a missing original feature. Record exact test evidence before changing a row to verified.
 
+**Later user-approved extension:** dropping a public HTTP(S) raster URL can download it through the
+Destination chooser. This is not a WinForms requirement; local and embedded-pixel offers still
+take precedence. The ledger below retains its original baseline for comparison.
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar

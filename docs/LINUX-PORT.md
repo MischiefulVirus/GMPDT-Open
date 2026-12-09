@@ -281,7 +281,10 @@ current Brushes milestone was not part of that run.
   placement; Paste Into New Image opens a tab. Placement supports movement, resizing, flipping,
   arrow nudges, sampling, Finish/Cancel, and oversized-image choices.
 - **Drag and drop.** Local images and OpenRaster files go through the WinForms-style destination
-  chooser, while URL-only drops are not fetched. The format and destination flows are covered in
+  chooser. Public web links with a supported raster file name can also be dropped explicitly,
+  including CDN links with resizing segments after the name. Link imports use the same chooser
+  and don't send browser cookies or access private network addresses. Pages, unsupported file
+  types, and images beyond the download limits are rejected. The format and destination flows are covered in
   headless tests. Local file drops were also confirmed on Hyprland using the opt-in native
   Wayland backend. XWayland can still fail to deliver an offered file list; run with
   `GMPDT_BACKEND=wayland` from a Wayland terminal to bypass that bridge. The normal launcher

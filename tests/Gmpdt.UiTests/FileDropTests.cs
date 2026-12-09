@@ -621,7 +621,7 @@ public class FileDropTests
     }
 
     [AvaloniaFact]
-    public void Web_Link_Drag_Is_Rejected_Without_Reading_Text()
+    public void Web_Link_Drag_Hover_Does_Not_Read_Text()
     {
         using var session = new Session();
         var window = session.Window;
@@ -635,8 +635,8 @@ public class FileDropTests
         transfer.Add(item);
         window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
         window.DragDrop(point, RawDragEventType.DragOver, transfer, DragDropEffects.Copy);
-        window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
         PumpFor(100);
+        // Hover negotiates the offer as metadata only; the payload is read exclusively on drop.
         Assert.Equal(0, reads);
         Assert.Equal(1, TabCount(window));
     }

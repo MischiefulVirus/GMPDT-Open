@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -65,7 +66,8 @@ namespace PaintClone
         private static string FormatIdentifier(DataFormat format) => format.Identifier switch
         {
             "File" or "Text" or "Bitmap" or "file" or "text" or "bitmap" or "text/uri-list" or
-            "text/plain" or "x-special/gnome-copied-files" or "application/vnd.portal.filetransfer" or
+            "text/plain" or "text/x-moz-url" or "x-special/gnome-copied-files" or
+            "application/vnd.portal.filetransfer" or
             "application/vnd.portal.files" or "image/png" or "image/jpeg" => format.Identifier,
             _ => "(other format)",
         };
@@ -93,11 +95,21 @@ namespace PaintClone
             DataFormat.CreateStringPlatformFormat("x-special/gnome-copied-files");
         private static readonly DataFormat<byte[]> GnomeCopiedFilesBytes =
             DataFormat.CreateBytesPlatformFormat("x-special/gnome-copied-files");
+        private static readonly DataFormat<string> PlainText = DataFormat.CreateStringPlatformFormat("text/plain");
+        private static readonly DataFormat<byte[]> PlainTextBytes = DataFormat.CreateBytesPlatformFormat("text/plain");
+        private static readonly DataFormat<string> MozUrlText = DataFormat.CreateStringPlatformFormat("text/x-moz-url");
+        private static readonly DataFormat<byte[]> MozUrlBytes = DataFormat.CreateBytesPlatformFormat("text/x-moz-url");
 
         private bool fileDropEnabled;
+        private CancellationTokenSource webImageCancellation;
 
         /// <summary>Test seam: replaces the per-file destination window. Null keeps the real dialog.</summary>
         internal Func<string, Task<string>> DropDestinationOverride { get; set; }
+
+        /// <summary>
+        /// Test seam: replaces the downloader. Null delegates to <c>WebImageImport.DownloadAsync</c>.
+        /// </summary>
+        internal Func<Uri, CancellationToken, Task<SD.Bitmap>> WebImageDownloadOverride { get; set; }
 
         /// <summary>
         /// Installs local file drag/drop on the window and canvas. Called once from the desktop
@@ -117,15 +129,27 @@ namespace PaintClone
             AddHandler(DragDrop.DragOverEvent, OnFileDragOver);
             AddHandler(DragDrop.DragLeaveEvent, OnFileDragLeave);
             AddHandler(DragDrop.DropEvent, OnFileDrop);
+
+            // Cancel any in-flight web download when the window goes away. The post-await checks
+            // still guard against late completions that ignore the token.
+            Closed += (_, _) =>
+            {
+                try { webImageCancellation?.Cancel(); }
+                catch (ObjectDisposedException) { }
+            };
         }
 
         private static bool HasImagePayload(IDataTransfer data)
         {
             if (data == null) return false;
-            // Metadata only: no payload is requested until the drop completes.
+            // Metadata only: no payload is requested until the drop completes. Browser drags
+            // advertise a link as plain text, text/uri-list or the Mozilla URL format; those are
+            // negotiated here but only read and validated after release.
             return data.Contains(DataFormat.File) || data.Contains(DataFormat.Bitmap)
                 || data.Contains(UriListText) || data.Contains(UriListBytes)
-                || data.Contains(GnomeCopiedFilesText) || data.Contains(GnomeCopiedFilesBytes);
+                || data.Contains(GnomeCopiedFilesText) || data.Contains(GnomeCopiedFilesBytes)
+                || data.Contains(DataFormat.Text) || data.Contains(PlainText) || data.Contains(PlainTextBytes)
+                || data.Contains(MozUrlText) || data.Contains(MozUrlBytes);
         }
 
         private void OnFileDragOver(object sender, DragEventArgs e)
@@ -196,6 +220,14 @@ namespace PaintClone
                     return;
                 }
 
+                // Local files take precedence over pixels, and both take precedence over a web
+                // image; only one authorized URL is ever downloaded.
+                if (capture.WebImageUri != null)
+                {
+                    await RouteDroppedWebImageAsync(capture.WebImageUri, capture.WebImageName, capture.Position);
+                    return;
+                }
+
                 if (!string.IsNullOrEmpty(capture.Failure))
                     ShowDropStatus(capture.Failure);
                 else
@@ -232,6 +264,7 @@ namespace PaintClone
             if (DropTraceEnabled) DropTrace("formats=" + DescribeOfferedFormats(data));
 
             var paths = new List<string>();
+            var remoteUris = new List<Uri>();
             bool sawFileData = false;
 
             if (data.Contains(DataFormat.File))
@@ -247,7 +280,20 @@ namespace PaintClone
                         {
                             string path = LocalPathFromStorageItem(file, out string outcome);
                             DropTrace($"typed-file item type={DescribeValueType(file)} outcome={outcome}");
-                            if (!string.IsNullOrEmpty(path)) paths.Add(path);
+                            if (!string.IsNullOrEmpty(path))
+                            {
+                                paths.Add(path);
+                                continue;
+                            }
+
+                            // A storage item may carry an http(s) URI for a browser link even
+                            // though it has no local path. It is only a candidate, validated below.
+                            try
+                            {
+                                Uri itemUri = file?.Path;
+                                if (IsHttpUri(itemUri)) remoteUris.Add(itemUri);
+                            }
+                            catch (Exception) { }
                         }
                     }
                 }
@@ -306,6 +352,56 @@ namespace PaintClone
                     capture.Failure = "The dropped image could not be decoded.";
                     Trace.WriteLine($"Dropped bitmap could not be decoded: {error}");
                 }
+            }
+
+            // A web image is authorized only when nothing local was usable. Validation reads the
+            // already-offered text and filename metadata; it performs no network access.
+            if (capture.Paths.Length == 0 && capture.Bitmap == null)
+            {
+                Uri webUri = null;
+                string webName = null;
+                bool sawWebIntent = false;
+
+                foreach (var candidate in remoteUris)
+                {
+                    sawWebIntent = true;
+                    if (TryAuthorizeWebImageUri(candidate, out webUri, out webName)) break;
+                }
+
+                if (webUri == null && uriList != null)
+                {
+                    // Only an http(s) line makes this a web drop; a local-only uri-list keeps the
+                    // existing local-file failure message.
+                    if (ContainsHttpUriLine(uriList)) sawWebIntent = true;
+                    TryWebImageFromText(uriList, out webUri, out webName, firstLineOnly: false);
+                }
+
+                if (webUri == null)
+                {
+                    string mozUrl = TryReadText(data, MozUrlText, MozUrlBytes);
+                    if (mozUrl != null)
+                    {
+                        sawWebIntent = true;
+                        TryWebImageFromText(mozUrl, out webUri, out webName, firstLineOnly: true);
+                    }
+                }
+
+                if (webUri == null)
+                {
+                    string plain = TryReadText(data, PlainText, PlainTextBytes)
+                        ?? TryReadStringFormat(data, DataFormat.Text);
+                    if (plain != null)
+                    {
+                        sawWebIntent = true;
+                        TryWebImageFromText(plain, out webUri, out webName, firstLineOnly: false);
+                    }
+                }
+
+                capture.WebImageUri = webUri;
+                capture.WebImageName = webName;
+                DropTrace("web=" + (webUri != null ? "authorized" : sawWebIntent ? "none" : "absent"));
+                if (webUri == null && sawWebIntent)
+                    capture.Failure = "The dropped link does not point to a supported web image.";
             }
 
             return capture;
@@ -395,10 +491,10 @@ namespace PaintClone
                 {
                     object raw = data.TryGetValue(stringFormat);
                     DropTrace($"read {FormatIdentifier(stringFormat)} type={DescribeValueType(raw)}");
-                    if (raw is string value && value.Length > 0) return value;
+                    if (raw is string value && value.Length > 0 && value.Length <= MaxUriListBytes) return value;
                     // Some backends deliver the advertised text format as raw UTF-8 bytes.
                     if (raw is byte[] bytes && bytes.Length > 0 && bytes.Length <= MaxUriListBytes)
-                        return Encoding.UTF8.GetString(bytes);
+                        return DecodeDropText(bytes, stringFormat);
                 }
                 catch (Exception) { DropTrace($"read {FormatIdentifier(stringFormat)} threw"); }
             }
@@ -409,12 +505,134 @@ namespace PaintClone
                     object raw = data.TryGetValue(bytesFormat);
                     DropTrace($"read {FormatIdentifier(bytesFormat)} type={DescribeValueType(raw)}");
                     if (raw is byte[] bytes && bytes.Length > 0 && bytes.Length <= MaxUriListBytes)
-                        return Encoding.UTF8.GetString(bytes);
-                    if (raw is string value && value.Length > 0) return value;
+                        return DecodeDropText(bytes, stringFormat);
+                    if (raw is string value && value.Length > 0 && value.Length <= MaxUriListBytes) return value;
                 }
                 catch (Exception) { DropTrace($"read {FormatIdentifier(bytesFormat)} threw"); }
             }
             return null;
+        }
+
+        private static string DecodeDropText(byte[] bytes, DataFormat format)
+        {
+            if (bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe)
+                return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2).TrimEnd('\0');
+            if (bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff)
+                return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2).TrimEnd('\0');
+            if (format.Identifier == "text/x-moz-url" && bytes.Length >= 4 &&
+                bytes[1] == 0 && bytes[3] == 0)
+                return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
+            return Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF').TrimEnd('\0');
+        }
+
+        private static string TryReadStringFormat(IDataTransfer data, DataFormat<string> format)
+        {
+            if (data == null || !data.Contains(format)) return null;
+            try
+            {
+                object raw = data.TryGetValue(format);
+                DropTrace($"read {FormatIdentifier(format)} type={DescribeValueType(raw)}");
+                if (raw is string value && value.Length > 0 && value.Length <= MaxUriListBytes) return value;
+                if (raw is byte[] bytes && bytes.Length > 0 && bytes.Length <= MaxUriListBytes)
+                    return DecodeDropText(bytes, format);
+            }
+            catch (Exception) { DropTrace($"read {FormatIdentifier(format)} threw"); }
+            return null;
+        }
+
+        private static bool IsHttpUri(Uri uri)
+        {
+            if (uri == null || !uri.IsAbsoluteUri) return false;
+            return uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                || uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Authorizes a candidate link as a downloadable web image. Only an absolute http(s) URI
+        /// accepted by <c>WebImageImport.TryGetFileName</c> qualifies; the URL is never fetched and
+        /// its text is never included in diagnostics.
+        /// </summary>
+        internal static bool TryAuthorizeWebImageUri(string candidate, out Uri uri, out string fileName)
+        {
+            uri = null;
+            fileName = null;
+            if (string.IsNullOrWhiteSpace(candidate)) return false;
+
+            string text = candidate.Trim();
+            Uri parsed;
+            try
+            {
+                if (!Uri.TryCreate(text, UriKind.Absolute, out parsed) || parsed == null) return false;
+            }
+            catch (UriFormatException) { return false; }
+
+            return TryAuthorizeWebImageUri(parsed, out uri, out fileName);
+        }
+
+        internal static bool TryAuthorizeWebImageUri(Uri candidate, out Uri uri, out string fileName)
+        {
+            uri = null;
+            fileName = null;
+            if (!IsHttpUri(candidate)) return false;
+
+            string name;
+            try
+            {
+                if (!WebImageImport.TryGetFileName(candidate, out name) || string.IsNullOrEmpty(name))
+                    return false;
+            }
+            catch (Exception) { return false; }
+
+            uri = candidate;
+            fileName = name;
+            return true;
+        }
+
+        /// <summary>
+        /// Scans an offered text payload for one accepted http(s) image link. Line-oriented
+        /// formats skip comments and copy/cut operation words; <paramref name="firstLineOnly"/>
+        /// implements the Mozilla <c>text/x-moz-url</c> shape, whose first line is the URL and
+        /// whose second line is a title.
+        /// </summary>
+        internal static bool TryWebImageFromText(string text, out Uri uri, out string fileName, bool firstLineOnly)
+        {
+            uri = null;
+            fileName = null;
+            if (string.IsNullOrEmpty(text)) return false;
+
+            if (firstLineOnly)
+            {
+                int end = text.IndexOfAny(new[] { '\r', '\n' });
+                string first = (end >= 0 ? text.Substring(0, end) : text).Trim();
+                return TryAuthorizeWebImageUri(first, out uri, out fileName);
+            }
+
+            foreach (string raw in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') continue;
+                if (IsUriListOperation(line)) continue;
+                if (TryAuthorizeWebImageUri(line, out uri, out fileName)) return true;
+            }
+            return false;
+        }
+
+        private static bool ContainsHttpUriLine(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (string raw in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') continue;
+                if (IsUriListOperation(line)) continue;
+                try
+                {
+                    if (Uri.TryCreate(line, UriKind.Absolute, out var parsed) && IsHttpUri(parsed))
+                        return true;
+                }
+                catch (UriFormatException) { }
+            }
+            return false;
         }
 
         /// <summary>
@@ -671,6 +889,104 @@ namespace PaintClone
             return ImageCodecs.Load(path);
         }
 
+        /// <summary>
+        /// Routes one authorized web image through the same destination chooser and placement
+        /// staging used by local files. The destination is chosen before any network access, and
+        /// a window close or tab switch during the download discards the result.
+        /// </summary>
+        private async Task RouteDroppedWebImageAsync(Uri uri, string fileName, SD.PointF position)
+        {
+            if (uri == null || windowClosed) return;
+
+            string displayName = string.IsNullOrEmpty(fileName) ? "Web image" : fileName;
+            string layerName = Path.GetFileNameWithoutExtension(displayName);
+            if (string.IsNullOrEmpty(layerName)) layerName = "Web image";
+
+            // Pin the target before the first await, including the destination dialog.
+            var document = doc;
+            var layer = document?.Active;
+            var snapshot = document?.Hist[document.HI];
+            bool StillApplicable() => !windowClosed && doc == document &&
+                (document == null || document.Active == layer && document.Hist[document.HI] == snapshot);
+
+            string destination = document == null ? FileDropNewImageTab : await ChooseDropDestinationAsync(displayName);
+            if (destination == null || !StillApplicable()) return;
+            var downloaded = await DownloadWebImageAsync(uri);
+            if (downloaded == null) return;
+            if (!StillApplicable())
+            {
+                downloaded.Dispose();
+                return;
+            }
+
+            if (destination == FileDropNewImageTab)
+            {
+                AddDocument(new Document(downloaded, displayName));
+                ShowDropStatus("Web image opened in a new tab.");
+                return;
+            }
+
+            bool newLayer = destination == FileDropNewLayer;
+            try
+            {
+                if (HasCanvasDraft) FinishCanvasDraft();
+                // Ownership of the bitmap transfers to the staging seam; it disposes on failure.
+                bool staged = await StagePlacedBitmapAsync(downloaded, layerName, newLayer, position);
+                if (!staged && !windowClosed) UpdateStatus();
+            }
+            catch (Exception error)
+            {
+                Trace.WriteLine("Dropped web image could not be placed: " + error.GetType().Name);
+                if (!windowClosed) ShowDropStatus("The dropped web image could not be placed.");
+            }
+        }
+
+        private async Task<SD.Bitmap> DownloadWebImageAsync(Uri uri)
+        {
+            if (uri == null || windowClosed) return null;
+
+            var cancellation = new CancellationTokenSource();
+            webImageCancellation?.Cancel();
+            webImageCancellation = cancellation;
+            ShowDropStatus("Downloading web image…");
+            try
+            {
+                var overridden = WebImageDownloadOverride;
+                try
+                {
+                    var bitmap = overridden != null
+                        ? await overridden(uri, cancellation.Token)
+                        : await WebImageImport.DownloadAsync(uri, cancellation.Token);
+
+                    if (bitmap == null) return null;
+                    if (windowClosed || cancellation.IsCancellationRequested)
+                    {
+                        bitmap.Dispose();
+                        return null;
+                    }
+                    return bitmap;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!windowClosed && !cancellation.IsCancellationRequested)
+                        ShowDropStatus("The web image download timed out.");
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    // Never include the URL or destination path in diagnostics.
+                    Trace.WriteLine("Dropped web image download failed: " + error.GetType().Name);
+                    if (!windowClosed) ShowDropStatus("The dropped web image could not be downloaded.");
+                    return null;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(webImageCancellation, cancellation)) webImageCancellation = null;
+                cancellation.Dispose();
+            }
+        }
+
         private async Task<string> ChooseDropDestinationAsync(string path)
         {
             var overridden = DropDestinationOverride;
@@ -791,10 +1107,12 @@ namespace PaintClone
         {
             public string[] Paths { get; set; } = Array.Empty<string>();
             public SD.Bitmap Bitmap { get; set; }
+            public Uri WebImageUri { get; set; }
+            public string WebImageName { get; set; }
             public SD.PointF Position { get; set; }
             public string Failure { get; set; }
 
-            public bool HasUsableData => Paths.Length > 0 || Bitmap != null;
+            public bool HasUsableData => Paths.Length > 0 || Bitmap != null || WebImageUri != null;
 
             public void Dispose()
             {
