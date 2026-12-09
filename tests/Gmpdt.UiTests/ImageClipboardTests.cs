@@ -13,6 +13,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using SD = System.Drawing;
 using Xunit;
@@ -66,6 +67,13 @@ public class ImageClipboardTests
             WrittenPng = png;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FailingImageClipboard : IImageClipboard
+    {
+        public Task<ClipboardImage> ReadImageAsync() => Task.FromResult<ClipboardImage>(null);
+
+        public Task WritePngAsync(byte[] png) => Task.FromException(new InvalidOperationException("no clipboard"));
     }
 
     private static DataTransfer RawData(string name, byte[] bytes)
@@ -125,49 +133,201 @@ public class ImageClipboardTests
         }
     }
 
-    [AvaloniaFact]
-    public void Paste_Smaller_External_Image_Centres_On_A_New_Layer_With_One_Commit()
+    private static Point ToWindow(DocumentView view, Window window, float ix, float iy)
     {
-        using var s = new Session();
-        var doc = s.View.Document;
-        var fake = new FakeImageClipboard { Image = SolidImage(4, 2, unchecked((int)0xFF00FF00)) };
-        s.Window.ClipboardOverride = fake;
+        var rect = view.ImageRect;
+        Assert.True(rect.Width > 0, "image rect should be laid out");
+        var local = new Point(rect.X + ix * view.Zoom, rect.Y + iy * view.Zoom);
+        var point = view.TranslatePoint(local, window);
+        Assert.NotNull(point);
+        return point.Value;
+    }
 
-        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+    private static void ClickButton(Window window, string label) =>
+        ClickControl(window, window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, label)));
+
+    private static void ClickControl(Window window, Control control)
+    {
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+        Assert.NotNull(point);
+        window.MouseDown(point.Value, MouseButton.Left);
+        window.MouseUp(point.Value, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
-
-        Assert.Equal(2, doc.Layers.Count);
-        Assert.Equal("Pasted", doc.Active.Name);
-        var pasted = Px.Get(doc.Active.Bmp);
-        Assert.Equal(doc.W * doc.H, pasted.Length);
-
-        int x = (doc.W - 4) / 2;
-        int y = (doc.H - 2) / 2;
-        Assert.Equal(unchecked((int)0xFF00FF00), pasted[y * doc.W + x]);
-        Assert.Equal(0, pasted[0]);
-
-        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
-        Assert.Single(doc.Layers);
     }
 
     [AvaloniaFact]
-    public void Paste_Larger_External_Image_Is_Cropped_To_The_Canvas()
+    public void Paste_Begins_A_Floating_Placement_Without_Touching_The_Document()
     {
         using var s = new Session();
         var doc = s.View.Document;
-        var fake = new FakeImageClipboard
-        {
-            Image = SolidImage(doc.W + 200, doc.H + 100, unchecked((int)0xFF3366CC)),
-        };
-        s.Window.ClipboardOverride = fake;
+        int historyBefore = doc.Hist.Count;
+        var before = Px.Get(doc.Active.Bmp);
+        s.Window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(4, 2, unchecked((int)0xFF00FF00)) };
 
         s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.HasPlacement, "paste should start a placement");
+
+        Assert.Single(doc.Layers);
+        Assert.Equal(historyBefore, doc.Hist.Count);
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
+        var bounds = s.Window.PlacementBounds;
+        Assert.Equal(4f, bounds.Width);
+        Assert.Equal(2f, bounds.Height);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        PumpUntil(() => !s.Window.HasPlacement, "finish should end the placement");
+
+        Assert.Equal("Place Pasted image", doc.Hist[doc.HI].Name);
+        Assert.Equal(historyBefore + 1, doc.Hist.Count);
+        var after = Px.Get(doc.Active.Bmp);
+        Assert.Contains(after, pixel => pixel == unchecked((int)0xFF00FF00));
+    }
+
+    [AvaloniaFact]
+    public void Paste_Cancel_Restores_The_Document_Without_History()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        int historyBefore = doc.Hist.Count;
+        var before = Px.Get(doc.Active.Bmp);
+        s.Window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(4, 2, unchecked((int)0xFFFF0000)) };
+
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.HasPlacement, "paste should start a placement");
+        s.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        PumpFor(120);
+
+        Assert.False(s.Window.HasPlacement);
+        Assert.Single(doc.Layers);
+        Assert.Equal(historyBefore, doc.Hist.Count);
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
+    }
+
+    [AvaloniaFact]
+    public void Paste_New_Layer_Commits_On_A_New_Layer()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        s.Window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(3, 3, unchecked((int)0xFF3366CC)) };
+
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Shift);
+        PumpUntil(() => s.Window.HasPlacement, "new-layer paste should start a placement");
+        Assert.Single(doc.Layers);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        PumpUntil(() => !s.Window.HasPlacement, "finish should end the placement");
+
+        Assert.Equal(2, doc.Layers.Count);
+        Assert.Equal("Pasted image", doc.Active.Name);
+        Assert.Equal("Place Pasted image", doc.Hist[doc.HI].Name);
+    }
+
+    [AvaloniaFact]
+    public void Paste_As_New_Image_Opens_A_Tab_Immediately()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        int tabsBefore = State(window).GetProperty("tabs").GetArrayLength();
+        window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(6, 5, unchecked((int)0xFF224466)) };
+
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Alt);
+        PumpUntil(() => State(window).GetProperty("tabs").GetArrayLength() == tabsBefore + 1,
+            "paste as new image should open a tab");
+
+        Assert.False(window.HasPlacement);
+        Assert.Equal(6, s.View.Document.W);
+        Assert.Equal(5, s.View.Document.H);
+    }
+
+    [AvaloniaFact]
+    public void Placement_Arrow_Nudges_One_Pixel_And_Control_Ten()
+    {
+        using var s = new Session();
+        s.Window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(4, 4, unchecked((int)0xFF00AA00)) };
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.HasPlacement, "paste should start a placement");
+
+        var start = s.Window.PlacementBounds;
+        s.Window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Assert.Equal(start.X + 1, s.Window.PlacementBounds.X);
+
+        s.Window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.Control);
+        Assert.Equal(start.X + 11, s.Window.PlacementBounds.X);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    }
+
+    [AvaloniaFact]
+    public void Placement_Drag_Resizes_From_A_Corner()
+    {
+        using var s = new Session();
+        var view = s.View;
+        s.Window.ClipboardOverride = new FakeImageClipboard { Image = SolidImage(40, 40, unchecked((int)0xFF00AA00)) };
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.HasPlacement, "paste should start a placement");
+
+        var bounds = s.Window.PlacementBounds;
+        var corner = ToWindow(view, s.Window, bounds.Right, bounds.Bottom);
+        var target = ToWindow(view, s.Window, bounds.Right + 20, bounds.Bottom + 20);
+        s.Window.MouseDown(corner, MouseButton.Left);
+        s.Window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+        s.Window.MouseUp(target, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
 
-        var pasted = Px.Get(doc.Active.Bmp);
-        Assert.Equal(doc.W * doc.H, pasted.Length);
-        Assert.Equal(unchecked((int)0xFF3366CC), pasted[0]);
-        Assert.Equal(unchecked((int)0xFF3366CC), pasted[pasted.Length - 1]);
+        Assert.True(s.Window.PlacementBounds.Width > bounds.Width + 10, "corner drag should widen the placement");
+        Assert.True(s.Window.PlacementBounds.Height > bounds.Height + 10, "corner drag should heighten the placement");
+
+        s.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    }
+
+    [AvaloniaFact]
+    public void Oversized_Paste_Keep_Size_Places_The_Full_Image()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        s.Window.ClipboardOverride = new FakeImageClipboard
+        {
+            Image = SolidImage(doc.W + 120, doc.H + 60, unchecked((int)0xFF556677)),
+        };
+
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.OwnedWindows.Any(w => w.Title == "Image is larger than the canvas"),
+            "oversized paste should prompt");
+        var dialog = s.Window.OwnedWindows.First(w => w.Title == "Image is larger than the canvas");
+        ClickButton(dialog, "Keep size");
+        PumpUntil(() => s.Window.HasPlacement, "keep size should start a placement");
+
+        var bounds = s.Window.PlacementBounds;
+        Assert.Equal(doc.W + 120, bounds.Width);
+        Assert.Equal(doc.H + 60, bounds.Height);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    }
+
+    [AvaloniaFact]
+    public void Oversized_Paste_Resize_Canvas_Grows_On_Commit()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        int width = doc.W, height = doc.H;
+        s.Window.ClipboardOverride = new FakeImageClipboard
+        {
+            Image = SolidImage(width + 40, height + 30, unchecked((int)0xFF778899)),
+        };
+
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        PumpUntil(() => s.Window.OwnedWindows.Any(w => w.Title == "Image is larger than the canvas"),
+            "oversized paste should prompt");
+        var dialog = s.Window.OwnedWindows.First(w => w.Title == "Image is larger than the canvas");
+        ClickButton(dialog, "Resize canvas");
+        PumpUntil(() => s.Window.HasPlacement, "resize should start a placement");
+
+        Assert.Equal(width, doc.W);
+        s.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        PumpUntil(() => !s.Window.HasPlacement, "finish should end the placement");
+
+        Assert.Equal(width + 40, doc.W);
+        Assert.Equal(height + 30, doc.H);
     }
 
     [AvaloniaFact]
@@ -237,19 +397,40 @@ public class ImageClipboardTests
         var fake = new FakeImageClipboard();
         s.Window.ClipboardOverride = fake;
         s.Window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
-        Dispatcher.UIThread.RunJobs();
+        PumpUntil(() => doc.Hist.Count == historyBefore + 1 && doc.Hist[doc.HI].Name == "Cut",
+            "cut should commit after publishing");
 
         var after = Px.Get(doc.Active.Bmp);
         Assert.Equal(0, after[5 * doc.W + 5] & unchecked((int)0xFF000000));
         Assert.Equal(outside, after[0]);
         Assert.True(doc.HasSel, "cut must preserve the selection");
-        Assert.Equal("Cut", doc.Hist[doc.HI].Name);
-        Assert.Equal(historyBefore + 1, doc.Hist.Count);
 
         PumpUntil(() => fake.WrittenPng != null, "cut should publish a PNG");
         var decoded = DecodePng(fake.WrittenPng);
         Assert.Equal(3, decoded.Width);
         Assert.Equal(3, decoded.Height);
+    }
+
+    [AvaloniaFact]
+    public void Cut_Does_Not_Erase_When_Publication_Fails()
+    {
+        using var s = new Session();
+        var doc = s.View.Document;
+        int historyBefore = doc.Hist.Count;
+
+        var mask = new byte[doc.W * doc.H];
+        for (int y = 5; y < 8; y++)
+            for (int x = 5; x < 8; x++)
+                mask[y * doc.W + x] = 255;
+        doc.SetSelection(mask, SelMode.Replace);
+        var before = Px.Get(doc.Active.Bmp);
+
+        s.Window.ClipboardOverride = new FailingImageClipboard();
+        s.Window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        PumpFor(200);
+
+        Assert.Equal(historyBefore, doc.Hist.Count);
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
     }
 
     [Fact]
@@ -299,6 +480,23 @@ public class ImageClipboardTests
     }
 
     [AvaloniaFact]
+    public void Paste_Uses_The_Latest_System_Image_After_Copying_Inside_The_Editor()
+    {
+        using var s = new Session();
+        var fake = new FakeImageClipboard();
+        s.Window.ClipboardOverride = fake;
+        s.Window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        PumpUntil(() => fake.WrittenPng != null, "original clipboard write should finish");
+
+        // Another app replaces the available clipboard data.
+        fake.Image = SolidImage(7, 5, unchecked((int)0xFF123456));
+        s.Window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Alt);
+        PumpUntil(() => State(s.Window).GetProperty("tabs").GetArrayLength() == 2, "paste should open a tab");
+        Assert.Equal((7, 5), (s.View.Document.W, s.View.Document.H));
+        Assert.Equal(unchecked((int)0xFF123456), s.View.Document.Active.Bmp.GetPixel(0, 0).ToArgb());
+    }
+
+    [AvaloniaFact]
     public void Paste_Rejects_A_Result_For_A_Document_That_Is_No_Longer_Active()
     {
         using var s = new Session();
@@ -318,8 +516,9 @@ public class ImageClipboardTests
         pending.SetResult(SolidImage(4, 4, unchecked((int)0xFF123456)));
         PumpFor(250);
 
+        Assert.False(window.HasPlacement);
         Assert.Single(original.Layers);
-        Assert.DoesNotContain(original.Layers, layer => layer.Name == "Pasted");
+        Assert.DoesNotContain(original.Layers, layer => layer.Name == "Pasted image");
         Assert.Single(s.View.Document.Layers);
     }
 }

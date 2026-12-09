@@ -112,6 +112,9 @@
         <MenuItem Header="Cu_t" InputGesture="Ctrl+X" Click="OnCut" />
         <MenuItem Header="_Copy" InputGesture="Ctrl+C" Click="OnCopy" />
         <MenuItem Header="_Paste" InputGesture="Ctrl+V" Click="OnPaste" />
+        <MenuItem Header="Copy _Merged" InputGesture="Ctrl+Shift+C" Click="OnCopyMerged" />
+        <MenuItem Header="Paste Into _New Layer" InputGesture="Ctrl+Shift+V" Click="OnPasteNewLayer" />
+        <MenuItem Header="Paste As New _Image" InputGesture="Ctrl+Alt+V" Click="OnPasteNewImage" />
         <Separator />
         <MenuItem Header="_Erase Selection" InputGesture="Delete" Click="OnEraseSelection" />
         <MenuItem Header="_Fill Selection (Backspace)" Click="OnFillSelection" />
@@ -270,6 +273,13 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="CanvasEditActions" IsVisible="False" Orientation="Horizontal" Spacing="2">
+          <ComboBox x:Name="PlacementSampling" Width="112" MinHeight="26" Height="28" Padding="6,2"
+                    SelectedIndex="0" IsVisible="False" SelectionChanged="OnPlacementSamplingChanged"
+                    AutomationProperties.Name="Placement resampling">
+            <ComboBoxItem Content="Bicubic" />
+            <ComboBoxItem Content="Bilinear" />
+            <ComboBoxItem Content="Nearest neighbor" />
+          </ComboBox>
           <Button x:Name="FinishEditAction" Classes="workspaceAction" Width="26" Tag="Finish" IsEnabled="False" Click="OnFinishEdit" />
           <Button x:Name="CancelEditAction" Classes="workspaceAction" Width="26" Tag="Cancel" IsEnabled="False" Click="OnCancelEdit" />
         </StackPanel>

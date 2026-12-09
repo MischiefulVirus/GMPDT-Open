@@ -69,7 +69,7 @@ namespace PaintClone
         private PendingShape shapeDraft;
         private bool IsCurve => this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
         private bool IsShapeTool => tool is PaintTool.Line or PaintTool.Rectangle or PaintTool.RoundedRectangle or PaintTool.Ellipse;
-        private bool HasCanvasDraft => gradient != null || shapeDraft != null;
+        private bool HasCanvasDraft => gradient != null || shapeDraft != null || placement != null;
         private static readonly PaintTool[] ShapeTools = { PaintTool.Line, PaintTool.Rectangle, PaintTool.RoundedRectangle, PaintTool.Ellipse };
 
         private void OnShapePresetChanged(object sender, SelectionChangedEventArgs e)
@@ -88,12 +88,14 @@ namespace PaintClone
         {
             FinishGradient();
             FinishShape();
+            FinishPlacement();
         }
 
         private void CancelCanvasDraft()
         {
             CancelGradient();
             CancelShape();
+            CancelPlacement();
         }
 
         private void BeginShape(PointerPressedEventArgs e, SD.PointF at, bool rightButton)

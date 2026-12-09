@@ -928,19 +928,25 @@ public class UiTests
         Assert.NotNull(view.Document.Mask);
 
         window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
-        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
-        Dispatcher.UIThread.RunJobs();
-
-        for (int elapsed = 0; elapsed < 3000 && view.Document.Layers.Count < 2; elapsed += 20)
-            await System.Threading.Tasks.Task.Delay(20);
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Shift);
 
         var doc = view.Document;
-        Assert.Equal(2, doc.Layers.Count);
-        Assert.Equal("Pasted", doc.Active.Name);
+        int layersBefore = doc.Layers.Count;
+        for (int elapsed = 0; elapsed < 3000 && !window.HasPlacement; elapsed += 20)
+            await System.Threading.Tasks.Task.Delay(20);
+        Assert.True(window.HasPlacement, "pasting should begin a floating placement");
+        Assert.Equal(layersBefore, doc.Layers.Count);
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        for (int elapsed = 0; elapsed < 3000 && window.HasPlacement; elapsed += 20)
+            await System.Threading.Tasks.Task.Delay(20);
+
+        Assert.False(window.HasPlacement);
+        Assert.Equal(layersBefore + 1, doc.Layers.Count);
+        Assert.Equal("Pasted image", doc.Active.Name);
         var pasted = Px.Get(doc.Active.Bmp);
-        int inside = ((int)c.Y * doc.W) + (int)c.X;
-        Assert.Equal(255, (pasted[inside] >> 24) & 255);
-        Assert.Equal(0, (pasted[5] >> 24) & 255);
+        Assert.Equal(255, (pasted[(10 * doc.W) + 10] >> 24) & 255);
+        Assert.Equal(0, (pasted[(doc.H - 1) * doc.W + (doc.W - 1)] >> 24) & 255);
     }
 
     private static void DragLine(Session s, float x1, float y1, float x2, float y2)

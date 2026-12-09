@@ -258,23 +258,32 @@ namespace PaintClone
             return true;
         }
 
-        public static async Task<double[]> EffectParameters(Window owner, Effect effect)
+        /// <summary>
+        /// Builds the parameter dialog without showing it, so the caller can drive the live
+        /// preview against the canvas. The caller owns the dialog lifecycle and result.
+        /// </summary>
+        public static EffectParameterDialog CreateEffectParameters(Effect effect)
         {
-            if (effect.Ps.Length == 0) return Array.Empty<double>();
-            var window = Shell(effect.Name, 470, Math.Min(620, 210 + effect.Ps.Length * 58));
+            var window = Shell(effect.Name, 470, Math.Min(620, 240 + effect.Ps.Length * 58));
             var stack = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
-            var results = new double[effect.Ps.Length];
             var readers = new List<Func<double>>();
+            Action notifyChanged = null;
+
+            if (effect.Description != null)
+                stack.Children.Add(new TextBlock
+                {
+                    Text = effect.Description, FontSize = 12, Width = 285, TextWrapping = TextWrapping.Wrap,
+                });
 
             for (int i = 0; i < effect.Ps.Length; i++)
             {
                 var parameter = effect.Ps[i];
-                int index = i;
                 if (parameter.Choices != null)
                 {
                     var combo = new ComboBox { ItemsSource = parameter.Choices, SelectedIndex = Math.Clamp((int)parameter.Def, 0, parameter.Choices.Length - 1) };
                     stack.Children.Add(new TextBlock { Text = parameter.Name, FontSize = 12 });
                     stack.Children.Add(combo);
+                    combo.SelectionChanged += (_, _) => notifyChanged?.Invoke();
                     readers.Add(() => Math.Clamp(combo.SelectedIndex, 0, parameter.Choices.Length - 1));
                     continue;
                 }
@@ -295,6 +304,7 @@ namespace PaintClone
                     row.Children.Add(pick);
                     stack.Children.Add(new TextBlock { Text = parameter.Name, FontSize = 12 });
                     stack.Children.Add(row);
+                    hex.TextChanged += (_, _) => notifyChanged?.Invoke();
                     readers.Add(() =>
                     {
                         if (!TryParseHex(hex.Text, out var c)) return parameter.Def;
@@ -311,7 +321,11 @@ namespace PaintClone
                     Maximum = parameter.Max,
                     Value = Math.Clamp(parameter.Def, parameter.Min, parameter.Max),
                 };
-                slider.ValueChanged += (_, e) => valueLabel.Text = Format(parameter, e.NewValue);
+                slider.ValueChanged += (_, e) =>
+                {
+                    valueLabel.Text = Format(parameter, e.NewValue);
+                    notifyChanged?.Invoke();
+                };
                 var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
                 header.Children.Add(label);
                 Grid.SetColumn(valueLabel, 1);
@@ -321,24 +335,56 @@ namespace PaintClone
                 readers.Add(() => parameter.Int ? Math.Round(slider.Value) : slider.Value);
             }
 
-            var ok = Button("Apply", true);
+            var status = new TextBlock { Text = "Rendering preview…", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            var apply = Button("Apply", true);
+            apply.IsEnabled = false;
             var cancel = Button("Cancel");
-            stack.Children.Add(Buttons(ok, cancel));
+            cancel.IsCancel = true;
+            stack.Children.Add(status);
+            stack.Children.Add(Buttons(apply, cancel));
             window.Content = new ScrollViewer { Content = stack };
-            double[] result = null;
-            ok.Click += (_, _) =>
-            {
-                for (int i = 0; i < results.Length; i++) results[i] = readers[i]();
-                result = results;
-                window.Close();
-            };
+
+            var dialog = new EffectParameterDialog(window, apply, status,
+                () => readers.ConvertAll(reader => reader()).ToArray());
+            notifyChanged = dialog.NotifyChanged;
+            apply.Click += (_, _) => dialog.Accept();
             cancel.Click += (_, _) => window.Close();
-            await window.ShowDialog(owner);
-            return result;
+            return dialog;
         }
 
         private static string Format(Param parameter, double value) =>
             parameter.Int ? ((long)Math.Round(value)).ToString(CultureInfo.InvariantCulture)
                           : value.ToString("0.###", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Parameter controls for an effect, driven by the caller through a live preview.</summary>
+    internal sealed class EffectParameterDialog
+    {
+        private readonly Func<double[]> readValues;
+
+        internal EffectParameterDialog(Window window, Button apply, TextBlock status, Func<double[]> readValues)
+        {
+            Window = window;
+            Apply = apply;
+            Status = status;
+            this.readValues = readValues;
+        }
+
+        public Window Window { get; }
+        public Button Apply { get; }
+        public TextBlock Status { get; }
+        public bool Accepted { get; private set; }
+
+        public event Action Changed;
+
+        public double[] ReadValues() => readValues();
+
+        internal void NotifyChanged() => Changed?.Invoke();
+
+        internal void Accept()
+        {
+            Accepted = true;
+            Window.Close();
+        }
     }
 }

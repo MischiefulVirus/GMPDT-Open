@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Input;
@@ -44,7 +45,6 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private Task clipboardPublication = Task.CompletedTask;
-        private ClipboardImage clipboard;
         private IImageClipboard clipboardOverride;
         private IImageClipboard clipboardService;
 
@@ -59,119 +59,121 @@ namespace PaintClone
             clipboardOverride ?? (clipboardService ??= new AvaloniaImageClipboard(() => this.Clipboard));
 
         // ------------------------------------------------------------ edit commands
-        private async void CopySelection(bool cut)
+        private async void CopySelection(bool cut, bool merged = false)
         {
             var document = doc;
             if (document == null) return;
-            if (cut && !document.HasSel)
+
+            // Ctrl+C grabs the active layer, Ctrl+Shift+C the flattened composite. The selection
+            // bounds and partial selection alpha are applied by BuildPublishImage.
+            var source = Px.Get(merged ? document.Composite() : document.Active.Bmp);
+            var image = BuildPublishImage(document, source);
+            if (image == null || image.Width <= 0 || image.Height <= 0)
             {
-                this.FindControl<TextBlock>("StatusLeft").Text = "Select an area before cutting.";
+                this.FindControl<TextBlock>("StatusLeft").Text = "Select an area before copying.";
                 return;
             }
 
-            var original = Px.Get(document.Active.Bmp);
+            var layer = document.Active;
+            var history = document.Hist[document.HI];
+            int[] cutSource = cut ? source : null;
 
-            // Keep a synchronous in-app copy so repeated copy/paste inside GMPDT does not
-            // depend on the platform clipboard round-trip.
-            var copied = (int[])original.Clone();
-            if (document.Mask != null)
-            {
-                for (int i = 0; i < copied.Length; i++)
-                    if (document.Mask[i] == 0) copied[i] = 0;
-            }
-            clipboard = new ClipboardImage(document.W, document.H, copied);
+            var publish = PublishClipboardAsync(image, clipboardPublication);
+            clipboardPublication = publish;
+            bool published = await publish;
 
-            var publish = BuildPublishImage(document, copied);
+            // Cut only erases once the copy has been published, so a clipboard failure leaves
+            // the layer untouched.
+            if (!published || windowClosed || doc != document) return;
             if (!cut)
-                this.FindControl<TextBlock>("StatusLeft").Text = document.HasSel ? "Copied selection." : "Copied layer.";
-
-            if (cut)
             {
-                var erased = document.ApplyMask(original, new int[original.Length]);
-                Px.Set(document.Active.Bmp, erased);
-                document.Touch();
-                document.Commit("Cut");
-                view.Refresh();
+                this.FindControl<TextBlock>("StatusLeft").Text = document.HasSel ? "Copied selection." : "Copied layer.";
+                return;
             }
-
-            var previous = clipboardPublication;
-            clipboardPublication = PublishClipboardAsync(publish, previous);
-            await clipboardPublication;
+            if (document.Active != layer || document.Hist[document.HI] != history || painting)
+            {
+                this.FindControl<TextBlock>("StatusLeft").Text = "Copied, but the layer changed before Cut could finish.";
+                return;
+            }
+            var erased = document.Mask == null
+                ? new int[cutSource.Length]
+                : document.ApplyMask(cutSource, new int[cutSource.Length]);
+            Px.Set(document.Active.Bmp, erased);
+            document.Touch();
+            document.Commit("Cut");
+            if (doc == document)
+            {
+                view.Refresh();
+                UpdateStatus();
+            }
         }
 
-        private async void PasteClipboard()
+        /// <summary>Pastes the clipboard image. Mode 0 = active layer, 1 = new layer, 2 = new image tab.</summary>
+        private async void PasteClipboard(int mode)
         {
             var document = doc;
-            if (document == null) return;
-            var tab = documents.Find(item => item.Document == document);
+            var tab = document == null ? null : documents.Find(item => item.Document == document);
+            var history = document?.Hist[document.HI];
 
-            var history = document.Hist[document.HI];
-            ClipboardImage image = clipboard;
-            if (image == null)
-            {
-                // Wait for any in-flight publication before reading the platform clipboard.
-                await clipboardPublication;
-                try { image = await ActiveClipboard.ReadImageAsync(); }
-                catch (Exception) { image = null; }
-            }
+            // The current system clipboard wins, even if GMPDT copied something earlier.
+            await clipboardPublication;
+            ClipboardImage image;
+            try { image = await ActiveClipboard.ReadImageAsync(); }
+            catch (Exception) { image = null; }
 
-            // The document may have changed (or the window closed) while the platform
-            // clipboard was being read; never paste into a stale editor surface.
-            if (windowClosed || doc != document || tab == null || !documents.Contains(tab) ||
-                document.Hist[document.HI] != history || painting) return;
+            if (windowClosed) return;
             if (image == null || image.Width <= 0 || image.Height <= 0)
             {
                 this.FindControl<TextBlock>("StatusLeft").Text = "Clipboard does not contain an image.";
                 return;
             }
 
-            PlaceClipboardImage(document, image);
-        }
-
-        /// <summary>
-        /// Places a clipboard image on a new layer. Smaller images are centred at their
-        /// native size; images larger than the canvas are cropped around the centre.
-        /// This is the fit/crop placement used for external and differently sized images.
-        /// </summary>
-        private void PlaceClipboardImage(Document document, ClipboardImage image)
-        {
-            document.AddLayer(false);
-            var layer = document.Active;
-            layer.Name = "Pasted";
-
-            var target = new int[document.W * document.H];
-            int offsetX = (document.W - image.Width) / 2;
-            int offsetY = (document.H - image.Height) / 2;
-            int x0 = Math.Max(0, offsetX), y0 = Math.Max(0, offsetY);
-            int x1 = Math.Min(document.W, offsetX + image.Width);
-            int y1 = Math.Min(document.H, offsetY + image.Height);
-            for (int y = y0; y < y1; y++)
+            // A new image tab is independent of the active document and is created immediately.
+            if (mode == 2 || document == null)
             {
-                int sourceRow = (y - offsetY) * image.Width;
-                int targetRow = y * document.W;
-                for (int x = x0; x < x1; x++)
-                    target[targetRow + x] = image.Pixels[sourceRow + (x - offsetX)];
+                AddDocument(new Document(ToBitmap(image), "Pasted Image"));
+                return;
             }
 
-            Px.Set(layer.Bmp, target);
-            document.Touch();
-            document.Commit("Paste");
-            view.Refresh();
+            // The document may have changed (or the window closed) while the platform
+            // clipboard was being read; never paste into a stale editor surface.
+            if (doc != document || tab == null || !documents.Contains(tab) ||
+                document.Hist[document.HI] != history || painting) return;
+
+            var topLeft = view.ToImageUnclamped(new Point(0, 0));
+            var position = new SD.PointF(
+                Math.Clamp(topLeft.X, 0f, document.W - 1f),
+                Math.Clamp(topLeft.Y, 0f, document.H - 1f));
+            FinishCanvasDraft();
+            try { await StagePlacedBitmapAsync(ToBitmap(image), "Pasted image", mode == 1, position); }
+            catch (Exception error)
+            {
+                if (!windowClosed) await Dialogs.Info(this, "Could not place image", error.Message);
+            }
         }
 
-        private async Task PublishClipboardAsync(ClipboardImage image, Task previous)
+        private static SD.Bitmap ToBitmap(ClipboardImage image)
+        {
+            var bitmap = Px.Make(image.Width, image.Height);
+            Px.Set(bitmap, image.Pixels);
+            return bitmap;
+        }
+
+        private async Task<bool> PublishClipboardAsync(ClipboardImage image, Task previous)
         {
             try
             {
                 await previous;
                 var png = await Task.Run(() => EncodePng(image));
-                if (windowClosed) return;
+                if (windowClosed) return false;
                 await ActiveClipboard.WritePngAsync(png);
+                return !windowClosed;
             }
             catch (Exception error)
             {
                 if (!windowClosed)
                     this.FindControl<TextBlock>("StatusLeft").Text = "Clipboard unavailable: " + error.Message;
+                return false;
             }
         }
 
@@ -273,7 +275,7 @@ namespace PaintClone
                 foreach (string line in Encoding.UTF8.GetString(bytes).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                     if (Uri.TryCreate(line.Trim(), UriKind.Absolute, out var uri) && uri.IsFile &&
                         (uri.Host.Length == 0 || uri.IsLoopback))
-                        paths.Add(uri.LocalPath);
+                        paths.Add(MainWindow.LocalFileUriPath(uri));
             }
             return await Task.Run(() =>
             {

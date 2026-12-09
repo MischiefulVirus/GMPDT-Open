@@ -276,12 +276,17 @@ current Brushes milestone was not part of that run.
   spacing patterns, pressure/dynamics, text, and remaining shape tools are not exposed in the UI. MCP
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Transform, feather, and extended options are not fully ported.
-- **Image clipboard.** Copy and Cut publish a bitmap (the selected bounds if present).
-  Paste accepts clipboard image pixels or a local image file and adds a centered, undoable layer.
-  Images larger than the canvas are cropped; clipboard web links are not fetched.
-- **Drag and drop opens new image tabs.** The Avalonia 12 X11 backend accepts local files from
-  other applications and embedded bitmaps. URL-only drops are not fetched. Native local file
-  transfer was verified with a separate GTK source on a virtual X11 display.
+- **Image clipboard and placement.** Copy and Cut publish the active layer or selected bounds;
+  Copy Merged publishes the composite. Paste and Paste Into New Layer start an interactive
+  placement; Paste Into New Image opens a tab. Placement supports movement, resizing, flipping,
+  arrow nudges, sampling, Finish/Cancel, and oversized-image choices.
+- **Drag and drop.** Local images and OpenRaster files go through the WinForms-style destination
+  chooser, while URL-only drops are not fetched. The format and destination flows are covered in
+  headless tests. The reported Hyprland/file-manager release failure still needs retesting on that
+  session; earlier virtual X11 results do not establish that the native issue is resolved.
+- **Effect previews.** Parameterized built-in effects use a nonmutating on-canvas preview until
+  confirmation. Special effects, repeat/defaults shortcuts, and all other confirmation surfaces
+  remain separate parity work.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
   `open_image`, `select_tab`, `close_tab`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
   `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,

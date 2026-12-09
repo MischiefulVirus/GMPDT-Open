@@ -89,10 +89,15 @@ namespace PaintClone
             view.PointerCaptureLost += (_, _) =>
             {
                 if (gradient != null) gradient.Pointer = null;
+                if (placement != null) placement.Pointer = null;
                 ReleaseShape();
                 EndInteractions();
             };
-            view.SizeChanged += (_, _) => CancelCanvasDraft();
+            view.SizeChanged += (_, _) =>
+            {
+                if (placement != null) RefreshPlacementPreview();
+                else CancelCanvasDraft();
+            };
 
             var layerOpacity = this.FindControl<Slider>("LayerOpacity");
             layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
@@ -371,12 +376,19 @@ namespace PaintClone
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
-                CancelCanvasDraft();
+                if (placement == null) CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
                 panOriginY = view.PanY;
                 e.Handled = true;
+                return;
+            }
+            if (placement != null && (properties.IsLeftButtonPressed || properties.IsRightButtonPressed))
+            {
+                view.Focus();
+                e.Handled = true;
+                BeginPlacementDrag(e, view.ToImageUnclamped(point));
                 return;
             }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
@@ -436,6 +448,12 @@ namespace PaintClone
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
             if (doc == null) return;
+            if (placement != null && placement.Pointer == e.Pointer)
+            {
+                MovePlacement(point, e.KeyModifiers);
+                e.Handled = true;
+                return;
+            }
             if (shapeDraft?.Pointer == e.Pointer)
             {
                 MoveShape(point, e.KeyModifiers);
@@ -452,6 +470,7 @@ namespace PaintClone
             {
                 view.PanX = panOriginX + (point.X - panStart.X);
                 view.PanY = panOriginY + (point.Y - panStart.Y);
+                if (placement != null) RefreshPlacementPreview();
                 e.Handled = true;
                 return;
             }
@@ -484,6 +503,11 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (EndPlacementDrag(e))
+            {
+                e.Handled = true;
+                return;
+            }
             if (shapeDraft?.Pointer == e.Pointer && shapeDraft.ReleaseButton == e.GetCurrentPoint(view).Properties.PointerUpdateKind)
             {
                 MoveShape(e.GetPosition(view), e.KeyModifiers);
@@ -518,7 +542,7 @@ namespace PaintClone
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || HasCanvasDraft) return;
+            if (doc == null || (HasCanvasDraft && placement == null)) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -532,6 +556,7 @@ namespace PaintClone
             {
                 view.PanY += e.Delta.Y * 60;
             }
+            if (placement != null) RefreshPlacementPreview();
             view.RefreshCursor();
             UpdateStatus();
             e.Handled = true;
@@ -888,7 +913,10 @@ namespace PaintClone
 
         private void OnCopy(object sender, Avalonia.Interactivity.RoutedEventArgs e) => CopySelection(cut: false);
         private void OnCut(object sender, Avalonia.Interactivity.RoutedEventArgs e) => CopySelection(cut: true);
-        private void OnPaste(object sender, Avalonia.Interactivity.RoutedEventArgs e) => PasteClipboard();
+        private void OnCopyMerged(object sender, Avalonia.Interactivity.RoutedEventArgs e) => CopySelection(cut: false, merged: true);
+        private void OnPaste(object sender, Avalonia.Interactivity.RoutedEventArgs e) => PasteClipboard(0);
+        private void OnPasteNewLayer(object sender, Avalonia.Interactivity.RoutedEventArgs e) => PasteClipboard(1);
+        private void OnPasteNewImage(object sender, Avalonia.Interactivity.RoutedEventArgs e) => PasteClipboard(2);
 
         private void OnEraseSelection(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
             EditSelectionPixels("Erase Selection", 0);
@@ -990,43 +1018,30 @@ namespace PaintClone
         private async Task ApplyEffect(Effect effect)
         {
             var tab = activeTab;
-            if (tab == null) return;
-            var values = await Dialogs.EffectParameters(this, effect);
-            if (values == null || !documents.Contains(tab)) return;
-            var document = tab.Document;
-            var layer = document.Active;
-            var snapshot = document.Hist[document.HI];
-            int width = document.W, height = document.H;
-            var source = Px.Get(layer.Bmp);
-            this.FindControl<TextBlock>("StatusLeft").Text = $"Applying {effect.Name}…";
-            try
+            // Special rows (Random, Meme, Paste Alpha, Apply Mask) have no Run handler and
+            // their WinForms-only flows remain unimplemented in the port.
+            if (tab == null || effect.Run == null) return;
+
+            // Finish painting, gradients, shapes and placements before the immutable source
+            // is captured so a live preview can never overwrite a pending canvas edit.
+            EndInteractions();
+            FinishCanvasDraft();
+            if (!documents.Contains(tab)) return;
+
+            if (tab.Document.Active.Settings.Adjustment != null)
             {
-                var result = await Task.Run(() => effect.Run(source, width, height, values));
-                if (!documents.Contains(tab)) return;
-                if (document.Active != layer || document.Hist[document.HI] != snapshot ||
-                    (activeTab == tab && painting))
-                {
-                    await Dialogs.Info(this, "Effect Cancelled", "The document changed while the effect was running.");
-                    return;
-                }
-                if (result == null || result.Length != source.Length)
-                {
-                    await Dialogs.Info(this, "Effect Failed", "The effect did not produce a full-size image.");
-                    return;
-                }
-                result = document.ApplyMask(source, result);
-                Px.Set(layer.Bmp, result);
-                document.Commit(effect.Name);
-                if (activeTab != tab) RefreshDocumentTab(tab);
+                await Dialogs.Info(this, "Adjustment layer",
+                    "Edit this layer's adjustment settings, or choose a raster layer.");
+                return;
             }
-            catch (Exception error)
+
+            if (effect.Ps.Length == 0 && effect.PluginEffectId == null)
             {
-                if (!windowClosed) await Dialogs.Info(this, "Effect Failed", error.Message);
+                await ApplyEffectImmediately(tab, effect);
+                return;
             }
-            finally
-            {
-                UpdateStatus();
-            }
+
+            await ShowEffectPreview(tab, effect);
         }
 
         // ------------------------------------------------------------ file commands
@@ -1229,15 +1244,20 @@ namespace PaintClone
                 e.Handled = true;
                 return;
             }
+            if (NudgePlacement(e.KeyModifiers, e.Key))
+            {
+                e.Handled = true;
+                return;
+            }
             if (control)
             {
                 switch (e.Key)
                 {
                     case Key.Z: Undo(); e.Handled = true; return;
                     case Key.Y: Redo(); e.Handled = true; return;
-                    case Key.C: CopySelection(cut: false); e.Handled = true; return;
+                    case Key.C: CopySelection(cut: false, merged: e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;
                     case Key.X: CopySelection(cut: true); e.Handled = true; return;
-                    case Key.V: PasteClipboard(); e.Handled = true; return;
+                    case Key.V: PasteClipboard(e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? 2 : e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 1 : 0); e.Handled = true; return;
                     case Key.N: OnNew(this, null); e.Handled = true; return;
                     case Key.O: await OpenAsync(); e.Handled = true; return;
                     case Key.S: await SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;

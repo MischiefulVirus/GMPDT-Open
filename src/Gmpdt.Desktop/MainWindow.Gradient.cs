@@ -99,6 +99,11 @@ namespace PaintClone
         {
             this.FindControl<Button>("FinishEditAction").IsEnabled = HasCanvasDraft;
             this.FindControl<Button>("CancelEditAction").IsEnabled = HasCanvasDraft;
+            var actions = this.FindControl<StackPanel>("CanvasEditActions");
+            if (actions != null)
+                actions.IsVisible = placement != null || tool == PaintTool.Gradient || IsShapeTool;
+            var sampling = this.FindControl<ComboBox>("PlacementSampling");
+            if (sampling != null) sampling.IsVisible = placement != null;
         }
 
         private void FinishGradient()
