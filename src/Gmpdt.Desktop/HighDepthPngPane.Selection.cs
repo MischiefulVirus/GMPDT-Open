@@ -69,13 +69,15 @@ internal sealed partial class HighDepthPngPane
         {
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Children = { preview, selectionOverlay, gradientGuide },
+            Children = { preview, selectionOverlay, gradientGuide, CreatePrecisionPolygonGuide() },
         };
     }
 
     private void OnPrecisionSelectionKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is TextBox || busy || HasActiveStroke) return;
+        // The polygon tunnel handler cancels a draft without clearing the last
+        // committed selection. This handler only owns the ordinary clear gesture.
+        if (e.Handled || HasPrecisionPolygonDraft || e.Source is TextBox || busy || HasActiveStroke) return;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && HasPrecisionSelectionGesture)
         {
             CancelPrecisionSelectionGesture();
@@ -166,6 +168,7 @@ internal sealed partial class HighDepthPngPane
 
     private void ResetPrecisionSelection()
     {
+        CancelPrecisionPolygonDraft();
         CancelPrecisionSelectionGesture();
         SetPrecisionSelection(null, 0, 0);
     }

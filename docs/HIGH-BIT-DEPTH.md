@@ -72,11 +72,34 @@ Choose **Select rectangle**, drag on the preview, and optionally set a
 Use **Invert** or **Clear Selection** to change the active area. Paint,
 erase, and mask strokes honor the boundary and any partial coverage. The
 selection is a temporary editing aid rather than part of the saved project.
+For angled or irregular edges, choose **Select polygon**, click at least three
+corners, and press Enter or **Finish Polygon**. Hold the same modifiers on
+the first point to combine shapes. Esc cancels the unfinished shape without
+clearing an existing selection. Polygon edges use partial pixel coverage;
+the adjustable Feather control is for rectangles.
 
 **Adjust 16-bit…** offers Invert, Saturation, and Exposure. These work at
 16-bit depth and honor an active selection. They leave alpha unchanged.
+The live adjustment preview shows the active layer before masks and layer
+blending. It samples the original 16-bit data for the screen; **Apply** uses
+every selected source pixel, while **Cancel** leaves the layer and Undo
+history unchanged.
 Levels and Gaussian Blur also honor selections. Blur samples from the full
 neighborhood, but only writes where the selection allows it.
+
+### Fill or smudge a precise area
+
+Choose **Bucket fill**, enter a 12-digit RGB color and **Fill alpha**, then
+click a pixel to fill its connected neighbors on the active layer. At
+**Tolerance** 0 all four stored RGBA channels must match the clicked pixel
+exactly. Raise it to allow a difference in any channel. **Replace** writes
+the chosen RGBA; **Source over** composites it. A selection limits the fill.
+
+Choose **Smudge** and drag from existing paint into a neighboring area.
+**Pickup %** controls how quickly the stroke takes on new paint; **Opacity %**
+controls how strongly it mixes into the destination. Width, hardness, texture,
+and selection all apply. Clicking without dragging does not paint. Smudge
+works on the active pixel layer, not its mask, and does not use pen pressure.
 
 ### Paint a soft or textured stroke at 16-bit precision
 
@@ -128,7 +151,10 @@ stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview i
 display-only and never feeds back into an edit or export. The main canvas,
 including its existing brush presets, selections, masks, plugins, and filters,
 still uses its 8-bit pipeline. The precision workspace supports its own paint,
-erase, pen pressure, soft and textured brush opacity, rectangular selections,
-nondestructive masks, compositing, and a subset of color effects.
+erase, smudge, bucket fill, pen pressure, soft and textured brush opacity,
+rectangular and polygon selections, nondestructive masks, compositing, and a
+subset of color effects. Embedded ICC and HDR color metadata are retained,
+not converted. HDR-tagged or mismatched color encodings cannot be silently
+treated as linear sRGB or mixed in the same precision project.
 
 For the planned main-editor migration, see [Main-canvas 16-bit migration](PRECISION-CANVAS-ROADMAP.md).

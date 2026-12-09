@@ -7,7 +7,16 @@ namespace PaintClone;
 
 internal sealed partial class HighDepthPng
 {
+    private const uint CodingIndependentColor = 0x63494350; // cICP
+    private const uint MasteringDisplay = 0x6D444356;        // mDCV
+    private const uint ContentLightLevel = 0x634C4C49;       // cLLI
+    private static readonly uint[] ColorEncodingChunks =
+        { 0x69434350, 0x73524742, 0x67414D41, 0x6348524D, CodingIndependentColor, MasteringDisplay, ContentLightLevel };
+
+    // Preserve HDR metadata, but do not assume its samples use the sRGB transfer curve.
     internal bool SupportsLinearSrgb => !HasProfile &&
+        !colorChunks.ContainsKey(CodingIndependentColor) && !colorChunks.ContainsKey(MasteringDisplay) &&
+        !colorChunks.ContainsKey(ContentLightLevel) &&
         (colorChunks.ContainsKey(0x73524742) ||
          (!colorChunks.ContainsKey(0x6348524D) && !colorChunks.ContainsKey(0x67414D41)));
 
@@ -37,7 +46,7 @@ internal sealed partial class HighDepthPng
     internal bool SameColorEncoding(HighDepthPng other)
     {
         if (IsGrayscale != other.IsGrayscale) return false;
-        foreach (uint key in new uint[] { 0x69434350, 0x73524742, 0x67414D41, 0x6348524D }) // iCCP, sRGB, gAMA, cHRM
+        foreach (uint key in ColorEncodingChunks)
         {
             bool found = colorChunks.TryGetValue(key, out var bytes);
             if (found != other.colorChunks.TryGetValue(key, out var theirs) ||

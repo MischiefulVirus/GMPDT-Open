@@ -300,6 +300,34 @@ public sealed class HighDepthPngTests
         Assert.Throws<ArgumentException>(() => tagged.WithLinearLight(true));
     }
 
+    [Theory]
+    [InlineData("cICP", 4)]
+    [InlineData("mDCV", 24)]
+    [InlineData("cLLI", 8)]
+    public void HdrMetadataBlocksSrgbMathAndIncompatibleLayerEncoding(string tag, int length)
+    {
+        var data = new byte[length];
+        if (tag == "cICP") { data[0] = 9; data[1] = 16; data[3] = 1; } // BT.2020 / PQ RGB
+        else data[^1] = 1;
+        using var first = Fixture(2, 2, 2, false, gammaTag: false, extra: (tag, data));
+        var image = HighDepthPng.Read(first);
+        var project = new HighDepthProject(image, "HDR");
+        Assert.False(project.CanUseLinearLight);
+        Assert.Throws<ArgumentException>(() => project.WithLinearLight(true));
+        using var untagged = Fixture(2, 2, 2, false, gammaTag: false);
+        Assert.Throws<ArgumentException>(() => project.Add(HighDepthPng.Read(untagged), "Untagged"));
+        byte[] different = (byte[])data.Clone();
+        different[tag == "cICP" ? 1 : length - 1] = tag == "cICP" ? (byte)18 : (byte)2;
+        using var mismatch = Fixture(2, 2, 2, false, gammaTag: false, extra: (tag, different));
+        Assert.Throws<ArgumentException>(() => project.Add(HighDepthPng.Read(mismatch), "Different encoding"));
+        using var roundTrip = new MemoryStream();
+        image.Write(roundTrip);
+        roundTrip.Position = 0;
+        var reopened = HighDepthPng.Read(roundTrip);
+        Assert.False(reopened.SupportsLinearSrgb);
+        Assert.Equal(2, project.Add(reopened, "Same encoding").Count);
+    }
+
     [AvaloniaFact]
     public void PrecisionWorkspaceCanAddReorderAndUndoLayerEdits()
     {
@@ -394,7 +422,8 @@ public sealed class HighDepthPngTests
         (ushort)(35 + (x * 4627 + y * 6143 + channel * 1871) % 65490);
 
     private static MemoryStream Fixture(int width, int height, int colorType, bool interlaced,
-        int bitDepth = 16, int declaredWidth = 0, int declaredHeight = 0, int tail = 0, bool keyed = false)
+        int bitDepth = 16, int declaredWidth = 0, int declaredHeight = 0, int tail = 0, bool keyed = false,
+        bool gammaTag = true, (string Name, byte[] Data)? extra = null)
     {
         var png = new MemoryStream();
         png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
@@ -406,7 +435,8 @@ public sealed class HighDepthPngTests
         header[12] = interlaced ? (byte)1 : (byte)0;
         WriteChunk(png, "IHDR", header);
         BinaryPrimitives.WriteInt32BigEndian(gamma, 45455);
-        WriteChunk(png, "gAMA", gamma);
+        if (gammaTag) WriteChunk(png, "gAMA", gamma);
+        if (extra is { } chunk) WriteChunk(png, chunk.Name, chunk.Data);
         BinaryPrimitives.WriteInt32BigEndian(pHYs, 3000);
         BinaryPrimitives.WriteInt32BigEndian(pHYs.AsSpan(4), 4000);
         pHYs[8] = 1;

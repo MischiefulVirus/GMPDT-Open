@@ -65,15 +65,36 @@ If soft proof or CMYK PSD reports a dependency error, check for Little CMS 2 (`l
 
 ## Edit and export at 16 bits per channel
 
-Use **File → New 16-bit Document** or open a 16-bit PNG or .gmp16 project from **File → Open**. A 16-bit tab appears alongside your ordinary tabs. The precision tab has its own tools; the full ordinary editor toolset still uses 8-bit pixels. **File → 16-bit PNG Tool** remains available as a floating window.
+Use the **illustration-tools test branch** for this workflow, not the [public
+unified release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302).
+The [`4ef6508` test packages](https://github.com/lowonopsec/GMPDT-Open/actions/runs/48231654971)
+passed the Windows and Linux portable tests. The extra tools noted below are
+from `b5a0e48`, which passed 706 local Linux tests; a hosted package result for
+that exact commit wasn't recorded at this checkpoint.
 
-1. Choose **File → New 16-bit Document** for a transparent project, or **File → Open** for an existing 16-bit PNG. In **Inspect** mode, click the image to read exact RGBA values between 0 and 65,535.
-2. Set **Paint** mode, type `1234ABCD6789` into **RGB hex**, and draw a line. At full opacity in the middle of the line, the readout shows R 4660, G 43981, B 26505, and A 65535. **Erase** changes the full 16-bit alpha channel.
-3. Add a transparent layer with **New Layer**. Use **Add PNG Layer** for another 16-bit file with matching dimensions and color metadata. Set a blend mode or opacity, then choose **Apply Layer Settings**. The preview shows the stack; the sample readout describes the selected layer.
-4. Use **Save Layered Project** to keep editable layers in a `.gmp16` file, or **Save PNG Copy** to export the visible stack at 16-bit precision. Choose a new filename for either operation.
+1. Choose **File → New 16-bit Document** for a transparent project, or **File → Open** for a still 16-bit PNG or a compatible `.gmp16` file. This opens a precision tab next to your ordinary tabs. **File → 16-bit PNG Tool** opens the same workspace in a separate window.
+2. Select **Paint**, enter `1234ABCD6789` in **RGB hex**, and draw on a clear area at full opacity. Switch to **Inspect** and click the solid center of the line. The exact readout is R 4660, G 43981, B 26505, and A 65535. **Erase** changes the full 16-bit alpha channel.
+3. Choose **New Layer** for another editable layer, or **Add PNG Layer** for a 16-bit PNG with matching dimensions and color metadata. Set layer visibility, opacity, or a blend mode and choose **Apply Layer Settings**. The inspector reads the selected layer, not the visible composite.
+4. Choose **Select rectangle**, drag around the area to protect everything outside it, or set **Feather** first for a soft boundary. Paint and erase respect the selection. Use **Clear Selection** before working on the whole canvas again.
+5. To hide parts of a layer without changing its pixels, choose **Add Mask** and turn on **Edit Mask**. Paint with 0 to hide, 65,535 to reveal, or a value in between. Turn off **Enable Mask** to compare with the unmasked layer without deleting your mask.
+6. Use **Save Layered Project** to keep editable 16-bit layers and masks in `.gmp16`, or **Save PNG Copy** to export the visible result at 16 bits per channel. Keep the layered project if you want to edit it again.
 
-![GMPDT precision workspace showing two layers, exact RGBA values, and 16-bit export controls](images/precision-workspace.png)
+![Example precision workspace showing two layers, exact RGBA values, and 16-bit export controls](images/precision-workspace.png)
 
-Use **Levels** or **Gaussian Blur** on the selected layer. When the image is sRGB-tagged or untagged, **Linear sRGB** uses linear-light blending and blur. For one-layer images you can also mirror or rotate without resampling. The screen preview is 8-bit and not color-managed. The separate precision tool does not support the main canvas's brush presets, selections, masks, filters, or plugins.
+**On the later `b5a0e48` test build:** **Gradient** supports 16-bit RGB and
+alpha. **Clip to Layer Below** keeps paint within the base group's existing
+alpha without increasing it. Mirror and quarter-turn operations transform the
+whole precision canvas and its masks together. **Save Brush Preset** exchanges
+precision brush settings and an optional texture in `.gmp16brush`. Clipped
+`.gmp16` projects require a build that supports their newer project version.
+
+**Limits:** The screen preview is 8-bit and not color-managed; it doesn't
+feed back into paint, adjustments, or exports. Use **Linear sRGB** for supported
+sRGB-tagged or untagged images. The precision tab can't convert arbitrary ICC
+profiles, edit layered 16-bit PSD files, or run the ordinary editor's full
+set of brushes, plugins, and filters. Physical tablet pressure and native
+Wayland pressure are not verified. A later feature-branch checkpoint added
+[exact bucket fill, polygon selection, smudge and active-layer effect previews](../HIGH-BIT-DEPTH.md),
+verified locally on Linux. These tools are not in the earlier test downloads.
 
 Further references: [Illustration workflows](../ILLUSTRATION-WORKFLOWS.md), [Comic workflow](../COMIC-WORKFLOW.md), [Print profiles](../PRINT-PROFILES.md), [Layered PSD interchange](../LAYERED-PSD.md), and [High-bit-depth PNG](../HIGH-BIT-DEPTH.md).

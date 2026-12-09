@@ -54,7 +54,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private HighDepthPng? Png => project?[activeLayer].Image;
     private HighDepthPng.PaintStroke? stroke;
     private PrecisionMaskStroke? maskStroke;
-    private bool HasActiveStroke => stroke != null || maskStroke != null;
+    private bool HasActiveStroke => stroke != null || maskStroke != null || smudgeStroke != null;
     private bool EditingMask => editMask.IsChecked == true && project?[activeLayer] is { Mask: not null, MaskEnabled: true, Visible: true };
     private IPointer? strokePointer;
     private Point lastStrokePoint;
@@ -111,7 +111,11 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         black = Number("Input black", 0, 65535, 0, 1, "0");
         white = Number("Input white", 0, 65535, 65535, 1, "0");
         gamma = Number("Midtone gamma", 0.1m, 10, 1, 0.05m, "0.00");
-        mode = new ComboBox { ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode, GradientMode }, SelectedIndex = 0 };
+        mode = new ComboBox
+        {
+            ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode, PolygonSelectionMode, GradientMode, BucketFillMode, SmudgeMode },
+            SelectedIndex = 0,
+        };
         AutomationProperties.SetName(mode, "16-bit PNG mode");
         ink = new TextBox { Text = "1234ABCD6789", Watermark = "RRRRGGGGBBBB", Width = 126, MaxLength = 13 };
         AutomationProperties.SetName(ink, "16-bit RGB hex color");
@@ -167,9 +171,12 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         foreach (var control in new Control[] { mode, Labeled("RGB hex", ink),
             Labeled("Width", diameter), Labeled("Opacity %", strength) })
             paint.Children.Add(control);
+        paint.Children.Add(CreateSmudgePickupControl());
         top.Children.Add(paint);
         top.Children.Add(CreatePaintStyleControls());
         top.Children.Add(CreatePrecisionSelectionControls());
+        top.Children.Add(CreatePrecisionPolygonControls());
+        top.Children.Add(CreatePrecisionBucketControls());
         top.Children.Add(CreateGradientControls());
         var layers = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { layerChooser, layerBlank, layerAdd, layerUp, layerDown, layerRemove,
@@ -278,6 +285,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     internal void FinishActiveStroke()
     {
         CancelPrecisionGradientGesture();
+        CancelPrecisionPolygonDraft();
         CancelPrecisionSelectionGesture();
         EndStroke();
     }
@@ -287,11 +295,13 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         if (closed) return;
         closed = true;
         CancelPrecisionGradientGesture();
+        CancelPrecisionPolygonDraft();
         CancelPrecisionSelectionGesture();
         var oldPointer = strokePointer;
         strokePointer = null;
         stroke = null;
         maskStroke = null;
+        smudgeStroke = null;
         oldPointer?.Capture(null);
         preview.Source = null;
         bitmap?.Dispose();
@@ -376,7 +386,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     internal void InspectPixel(int x, int y)
     {
-        if ((stroke?.Image ?? Png) is not { } image) return;
+        if ((stroke?.Image ?? smudgeStroke?.Image ?? Png) is not { } image) return;
         var p = image.Pixel(x, y);
         string rgba = $"({x}, {y})    R {p.R}    G {p.G}    B {p.B}    A {p.A}";
         if (project?[activeLayer] is { Mask: { } mask } layer)
@@ -387,11 +397,12 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         else values.Text = rgba;
     }
 
-    private void PreviewPressed(object? sender, PointerPressedEventArgs e)
+    private async void PreviewPressed(object? sender, PointerPressedEventArgs e)
     {
         if (busy || HasActiveStroke || HasPrecisionSelectionGesture || Png is not { } image ||
             !e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
         if (TryBeginPrecisionGradient(e, image)) return;
+        if (await TryBeginPrecisionPolygonAsync(e, image) || await TryBeginPrecisionBucketFillAsync(e, image)) return;
         if (!EditingMask && TryBeginPrecisionSelection(e, image)) { SetBusy(busy); return; }
         if (HasPrecisionSelectionGesture || !TryCanvasPoint(e, image, out Point point)) return;
         if (!EditingMask && mode.SelectedIndex <= 0)
@@ -406,7 +417,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         }
         bool erase = mode.SelectedIndex == 2;
         (ushort R, ushort G, ushort B) color = default;
-        if (!EditingMask && !erase && !TryReadColor(ink.Text, out color))
+        if (!EditingMask && !erase && !SmudgeModeActive && !TryReadColor(ink.Text, out color))
         {
             status.Text = "Use a 12-digit color, with four hex digits for each RGB channel.";
             return;
@@ -417,6 +428,10 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             ushort opacity = (ushort)Math.Round(alpha * 65535 / 100);
             if (EditingMask && project?[activeLayer].Mask is { } mask)
                 maskStroke = new PrecisionMaskStroke(mask, (ushort)(maskValue.Value ?? 0), opacity, (double)width, activeSelection);
+            else if (SmudgeModeActive)
+            {
+                if (!BeginSmudge(image, opacity, (double)width)) return;
+            }
             else
                 stroke = new HighDepthPng.PaintStroke(image, color, opacity, (double)width, erase, selection: activeSelection, style: MakePaintStrokeStyle());
             strokePointer = e.Pointer;
@@ -435,7 +450,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     private void PreviewMoved(object? sender, PointerEventArgs e)
     {
-        if (TryMovePrecisionGradient(e) || TryMovePrecisionSelection(e)) return;
+        if (TryMovePrecisionGradient(e) || TryMovePrecisionSelection(e) || TryMovePrecisionPolygon(e)) return;
         if (!e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
         if (ReferenceEquals(strokePointer, e.Pointer))
         {
@@ -451,6 +466,8 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (maskStroke is { } editingMask)
             editingMask.DrawSegment(from.X, from.Y, to.X, to.Y);
+        else if (smudgeStroke is { } smudge)
+            smudge.AddSample(to.X, to.Y);
         else if (stroke is { } active)
         {
             if (strokePressure.Enabled) DrawPressureSegment(active, from, to, sampledPressure ?? lastPressure);
@@ -461,7 +478,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private void ContinueStroke(PointerEventArgs e, bool isRelease = false)
     {
         if (!HasActiveStroke || Png is not { } image || !TryCanvasPoint(e, image, out Point point)) return;
-        if (strokePressure.Enabled && !isRelease)
+        if ((strokePressure.Enabled || smudgeStroke != null) && !isRelease)
         {
             // Avalonia includes the current point after older coalesced
             // points. Preserve those samples for both opacity and geometry.
@@ -493,11 +510,14 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         if (!HasActiveStroke) return;
         var active = stroke;
         var activeMask = maskStroke;
+        var activeSmudge = smudgeStroke;
         var pointer = strokePointer;
         stroke = null;
         maskStroke = null;
+        smudgeStroke = null;
         strokePointer = null;
         pointer?.Capture(null);
+        activeSmudge?.Finish();
         if (activeMask?.Changed == true)
         {
             CommitEdit(project!.UpdateMask(activeLayer, activeMask.Freeze(), enabled: true), activeLayer,
@@ -507,6 +527,11 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         {
             CommitEdit(project!.ReplaceImage(activeLayer, active.Image), activeLayer,
                 "Edited 16-bit samples. Save a project or export a PNG to keep the result.");
+        }
+        else if (activeSmudge?.Changed == true)
+        {
+            CommitEdit(project!.ReplaceImage(activeLayer, activeSmudge.Image), activeLayer,
+                "Smudged visible 16-bit pigment on the active layer.");
         }
         else RebuildPreview();
         if (Png is { } image)
@@ -786,7 +811,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     private void RebuildPreview()
     {
-        var liveRevision = stroke?.Image;
+        var liveRevision = stroke?.Image ?? smudgeStroke?.Image;
         if (project is not { } current || (liveRevision ?? Png) is not { } image) return;
         var previewLayers = current.PreviewLayers(activeLayer, liveRevision, maskStroke?.Freeze());
         double scale = Math.Min(1, Math.Min(760.0 / image.Width, 510.0 / image.Height));
@@ -842,12 +867,16 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         layerRemove.IsEnabled = ready && project!.Count > 1;
         linearLight.IsEnabled = ready && project!.CanUseLinearLight;
         black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = pixelControls;
-        diameter.IsEnabled = strength.IsEnabled = ready && !IsPrecisionSelectionMode && (EditingMask || mode.SelectedIndex is 1 or 2);
-        ink.IsEnabled = pixelControls && mode.SelectedIndex == 1;
-        paintStyleControls.IsEnabled = pixelControls && mode.SelectedItem is ("Paint" or "Erase");
+        diameter.IsEnabled = strength.IsEnabled = ready && !IsPrecisionSelectionMode &&
+            (EditingMask || mode.SelectedIndex is 1 or 2 || SmudgeModeActive);
+        ink.IsEnabled = pixelControls && (mode.SelectedIndex == 1 || BucketFillModeActive);
+        paintStyleControls.IsEnabled = pixelControls && mode.SelectedItem is ("Paint" or "Erase" or SmudgeMode);
+        RefreshSmudgeControls(pixelControls);
         undo.IsEnabled = ready && undoHistory.Count > 0;
         redo.IsEnabled = ready && redoHistory.Count > 0;
         RefreshPrecisionSelectionTools();
+        RefreshPrecisionPolygonControls();
+        RefreshPrecisionBucketControls();
         RefreshPrecisionViewportTools();
         if (gradientControls is { } gradient)
         {

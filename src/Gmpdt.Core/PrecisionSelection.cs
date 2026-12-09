@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace PaintClone;
 
 /// <summary>Immutable 16-bit selection coverage; a null selection represents cleared (unrestricted) painting.</summary>
-internal sealed class PrecisionSelection
+internal sealed partial class PrecisionSelection
 {
     internal const double MaxFeather = 256d;
     private const int Full = ushort.MaxValue;
