@@ -148,6 +148,7 @@
           <MenuItem Header="_Set Ruler Anchor on Canvas" Click="OnSelectRulerAnchor" />
           <MenuItem Header="C_lear Ruler" Click="OnClearRuler" />
         </MenuItem>
+        <MenuItem x:Name="DrawingGuidesMenu" Header="Drawing _Guides" />
       </MenuItem>
       <MenuItem Header="_Image">
         <MenuItem Header="_Crop to Selection" InputGesture="Ctrl+Shift+X" Click="OnCropSelection" />
@@ -183,6 +184,12 @@
           <MenuItem Header="_Set Editable Effect on Layer…" Click="OnSetEditableLayerEffect" />
           <MenuItem Header="_Remove Editable Layer Effect" Click="OnRemoveEditableLayerEffect" />
           <MenuItem Header="Toggle _Clip to Layer Below" Click="OnToggleClipping" />
+          <MenuItem Header="Layer _Mask">
+            <MenuItem x:Name="AddLayerMaskMenu" Header="_Add Mask from Selection or White" Click="OnAddLayerMask" />
+            <MenuItem x:Name="EditLayerMaskMenu" Header="_Edit Mask with Brush" ToggleType="CheckBox" Click="OnToggleEditLayerMask" />
+            <MenuItem x:Name="EnableLayerMaskMenu" Header="Mask _Enabled" ToggleType="CheckBox" Click="OnToggleLayerMaskEnabled" />
+            <MenuItem x:Name="RemoveLayerMaskMenu" Header="_Remove Mask" Click="OnRemoveLayerMask" />
+          </MenuItem>
           <MenuItem Header="Toggle _Alpha Lock" Click="OnToggleAlphaLock" />
           <MenuItem Header="_Folder from Layer and Layer Below…" Click="OnCreateLayerFolder" />
           <MenuItem Header="_Offset Folder…" Click="OnOffsetLayerFolder" />
@@ -310,6 +317,14 @@
           <NumericUpDown x:Name="RetouchStrength" Width="65" Height="26" MinHeight="26" Padding="4,0"
                          Minimum="0" Maximum="100" Value="60" Increment="1" FormatString="0"
                          ClipValueToMinMax="True" AutomationProperties.Name="Strength %" />
+          <ComboBox x:Name="LiquifyMode" IsVisible="False" SelectedIndex="0" Width="145" MinHeight="26"
+                    AutomationProperties.Name="Liquify mode">
+            <ComboBoxItem Content="Push" />
+            <ComboBoxItem Content="Expand" />
+            <ComboBoxItem Content="Contract" />
+            <ComboBoxItem Content="Rotate clockwise" />
+            <ComboBoxItem Content="Rotate counterclockwise" />
+          </ComboBox>
         </StackPanel>
         <ContentControl x:Name="RecolorOptionsHost" IsVisible="False" />
         <ContentControl x:Name="TextOptionsHost" IsVisible="False" />

@@ -74,7 +74,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `get_preview` | — | Render the committed composite to a PNG image for visual inspection. |
 | `sample_pixel` | x, y | Read a committed pixel as #AARRGGBB. Coordinates are image pixels. |
 | `new_image` | width, height | Create a new tab with a white or transparent canvas. |
-| `open_image` | path | Open a local image or OpenRaster file in a new tab. |
+| `open_image` | path | Open a local image, OpenRaster, or supported layered 8-bit RGB PSD file in a new tab. |
 | `select_tab` | index | Activate a tab using its zero-based index. |
 | `close_tab` | index | Close a tab without prompting. Dirty or pending work requires discard=true. |
 | `add_layer` | — | Create a transparent layer above the active layer. |
@@ -92,7 +92,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `list_effects` | — | List stable effect IDs, descriptions, live-layer support, parameter names, choices, ranges, and defaults. |
 | `apply_effect` | effect | Apply an effect to the active layer. Use the ID from list_effects. Provide named parameters or a complete ordered values array. |
 | `history` | action | Undo or redo one change on the active tab. |
-| `save_as` | path | Save a local .ora or export PNG, JPEG, BMP, GIF, TIFF, WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, or DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true. |
+| `save_as` | path | Save a local .ora or supported layered 8-bit RGB .psd, or export PNG, JPEG, BMP, GIF, TIFF, WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, or DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true. |
 | `update_text` | — | Edit the contents or position of an active text draft. |
 | `select_rectangle` | x, y, width, height | Replace the current selection with a rectangular selection. |
 | `clear_selection` | — | Remove the current selection. |

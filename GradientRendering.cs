@@ -197,13 +197,13 @@ namespace PaintClone
                 {
                     if ((!layer.Visible || layer.Opacity <= 0) && !doc.Layers.Any(candidate => candidate.Settings.Clipped)) continue;
                     var bitmap = CanvasViewport.Sample(layer.Bmp, bounds, size);
-                    var copy = layer.View(bitmap);
+                    var copy = layer.View(bitmap, bounds);
                     visible.Add(copy);
                     if (layer == doc.Active) active = copy;
                 }
 
                 layers = visible.ToArray();
-                singleLayer = layers.Length == 1 && !active.Settings.Clipped && active.Settings.Adjustment == null && active.Settings.LayerEffect == null && active.Blend == BlendMode.Normal && active.Opacity >= 0.999f;
+                singleLayer = layers.Length == 1 && !active.Settings.Clipped && active.Settings.Adjustment == null && active.Settings.LayerEffect == null && active.Blend == BlendMode.Normal && active.Opacity >= 0.999f && !active.HasEnabledRasterMask;
                 raster = new GradientRaster(active.Bmp, bounds, SampleMask(doc, bounds, size));
             }
             catch

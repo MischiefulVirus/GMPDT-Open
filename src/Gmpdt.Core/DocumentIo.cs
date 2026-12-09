@@ -5,28 +5,40 @@ using System.IO;
 
 namespace PaintClone
 {
-    /// <summary>Public document loading/saving surface for the Linux desktop front end.</summary>
+    /// <summary>Public document loading/saving surface for the unified desktop editor.</summary>
     public static class DocumentIo
     {
 #if PORTABLE_AVALONIA_CODECS
-        public const string OpenPatterns = "*.ora;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.webp";
-        public const string SavePatterns = "*.ora;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
+        public const string OpenPatterns = "*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.webp";
+        public const string SavePatterns = "*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
 #else
         public const string OpenPatterns =
-            "*.ora;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.qoi;*.dds;*.tga;*.psd;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pnm;*.pcx";
+            "*.ora;*.psd;*.png;*.apng;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.cur;*.avif;*.heic;*.heif;*.jxl;*.jp2;*.qoi;*.dds;*.tga;*.exr;*.hdr;*.pbm;*.pgm;*.ppm;*.pnm;*.pcx";
 
         public const string SavePatterns =
-            "*.ora;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.avif;*.jxl;*.qoi;*.tga;*.jp2;*.dds";
+            "*.ora;*.psd;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*.avif;*.jxl;*.qoi;*.tga;*.jp2;*.dds";
 #endif
 
+        public static bool IsLayeredFormat(string pathOrExtension) =>
+            pathOrExtension.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) ||
+            pathOrExtension.EndsWith(".psd", StringComparison.OrdinalIgnoreCase);
+
         public static bool CanOpen(string path) =>
-            path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase) || ImageCodecs.CanOpen(path);
+            IsLayeredFormat(path) || ImageCodecs.CanOpen(path);
 
         public static bool CanSave(string extension) =>
-            extension.Equals(".ora", StringComparison.OrdinalIgnoreCase) || ImageCodecs.CanSave(extension);
+            IsLayeredFormat(extension) || ImageCodecs.CanSave(extension);
 
         public static Document Open(string path)
         {
+            if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
+            {
+                var imported = LayeredPsd.Load(path);
+                imported.Name = Path.GetFileName(path);
+                // PSD is an interchange format. The first save asks for a destination
+                // so an imported original cannot lose unrepresented metadata by accident.
+                return imported;
+            }
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
             {
                 var layered = Ora.Load(path);
@@ -51,10 +63,13 @@ namespace PaintClone
             {
                 Ora.Save(document, path);
             }
+            else if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
+            {
+                LayeredPsd.Save(document, path);
+            }
             else
             {
-                using var flat = document.Composite();
-                ImageCodecs.Save(flat, path, Path.GetExtension(path));
+                ImageCodecs.Save(document.Composite(), path, Path.GetExtension(path));
             }
             document.FilePath = path;
             document.Name = Path.GetFileName(path);

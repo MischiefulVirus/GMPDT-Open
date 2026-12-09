@@ -86,10 +86,12 @@ namespace PaintClone
             InitializeEditorTheme();
             view = this.FindControl<DocumentView>("View");
             view.RenderRulerGuide = DrawRulerGuide;
+            InitializeDrawingGuides();
             view.RenderWarpGuide = DrawWarpGuide;
             view.RenderComicGuides = DrawComicGuides;
             view.RenderPaperPreview = DrawPaperPreview;
             InitializeBrushPane();
+            InitializePenPressure();
             InitializeTextTool();
             var shapePresets = this.FindControl<ComboBox>("ShapePreset");
             foreach (var name in OriginalShapeGeometry.Names.Skip(4))
@@ -116,8 +118,10 @@ namespace PaintClone
             view.PointerMoved += OnViewPointerMoved;
             view.PointerReleased += OnViewPointerReleased;
             view.PointerWheelChanged += OnViewWheel;
+            InitializeLayerMasks();
             view.PointerCaptureLost += (_, capture) =>
             {
+                if (penStrokePointer != null && capture.Pointer != penStrokePointer) return;
                 CancelAreaPainting(capture.Pointer);
                 ReleaseTextPointerCapture();
                 if (gradient != null) gradient.Pointer = null;
@@ -192,6 +196,8 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
+            EndMaskStroke(false);
+            CancelDrawingGuidePlacement();
             CancelCanvasDraft();
             CancelSelectionGesture();
             if (doc != null) doc.Changed -= OnDocumentChanged;
@@ -214,6 +220,7 @@ namespace PaintClone
 
         private void OnDocumentChanged()
         {
+            EndMaskStroke(false);
             CancelCanvasDraft();
             CancelSelectionGesture();
             View.Refresh();
@@ -235,6 +242,7 @@ namespace PaintClone
 
         private void SyncLayerControls()
         {
+            SyncFloodOptions();
             this.FindControl<StackPanel>("LayerControls").IsEnabled = doc != null;
             layerOpacityDirty = false;
             if (doc == null) return;
@@ -254,7 +262,9 @@ namespace PaintClone
 
         private void UpdateStatus()
         {
-            this.FindControl<TextBlock>("StatusLeft").Text = doc == null ? "" : ToolNames[(int)tool];
+            SyncLayerMaskMenu();
+            this.FindControl<TextBlock>("StatusLeft").Text = doc == null ? "" : ToolNames[(int)tool] +
+                (EditingLayerMask ? " · Editing mask (black hides, white reveals)" : "");
             var selection = doc?.HasSel == true ? doc.SelBounds() : default;
             this.FindControl<TextBlock>("StatusSelection").Text = doc?.HasSel == true ? $"Selection: {selection.Width} × {selection.Height}" : "";
             this.FindControl<TextBlock>("StatusSize").Text = doc == null ? "" : $"{doc.W} × {doc.H}";
@@ -316,6 +326,7 @@ namespace PaintClone
             this.FindControl<Button>("BrushSizeDecrease").IsVisible = HasWidthOptions;
             this.FindControl<Button>("BrushSizeIncrease").IsVisible = HasWidthOptions;
             this.FindControl<StackPanel>("RetouchOptions").IsVisible = IsRetouchTool;
+            this.FindControl<ComboBox>("LiquifyMode").IsVisible = tool == PaintTool.LiquifyPush;
             UpdateTextToolVisibility();
             SetRecolorOptionsVisible(tool == PaintTool.Recolor);
             view.CloneSource = tool == PaintTool.CloneStamp ? CloneStampSource : null;
@@ -330,7 +341,7 @@ namespace PaintClone
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
             this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket or PaintTool.EraserBucket or PaintTool.Recolor;
             this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
-            this.FindControl<StackPanel>("SamplingOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.ColorPicker;
+            UpdateFloodOptionsForTool();
             var brushPane = this.FindControl<Control>("BrushPane");
             if (brushPane != null) brushPane.IsVisible = tool is PaintTool.Brush or PaintTool.Recolor;
             view.ShowBrushCursor = IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
@@ -436,7 +447,7 @@ namespace PaintClone
         // ------------------------------------------------------------ pointer input
         private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (doc == null) return;
+            if (doc == null || penStrokePointer != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
@@ -503,6 +514,21 @@ namespace PaintClone
                     StartSelectionTransform(e, at, rightEdit, pixels: false);
                     break;
                 case PaintTool.Brush:
+                    if (e.Pointer.Type == PointerType.Pen && !painting)
+                    {
+                        penStrokePointer = e.Pointer;
+                        penRawPressure = properties.Pressure;
+                    }
+                    if (!painting)
+                    {
+                        BeginStroke(at);
+                        if (penStrokePointer != null)
+                        {
+                            e.PreventGestureRecognition();
+                            e.Pointer.Capture(view);
+                        }
+                    }
+                    break;
                 case PaintTool.Eraser:
                     BeginStroke(at);
                     break;
@@ -616,7 +642,12 @@ namespace PaintClone
             }
             if (painting)
             {
-                PaintTo(view.ToImageUnclamped(point));
+                if (penStrokePointer != null)
+                {
+                    if (e.Pointer != penStrokePointer) return;
+                    PaintPenSamples(e);
+                }
+                else PaintTo(view.ToImageUnclamped(point));
                 e.Handled = true;
                 return;
             }
@@ -643,6 +674,9 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (penStrokePointer != null &&
+                (e.Pointer != penStrokePointer || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased))
+                return;
             if (ReleaseTextPointer(e) || ReleaseAreaPainting(e) || ReleaseRetouch(e, view.ToImageUnclamped(e.GetPosition(view))) || ReleaseRecolor(e, view.ToImageUnclamped(e.GetPosition(view))))
             {
                 e.Handled = true;
@@ -735,12 +769,13 @@ namespace PaintClone
             strokeOriginal = doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
             brushFiltered = at;
-            if ((tool is PaintTool.Brush or PaintTool.Eraser) && CurrentDrawingRuler.Kind != RulerKind.Off)
-                strokeRuler = CreateDrawingRulerStroke(at);
+            if (tool is PaintTool.Brush or PaintTool.Eraser)
+                strokeRuler = CreatePaintGuideStroke(at);
             if (tool == PaintTool.Brush)
             {
                 BrushPresetRaster MakeRaster() => new(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
-                    brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true);
+                    brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
+                    pressure: penStrokePointer != null ? penPressureSettings : default);
                 brushRaster = MakeRaster();
                 if (strokeRuler?.Passes > 1)
                 {
@@ -777,11 +812,7 @@ namespace PaintClone
             if (brushRaster != null)
             {
                 if (doc == null || doc.Active != strokeLayer) return;
-                // PaintBrush.Move: advance (1 - stabilization) toward the raw pointer,
-                // then let the release point through unchanged in AddBrushReleasePoint.
-                brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
-                    this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
-                AddMappedBrushPoint(brushFiltered);
+                UpdateBrushPath(at);
                 doc.Touch();
                 view.Refresh();
                 return;
@@ -804,6 +835,15 @@ namespace PaintClone
             PaintEraserSegment(lastPaint, at);
             lastPaint = at;
             view.Refresh();
+        }
+
+        private void UpdateBrushPath(SD.PointF at)
+        {
+            // Advance (1 - stabilization) toward the raw pointer, then let the
+            // release point through unchanged in AddBrushReleasePoint.
+            brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
+                this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
+            AddMappedBrushPoint(brushFiltered);
         }
 
         private void PaintEraserSegment(SD.PointF from, SD.PointF at)
@@ -837,12 +877,12 @@ namespace PaintClone
         private void AddMappedBrushPoint(SD.PointF raw)
         {
             var main = strokeRuler?.Point(raw, 0) ?? raw;
-            brushRaster.Add(main);
+            brushRaster.Add(main, penRawPressure);
             if (rulerBrushRasters == null) return;
             for (int i = 0; i < rulerBrushRasters.Length; i++)
             {
                 var point = strokeRuler.Point(raw, i + 1);
-                if (point != main) rulerBrushRasters[i].Add(point);
+                if (point != main) rulerBrushRasters[i].Add(point, penRawPressure);
             }
         }
 
@@ -922,6 +962,9 @@ namespace PaintClone
 
         private void FinishStroke()
         {
+            var pen = penStrokePointer;
+            penStrokePointer = null;
+            penRawPressure = 1f;
             painting = false;
             brushRaster = null;
             strokeRuler = null;
@@ -949,6 +992,7 @@ namespace PaintClone
                 doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
             }
             strokeOriginal = null;
+            if (pen?.Captured == view) pen.Capture(null);
             view.Refresh();
         }
 
@@ -957,7 +1001,8 @@ namespace PaintClone
             int x = Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1), y = Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1);
             var original = Px.Get(doc.Active.Bmp);
             var pixels = (int[])original.Clone();
-            var region = Px.Flood(original, doc.W, doc.H, x, y, FloodTolerance, FloodContiguous);
+            var region = CreateToolFloodMask(doc, x, y, original);
+            if (region == null || !region.Any(amount => amount != 0)) return;
             int color = SColor.FromArgb((int)Math.Round(255 * opacity), primary.R, primary.G, primary.B).ToArgb();
             for (int i = 0; i < pixels.Length; i++)
             {
@@ -1008,7 +1053,8 @@ namespace PaintClone
             var seed = new SD.Point(
                 Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1),
                 Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1));
-            var mask = SelectionGestures.CreateWandMask(doc, seed, FloodTolerance, FloodContiguous, SampleImage);
+            var mask = CreateToolFloodMask(doc, seed.X, seed.Y);
+            if (mask == null) return;
             var mode = SelectionOption;
             if (modifiers.HasFlag(KeyModifiers.Control)) mode = SelMode.Add;
             if (modifiers.HasFlag(KeyModifiers.Alt)) mode = SelMode.Subtract;
@@ -1102,6 +1148,7 @@ namespace PaintClone
             if (syncing || doc == null) return;
             int index = this.FindControl<ListBox>("LayerList").SelectedIndex;
             if (index < 0) return;
+            EndMaskStroke(false);
             CancelAreaPainting();
             FinishRetouch();
             FinishRecolor();
@@ -1324,13 +1371,14 @@ namespace PaintClone
         // ------------------------------------------------------------ file commands
         private static FilePickerFileType[] OpenTypes() => new[]
         {
-            new FilePickerFileType("Images and OpenRaster") { Patterns = DocumentIo.OpenPatterns.Split(';') },
+            new FilePickerFileType("Images, OpenRaster and Photoshop PSD") { Patterns = DocumentIo.OpenPatterns.Split(';') },
             new FilePickerFileType("All files") { Patterns = new[] { "*" } },
         };
 
         private static FilePickerFileType[] SaveTypes() => new[]
         {
             new FilePickerFileType("OpenRaster (layered)") { Patterns = new[] { "*.ora" } },
+            new FilePickerFileType("Photoshop PSD (layered RGB)") { Patterns = new[] { "*.psd" } },
             new FilePickerFileType("PNG image") { Patterns = new[] { "*.png" } },
             new FilePickerFileType("JPEG image") { Patterns = new[] { "*.jpg", "*.jpeg" } },
             new FilePickerFileType("BMP image") { Patterns = new[] { "*.bmp" } },
@@ -1362,7 +1410,7 @@ namespace PaintClone
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open Image or OpenRaster",
+                Title = "Open Image",
                 AllowMultiple = true,
                 FileTypeFilter = OpenTypes(),
             });
@@ -1392,15 +1440,15 @@ namespace PaintClone
         {
             if (document == null) return false;
             string path = document.FilePath;
-            bool layeredOnly = document.Layers.Count > 1;
-            if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !IsOpenRaster(path)))
+            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null);
+            if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path)))
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
-                    FileTypeChoices = layeredOnly ? SaveTypes().Take(1).ToArray() : SaveTypes(),
+                    FileTypeChoices = layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
                 });
                 if (file == null) return false;
                 path = file.TryGetLocalPath();
@@ -1409,9 +1457,9 @@ namespace PaintClone
             }
             var tab = documents.Find(item => item.Document == document);
             if (tab == null) return false;
-            if (document.Layers.Count > 1 && !IsOpenRaster(path))
+            if (layeredOnly && !DocumentIo.IsLayeredFormat(path))
             {
-                await Dialogs.Info(this, "Save Layered Image", "Use .ora to save all layers, or choose Export to write a flattened copy.");
+                await Dialogs.Info(this, "Save Layered Image", "Use .ora or an 8-bit RGB .psd to keep layers and masks, or choose Export to write a flattened copy.");
                 return false;
             }
             if (!DocumentIo.CanSave(Path.GetExtension(path)))
@@ -1421,7 +1469,7 @@ namespace PaintClone
             }
             try
             {
-                if (IsOpenRaster(path)) DocumentIo.Save(document, path);
+                if (DocumentIo.IsLayeredFormat(path)) DocumentIo.Save(document, path);
                 else
                 {
                     DocumentIo.Export(document.Composite(), path);
@@ -1444,8 +1492,6 @@ namespace PaintClone
             }
         }
 
-        private static bool IsOpenRaster(string path) => Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase);
-
         private async void OnExport(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             var document = doc;
@@ -1455,7 +1501,7 @@ namespace PaintClone
                 Title = "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 DefaultExtension = "png",
-                FileTypeChoices = SaveTypes().Skip(1).ToArray(),
+                FileTypeChoices = SaveTypes().Skip(2).ToArray(),
             });
             if (file == null) return;
             string path = file.TryGetLocalPath();

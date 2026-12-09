@@ -8,6 +8,7 @@ namespace PaintClone
     internal sealed class WarpCanvasEdit : CanvasEdit
     {
         private readonly Bitmap source;
+        private readonly Bitmap maskSource;
         private readonly bool perspective;
         internal PointF[] Knots { get; }
         internal int Grid { get; }
@@ -21,6 +22,23 @@ namespace PaintClone
         {
             this.perspective = perspective;
             source = Px.Clone(doc.Active.Bmp);
+            try
+            {
+                if (doc.Active.RasterMask is { } mask)
+                {
+                    maskSource = Px.Make(doc.W, doc.H);
+                    var values = new int[mask.Length];
+                    for (int i = 0; i < mask.Length; i++)
+                        values[i] = unchecked((int)0xff000000) | (mask[i] * 0x10101);
+                    Px.Set(maskSource, values);
+                }
+            }
+            catch
+            {
+                source.Dispose();
+                maskSource?.Dispose();
+                throw;
+            }
             Grid = perspective ? 2 : 3;
             Knots = new PointF[Grid * Grid];
             for (int y = 0; y < Grid; y++)
@@ -51,7 +69,26 @@ namespace PaintClone
             Modified = true;
         }
 
-        internal override void Draw(Graphics g)
+        internal override void Draw(Graphics g) => DrawRaster(g, source);
+
+        internal byte[] RenderRasterMask(int width, int height, Matrix mapping = null)
+        {
+            if (maskSource == null) return null;
+            using var bitmap = Px.Make(width, height);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                // Newly exposed canvas should remain paintable on a reveal-first mask.
+                g.Clear(Color.White);
+                if (mapping != null) g.Transform = mapping;
+                DrawRaster(g, maskSource);
+            }
+            var pixels = Px.Get(bitmap);
+            var mask = new byte[pixels.Length];
+            for (int i = 0; i < mask.Length; i++) mask[i] = (byte)pixels[i];
+            return mask;
+        }
+
+        private void DrawRaster(Graphics g, Bitmap bitmap)
         {
             g.InterpolationMode = InterpolationMode.HighQualityBilinear;
             g.PixelOffsetMode = PixelOffsetMode.Half;
@@ -62,9 +99,9 @@ namespace PaintClone
                 float u0 = (float)x / subdivisions, v0 = (float)y / subdivisions;
                 float u1 = (float)(x + 1) / subdivisions, v1 = (float)(y + 1) / subdivisions;
                 PointF a = Project(u0, v0), b = Project(u1, v0), c = Project(u0, v1), d = Project(u1, v1);
-                var rect = RectangleF.FromLTRB(u0 * source.Width, v0 * source.Height, u1 * source.Width, v1 * source.Height);
-                DrawTriangle(g, rect, a, b, c, a, b, c);
-                DrawTriangle(g, rect, d, c, b, new PointF(b.X + c.X - d.X, b.Y + c.Y - d.Y), b, c);
+                var rect = RectangleF.FromLTRB(u0 * bitmap.Width, v0 * bitmap.Height, u1 * bitmap.Width, v1 * bitmap.Height);
+                DrawTriangle(g, bitmap, rect, a, b, c, a, b, c);
+                DrawTriangle(g, bitmap, rect, d, c, b, new PointF(b.X + c.X - d.X, b.Y + c.Y - d.Y), b, c);
             }
         }
 
@@ -97,7 +134,7 @@ namespace PaintClone
 
         private static PointF Mix(PointF a, PointF b, float t) => new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
 
-        private void DrawTriangle(Graphics g, RectangleF from, PointF a, PointF b, PointF c,
+        private void DrawTriangle(Graphics g, Bitmap raster, RectangleF from, PointF a, PointF b, PointF c,
             PointF origin, PointF right, PointF bottom)
         {
             if (Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) < .0001f) return;
@@ -107,7 +144,7 @@ namespace PaintClone
                 using var triangle = new GraphicsPath();
                 triangle.AddPolygon(new[] { a, b, c });
                 g.SetClip(triangle, CombineMode.Intersect);
-                g.DrawImage(source, new[] { origin, right, bottom }, from, GraphicsUnit.Pixel);
+                g.DrawImage(raster, new[] { origin, right, bottom }, from, GraphicsUnit.Pixel);
             }
             finally { g.Restore(state); }
         }
@@ -115,10 +152,11 @@ namespace PaintClone
         internal override void Commit()
         {
             var bitmap = Px.Make(Document.W, Document.H);
+            byte[] mask;
             try
             {
-                using var g = Graphics.FromImage(bitmap);
-                Draw(g);
+                using (var g = Graphics.FromImage(bitmap)) Draw(g);
+                mask = RenderRasterMask(Document.W, Document.H);
             }
             catch
             {
@@ -127,8 +165,13 @@ namespace PaintClone
             }
             Layer.Bmp.Dispose();
             Layer.Bmp = bitmap;
+            Layer.RasterMask = mask;
         }
 
-        public override void Dispose() => source.Dispose();
+        public override void Dispose()
+        {
+            source.Dispose();
+            maskSource?.Dispose();
+        }
     }
 }

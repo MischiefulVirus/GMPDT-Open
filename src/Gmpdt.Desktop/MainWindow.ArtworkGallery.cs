@@ -22,10 +22,10 @@ namespace PaintClone
         private const string ArtworkGalleryTitle = "Local Artwork Gallery";
         private const int ArtworkGalleryLimit = 5000;
 
-        // Match the formats shown by the original Gallery, not the broader File > Open list.
+        // Use the original Gallery formats plus layered PSD; keep this narrower than File > Open.
         private static readonly HashSet<string> ArtworkGalleryExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".ora", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
+            ".ora", ".psd", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
         };
 
         private bool artworkFolderPickerOpen;

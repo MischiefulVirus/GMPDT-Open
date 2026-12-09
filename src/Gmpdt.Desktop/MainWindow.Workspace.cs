@@ -251,7 +251,8 @@ namespace PaintClone
             return (state.FolderName == null ? "" : state.FolderName + " › ") + marks + layer.Name;
         }
 
-        private LayerRow CreateLayerRow(Layer layer) => new(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}",
+        private LayerRow CreateLayerRow(Layer layer) => new(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
+            (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off"),
             workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
             layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
 

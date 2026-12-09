@@ -146,6 +146,7 @@ namespace PaintClone
 
         private void DrawRulerGuide(DrawingContext context)
         {
+            RenderCanvasDrawingGuides(context);
             var document = view.Document;
             var settings = rulerSettings;
             if (document == null || settings.Kind == RulerKind.Off) return;

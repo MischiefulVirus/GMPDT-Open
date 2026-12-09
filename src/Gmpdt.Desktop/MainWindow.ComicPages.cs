@@ -155,18 +155,31 @@ namespace PaintClone
             }
         }
 
-        private async void OnExportComicPages(object sender, RoutedEventArgs e)
+        private async void OnExportComicPages(object sender, RoutedEventArgs e) => await ExportComicPagesAsync(projectOrder: false);
+
+        private async void OnExportComicProjectPages(object sender, RoutedEventArgs e) => await ExportComicPagesAsync(projectOrder: true);
+
+        private async Task ExportComicPagesAsync(bool projectOrder)
         {
             if (windowClosed || comicDialogOpen || documents.Count == 0) return;
             comicDialogOpen = true;
             try
             {
+                var pages = projectOrder
+                    ? comicProjectPages.Where(page => documents.Any(tab => ReferenceEquals(tab.Document, page))).ToArray()
+                    : documents.Select(tab => tab.Document).ToArray();
+                if (pages.Length == 0)
+                {
+                    await Dialogs.Info(this, "No comic project pages", "Open or save a comic project first.");
+                    return;
+                }
                 var picker = StorageProvider;
                 using var pictures = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
                 if (windowClosed) return;
                 var choices = await picker.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
-                    Title = "Export comic pages in tab order", SuggestedStartLocation = pictures, AllowMultiple = false,
+                    Title = projectOrder ? "Export Comic Project Pages" : "Export Comic Pages in Tab Order",
+                    SuggestedStartLocation = pictures, AllowMultiple = false,
                 });
                 if (choices.Count == 0) return;
                 using var folder = choices[0];
@@ -181,7 +194,9 @@ namespace PaintClone
                 // Nothing, including unfinished canvas edits, changes if the picker is cancelled.
                 EndInteractions();
                 FinishCanvasDraft();
-                ExportComicDocuments(documents.Select(tab => tab.Document), directory);
+                if (pages.Any(page => !documents.Any(tab => ReferenceEquals(tab.Document, page))))
+                    throw new InvalidOperationException("One or more selected pages were closed. Try exporting again.");
+                ExportComicDocuments(pages, directory);
             }
             catch (Exception ex)
             {
@@ -242,6 +257,7 @@ namespace PaintClone
         // Screen-only guides in image coordinates; the exported composite has no guide pixels.
         private void DrawComicGuides(DrawingContext context, Rect image)
         {
+            DrawComicDivisionPreview(context, image);
             if (!ManuscriptGuidesEnabled || doc == null || image.Width <= 0 || image.Height <= 0) return;
             double cut = Math.Min(image.Width, image.Height) * .025;
             double safe = cut * 2.5;

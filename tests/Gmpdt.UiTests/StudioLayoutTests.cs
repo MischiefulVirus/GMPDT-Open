@@ -82,8 +82,9 @@ public class StudioLayoutTests
         var studioMenu = s.Menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");
         Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout", "Timelapse", "Animation Timeline",
-            "Local Artwork Gallery", "Create Comic Page", "Export Open Tabs as Comic Pages",
-            "Toggle Manuscript Guides", "Toggle Paper Preview", "Place QR Code", "Export CMYK TIFF" },
+            "Local Artwork Gallery", "Create Comic Page", "Divide Comic Panel",
+            "Open Comic Project", "Save Comic Project", "Export Comic Project Pages", "Export Open Tabs as Comic Pages",
+            "Toggle Manuscript Guides", "Toggle Paper Preview", "Place QR Code", "Export CMYK TIFF", "CMYK Soft Proof", "Illustration Workspace" },
             studioMenu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
 
         var showTools = s.Item("Show Tools");
@@ -92,6 +93,27 @@ public class StudioLayoutTests
         Assert.Equal(MenuItemToggleType.CheckBox, showInspector.ToggleType);
         Assert.True(showTools.IsChecked);
         Assert.True(showInspector.IsChecked);
+    }
+
+    [AvaloniaFact]
+    public void Illustration_Workspace_Is_Opt_In_And_Reversible()
+    {
+        using var s = new Session();
+        Assert.Equal(276, s.LayoutGrid.ColumnDefinitions[4].Width.Value);
+        s.Window.ShowWideCanvas();
+        s.Item("Illustration Workspace").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.True(s.Window.StudioToolsVisible);
+        Assert.True(s.Window.StudioInspectorVisible);
+        Assert.Equal(132, s.LayoutGrid.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(340, s.LayoutGrid.ColumnDefinitions[4].Width.Value);
+        var strip = ((DockPanel)s.Window.Content).Children.OfType<WrapPanel>()
+            .Single(panel => panel.Name == "IllustrationQuickTools");
+        Assert.True(strip.IsVisible);
+        Assert.Contains(strip.Children.OfType<Button>(), b => Equals("Reference Image…", b.Content));
+        s.Window.RestoreDefaultStudioLayout();
+        Assert.False(strip.IsVisible);
+        Assert.Equal(100, s.LayoutGrid.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(276, s.LayoutGrid.ColumnDefinitions[4].Width.Value);
     }
 
     [AvaloniaFact]

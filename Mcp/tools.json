@@ -767,7 +767,7 @@
   },
   {
     "name": "save_as",
-    "description": "Save a local .ora or export PNG, JPEG, BMP, GIF, or TIFF. The optional extended-codec build also exports WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, and DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true.",
+    "description": "Save a local .ora or layered 8-bit RGB .psd, or export PNG, JPEG, BMP, GIF, or TIFF. The optional extended-codec build also exports WebP, ICO, AVIF, JPEG XL, QOI, TGA, JPEG 2000, and DDS. Raster exports flatten multilayer documents. Existing files require overwrite=true.",
     "inputSchema": {
       "type": "object",
       "properties": {

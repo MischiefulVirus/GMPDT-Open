@@ -30,6 +30,7 @@ namespace PaintClone
 
         private Menu studioMenu;
         private Grid studioLayoutGrid;
+        private WrapPanel illustrationQuickTools;
         private ColumnDefinition studioToolsColumn;
         private ColumnDefinition studioToolsSplitterColumn;
         private ColumnDefinition studioInspectorSplitterColumn;
@@ -130,6 +131,7 @@ namespace PaintClone
         public void ShowWideCanvas()
         {
             if (!EnsureStudioLayout()) return;
+            SetIllustrationQuickToolsVisible(false);
             SetStudioToolsVisible(false);
             SetStudioInspectorVisible(false);
             SyncStudioMenuState();
@@ -143,6 +145,7 @@ namespace PaintClone
         {
             if (!EnsureStudioLayout()) return;
 
+            SetIllustrationQuickToolsVisible(false);
             studioToolsWidth = DefaultToolsWidth;
             studioInspectorWidth = DefaultInspectorWidth;
             studioToolsVisible = true;
@@ -153,6 +156,47 @@ namespace PaintClone
             ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
                 studioInspectorPanel, true, DefaultInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
             SyncStudioMenuState();
+        }
+
+        /// <summary>Optional roomier tools and layer panels. The startup layout stays unchanged.</summary>
+        public void ApplyIllustrationWorkspace()
+        {
+            if (!EnsureStudioLayout()) return;
+            SetIllustrationQuickToolsVisible(true);
+            studioToolsWidth = 132;
+            studioInspectorWidth = 340;
+            studioToolsVisible = studioInspectorVisible = true;
+            ApplySide(studioToolsColumn, studioToolsSplitterColumn, studioToolsSplitter,
+                studioToolsPanel, true, studioToolsWidth, DefaultToolsMinWidth, DefaultToolsMaxWidth);
+            ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
+                studioInspectorPanel, true, studioInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+            SyncStudioMenuState();
+        }
+
+        private void SetIllustrationQuickToolsVisible(bool visible)
+        {
+            if (illustrationQuickTools == null && visible && Content is DockPanel dock)
+            {
+                illustrationQuickTools = new WrapPanel { Name = "IllustrationQuickTools",
+                    Margin = new Thickness(8, 4), ItemSpacing = 6, LineSpacing = 3 };
+                AutomationProperties.SetName(illustrationQuickTools, "Illustration tools");
+                Add("Reference Image…", OnOpenReferenceImage);
+                Add("Drawing Ruler…", OnConfigureRuler);
+                Add("Clip to Below", OnToggleClipping);
+                Add("Screentone…", OnAddScreentoneLayer);
+                Add("Comic Page…", OnCreateComicPage);
+                Add("Timeline…", (_, _) => ShowAnimationTimeline());
+                DockPanel.SetDock(illustrationQuickTools, Dock.Top);
+                dock.Children.Insert(dock.Children.Count - 1, illustrationQuickTools);
+            }
+            if (illustrationQuickTools != null) illustrationQuickTools.IsVisible = visible;
+
+            void Add(string label, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
+            {
+                var button = new Button { Content = label };
+                button.Click += handler;
+                illustrationQuickTools.Children.Add(button);
+            }
         }
 
         private bool EnsureStudioLayout()
@@ -259,11 +303,17 @@ namespace PaintClone
             foreach (var motion in CreateStudioMotionMenuItems()) studio.Items.Add(motion);
             studio.Items.Add(artwork);
             AddStudioCommand("Create _Comic Page…", "Create Comic Page", OnCreateComicPage);
+            AddStudioCommand("_Divide Comic Panel…", "Divide Comic Panel", OnDivideComicPanel);
+            AddStudioCommand("_Open Comic Project…", "Open Comic Project", OnOpenComicProject);
+            AddStudioCommand("Save _Comic Project…", "Save Comic Project", OnSaveComicProject);
+            AddStudioCommand("Export Comic Project _Pages…", "Export Comic Project Pages", OnExportComicProjectPages);
             AddStudioCommand("Export Open Tabs as Comic _Pages…", "Export Open Tabs as Comic Pages", OnExportComicPages);
             AddStudioCommand("Toggle _Manuscript Guides", "Toggle Manuscript Guides", OnToggleManuscriptGuides);
             AddStudioCommand("Toggle _Paper Preview", "Toggle Paper Preview", OnTogglePaperPreview);
             AddStudioCommand("Place _QR Code…", "Place QR Code", OnPlaceQrCode);
             AddStudioCommand("Export _CMYK TIFF…", "Export CMYK TIFF", OnExportCmyk);
+            AddStudioCommand("CMYK _Soft Proof…", "CMYK Soft Proof", OnShowSoftProof);
+            studio.Items.Add(CreateItem("_Illustration Workspace", "Illustration Workspace", ApplyIllustrationWorkspace));
 
             void AddStudioCommand(string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
             {

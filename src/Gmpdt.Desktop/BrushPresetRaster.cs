@@ -31,6 +31,7 @@ namespace PaintClone
         private readonly bool aa;
         private readonly int color, secondaryColor;
         private readonly RecolorOptions recolor;
+        private readonly PenPressureSettings pressure;
         private readonly AutomationOptions automation;
         private readonly int recolorTolerance;
         private readonly int[] recolorPattern;
@@ -41,16 +42,18 @@ namespace PaintClone
         private float traveled;
         private bool started;
         private float remaining;
+        private float lastPressure = 1f;
 
         internal bool Modified { get; private set; }
 
         internal BrushPresetRaster(SD.Bitmap target, int width, int height, BrushPreset preset,
             SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias,
-            RecolorOptions recolor = null, AutomationOptions automation = null)
+            RecolorOptions recolor = null, AutomationOptions automation = null, PenPressureSettings pressure = default)
         {
             bitmap = target ?? throw new ArgumentNullException(nameof(target));
             this.recolor = recolor;
             this.automation = automation;
+            this.pressure = pressure;
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
             this.width = Math.Min(width, target.Width);
@@ -82,8 +85,13 @@ namespace PaintClone
             }
         }
 
-        internal void Add(SD.PointF point)
+        internal void Add(SD.PointF point, float rawPressure = 1f)
         {
+            if (pressure.Enabled)
+            {
+                AddPressureSample(point, pressure.Map(rawPressure));
+                return;
+            }
             float dx = point.X - last.X, dy = point.Y - last.Y;
             float distance = MathF.Sqrt(dx * dx + dy * dy);
             // Near-adjacent tips are rasterized as one swept footprint so large brushes stay fast.
@@ -107,26 +115,76 @@ namespace PaintClone
             started = true;
         }
 
+        // Start a sweep with the previous sample's width/opacity and interpolate
+        // along its length, even if the compositor coalesces pen movement events.
+        private void AddPressureSample(SD.PointF point, float sample)
+        {
+            float dx = point.X - last.X, dy = point.Y - last.Y;
+            float distance = MathF.Sqrt(dx * dx + dy * dy);
+            bool sweep = !preset.RequiresDabs && spacing <= Math.Max(.8f, radius * .04f);
+            if (!started)
+            {
+                Stamp(point, 0, 0, sample);
+                remaining = SpacingAt(sample);
+            }
+            else if (sweep)
+            {
+                Paint(last, point, RadiusAt(traveled) * SizeAt(lastPressure), 0,
+                    RadiusAt(traveled + distance) * SizeAt(sample), OpacityAt(lastPressure), OpacityAt(sample));
+            }
+            else if (distance > 0)
+            {
+                float heading = MathF.Atan2(dy, dx);
+                float d = remaining;
+                for (; d <= distance; )
+                {
+                    float t = d / distance;
+                    float atPressure = lastPressure + (sample - lastPressure) * t;
+                    Stamp(new SD.PointF(last.X + dx * t, last.Y + dy * t), heading, traveled + d, atPressure);
+                    d += SpacingAt(atPressure);
+                }
+                remaining = d - distance;
+            }
+            else if (sample > lastPressure)
+            {
+                // Pressure may change before the nib moves. Do not require a new
+                // coordinate to make a stationary press darker or wider.
+                Stamp(point, 0, traveled, sample);
+            }
+            if (started) traveled += distance;
+            last = point;
+            lastPressure = sample;
+            started = true;
+        }
+
+        private float SizeAt(float value) => pressure.Size ? .05f + .95f * value : 1f;
+        private float OpacityAt(float value) => pressure.Opacity ? value : 1f;
+        private float SpacingAt(float value) => Math.Max(preset.RequiresDabs ? .7f : .1f, spacing * SizeAt(value));
+
         private float RadiusAt(float distance) =>
             radius * (1 - preset.Taper * (1 - Math.Min(1, distance / (radius * 5))));
 
-        private void Stamp(SD.PointF p, float heading, float distance)
+        private void Stamp(SD.PointF p, float heading, float distance, float sample = 1f)
         {
             if (preset.Scatter > 0)
             {
                 float angle = random.NextSingle() * MathF.PI * 2;
-                float length = preset.Scatter * radius * random.NextSingle();
+                float length = preset.Scatter * radius * SizeAt(sample) * random.NextSingle();
                 p = new SD.PointF(p.X + MathF.Cos(angle) * length, p.Y + MathF.Sin(angle) * length);
             }
             float rotation = (preset.Rotation + (2 * random.NextSingle() - 1) * preset.RotationJitter) * MathF.PI / 180;
             if (preset.FollowStroke) rotation += heading;
-            Paint(p, p, RadiusAt(distance), rotation);
+            Paint(p, p, RadiusAt(distance) * SizeAt(sample), rotation, opacityA: OpacityAt(sample), opacityB: OpacityAt(sample));
         }
 
-        private unsafe void Paint(SD.PointF a, SD.PointF b, float localRadius, float angle)
+        private unsafe void Paint(SD.PointF a, SD.PointF b, float localRadius, float angle,
+            float endRadius = -1, float opacityA = 1, float opacityB = 1)
         {
             if (width <= 0 || height <= 0) return;
-            float reach = Math.Max(.25f, localRadius) * (preset.Tip == null ? 1 : 1.42f) + (aa ? 0.5f : 0);
+            bool variableRadius = endRadius >= 0 && localRadius != endRadius;
+            float reach = Math.Max(.25f, Math.Max(localRadius, endRadius)) *
+                (preset.Tip == null ? 1 : 1.42f) + (aa ? .5f : 0);
+            if (opacityA <= 0 && opacityB <= 0) return;
             float reachSquared = reach * reach;
             float inverseDiameter = 0.5f / Math.Max(.25f, localRadius);
             float cs = MathF.Cos(angle), sn = MathF.Sin(angle);
@@ -152,9 +210,17 @@ namespace PaintClone
                     for (int x = x0; x < x1; x++)
                     {
                         float px = x + 0.5f - a.X;
-                        float t = len == 0 ? 0 : Math.Clamp((px * dx + py * dy) / len, 0, 1);
+                        float t = len == 0 ? 1 : Math.Clamp((px * dx + py * dy) / len, 0, 1);
                         float u = px - t * dx, v = py - t * dy, d = u * u + v * v;
                         if (d >= reachSquared) continue;
+                        float pixelReach = reach, pixelFade = fade;
+                        if (variableRadius)
+                        {
+                            float pixelRadius = localRadius + (endRadius - localRadius) * t;
+                            pixelReach = Math.Max(.25f, pixelRadius) + (aa ? .5f : 0);
+                            if (d >= pixelReach * pixelReach) continue;
+                            pixelFade = Math.Max(1f, (1 - hardness) * pixelRadius + .5f);
+                        }
                         int selection = 255;
                         if ((recolor?.Selection ?? automation?.Selection) is { } mask)
                         {
@@ -170,12 +236,14 @@ namespace PaintClone
                             if (nx < 0 || ny < 0 || nx >= preset.TipWidth || ny >= preset.TipHeight) continue;
                             coverage = aa ? SampleTip(nx - .5f, ny - .5f) : preset.Tip[(int)ny * preset.TipWidth + (int)nx];
                         }
-                        else coverage = aa ? (int)(Math.Min(1, (reach - MathF.Sqrt(d)) / fade) * 255 + 0.5f) : 255;
+                        else coverage = aa ? (int)(Math.Min(1, (pixelReach - MathF.Sqrt(d)) / pixelFade) * 255 + 0.5f) : 255;
                         float noise = Grain(x, y);
                         if (preset.Grain > 0) coverage = (int)(coverage * (1 - preset.Grain * noise));
                         if (recolor != null || automation != null) coverage = (coverage * selection + 127) / 255;
                         if (preset.Opacity < 1) coverage = (int)(coverage * preset.Opacity + .5f);
-                        if (strokeOpacity < 1) coverage = (int)(coverage * strokeOpacity + .5f);
+                        float effectiveOpacity = opacityA == 1 && opacityB == 1 ? strokeOpacity :
+                            strokeOpacity * (opacityA + (opacityB - opacityA) * t);
+                        if (effectiveOpacity < 1) coverage = (int)(coverage * effectiveOpacity + .5f);
                         if (coverage <= 0) continue;
 
                         int tileX = x >> 6;

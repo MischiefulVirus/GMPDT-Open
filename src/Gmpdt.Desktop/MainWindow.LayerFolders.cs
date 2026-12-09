@@ -157,15 +157,20 @@ namespace PaintClone
 
             // Prepare all replacements first. If any allocation or render fails, the folder
             // and the current history remain untouched. Adjustment layers have no raster.
-            var prepared = new List<(Layer Layer, SD.Bitmap Bitmap, LayerSettings Settings)>();
+            var prepared = new List<(Layer Layer, SD.Bitmap Bitmap, LayerSettings Settings, byte[] Mask)>();
             try
             {
                 foreach (var layer in originalMembers)
                 {
-                    if (layer.Settings.Adjustment != null) continue;
+                    var mask = Document.OffsetRasterMask(layer, dx, dy);
+                    if (layer.Settings.Adjustment != null)
+                    {
+                        if (mask != null) prepared.Add((layer, null, layer.Settings, mask));
+                        continue;
+                    }
                     var settings = OffsetFolderLayerSettings(layer.Settings, dx, dy);
                     var bitmap = Px.Make(document.W, document.H);
-                    prepared.Add((layer, bitmap, settings));
+                    prepared.Add((layer, bitmap, settings, mask));
                     using var graphics = SD.Graphics.FromImage(bitmap);
                     graphics.CompositingMode = SD2D.CompositingMode.SourceCopy;
                     graphics.DrawImageUnscaled(layer.Bmp, dx, dy);
@@ -173,17 +178,21 @@ namespace PaintClone
             }
             catch (Exception error)
             {
-                foreach (var entry in prepared) entry.Bitmap.Dispose();
+                foreach (var entry in prepared) entry.Bitmap?.Dispose();
                 await Dialogs.Info(this, "Offset layer folder", error.Message);
                 return;
             }
 
             foreach (var entry in prepared)
             {
-                entry.Layer.Bmp.Dispose();
-                entry.Layer.Bmp = entry.Bitmap;
-                entry.Layer.Dirty = true;
+                if (entry.Bitmap != null)
+                {
+                    entry.Layer.Bmp.Dispose();
+                    entry.Layer.Bmp = entry.Bitmap;
+                    entry.Layer.Dirty = true;
+                }
                 entry.Layer.Settings = entry.Settings;
+                entry.Layer.RasterMask = entry.Mask;
             }
             document.Commit("Offset Layer Folder", false);
             view.Refresh();

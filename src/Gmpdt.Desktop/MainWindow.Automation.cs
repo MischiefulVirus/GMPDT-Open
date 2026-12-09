@@ -277,11 +277,12 @@ namespace PaintClone
             string path = LocalPath(args);
             bool overwrite = Boolean(args, "overwrite", false);
             string extension = Path.GetExtension(path).ToLowerInvariant();
-            if (extension != ".ora" && !DocumentIo.CanSave(extension))
-                throw new ArgumentException("Choose an OpenRaster file or a supported raster export format.");
+            bool layered = DocumentIo.IsLayeredFormat(extension);
+            if (!DocumentIo.CanSave(extension))
+                throw new ArgumentException("Choose OpenRaster, a layered RGB PSD, or a supported raster export format.");
             if (!overwrite && File.Exists(path))
                 throw new IOException("Destination already exists. Use overwrite=true to replace it.");
-            if (extension == ".ora")
+            if (layered)
             {
                 DocumentIo.Save(doc, path);
             }
@@ -290,7 +291,7 @@ namespace PaintClone
                 DocumentIo.Export(doc.Composite(), path);
             }
             RefreshAutomationUi();
-            return new { path, exported = extension != ".ora" && doc.Layers.Count > 1 };
+            return new { path, exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null) };
         }
 
         private void RefreshAutomationUi()

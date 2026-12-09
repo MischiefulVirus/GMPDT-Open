@@ -145,17 +145,65 @@ namespace PaintClone
         public Bitmap Bmp; public string Name = "Layer"; public bool Visible = true; public float Opacity = 1f;
         public BlendMode Blend = BlendMode.Normal; public Bitmap Frozen; public bool Dirty = true;
         internal LayerSettings Settings = new LayerSettings();
+        private static long nextEditIdentity;
+        internal long EditIdentity = Interlocked.Increment(ref nextEditIdentity);
+        // Canvas-sized alpha coverage; values are replaced before editing so history can share them.
+        internal byte[] RasterMask;
+        internal bool RasterMaskEnabled = true;
+        internal bool HasEnabledRasterMask => RasterMaskEnabled && RasterMask?.Length == (long)Bmp.Width * Bmp.Height;
 
-        internal Layer View(Bitmap bitmap) => new Layer(bitmap, Name)
+        internal byte MaskCoverageAt(int index) => HasEnabledRasterMask ? RasterMask[index] : (byte)255;
+
+        internal Bitmap CopyMaskedPixels()
         {
-            Visible = Visible, Opacity = Opacity, Blend = Blend, Settings = Settings
-        };
+            if (!HasEnabledRasterMask) return Px.Clone(Bmp);
+            var result = Px.Make(Bmp.Width, Bmp.Height);
+            try
+            {
+                var pixels = Px.Get(Bmp);
+                for (int i = 0; i < pixels.Length; i++)
+                    pixels[i] = MultiplyMaskAlpha(pixels[i], RasterMask[i]);
+                Px.Set(result, pixels);
+                return result;
+            }
+            catch { result.Dispose(); throw; }
+        }
+
+        internal static int MultiplyMaskAlpha(int pixel, byte coverage) =>
+            (pixel & 0xFFFFFF) | ((((pixel >>> 24) * coverage + 127) / 255) << 24);
+
+        internal Layer View(Bitmap bitmap, Rectangle? sourceWindow = null)
+        {
+            var layer = new Layer(bitmap, Name)
+            {
+                Visible = Visible, Opacity = Opacity, Blend = Blend, Settings = Settings,
+                RasterMask = RasterMask, RasterMaskEnabled = RasterMaskEnabled
+            };
+            if (RasterMask == null || sourceWindow == null) return layer;
+            Rectangle bounds = sourceWindow.Value;
+            Rectangle entire = new Rectangle(Point.Empty, Bmp.Size);
+            if (bounds == entire && bitmap.Size == Bmp.Size) return layer;
+            int width = bitmap.Width, height = bitmap.Height;
+            var sample = new byte[checked(width * height)];
+            int bw = Bmp.Width, bh = Bmp.Height;
+            for (int y = 0; y < height; y++)
+            {
+                int sy = bounds.Y + (int)(((long)y * 2 + 1) * bounds.Height / (2L * height));
+                for (int x = 0; x < width; x++)
+                {
+                    int sx = bounds.X + (int)(((long)x * 2 + 1) * bounds.Width / (2L * width));
+                    sample[y * width + x] = (uint)sx < (uint)bw && (uint)sy < (uint)bh ? RasterMask[sy * bw + sx] : (byte)255;
+                }
+            }
+            layer.RasterMask = sample;
+            return layer;
+        }
         public Layer(int w, int h, string name) { Bmp = Px.Make(w, h); Name = name; }
         public Layer(Bitmap b, string name) { Bmp = b; Name = name; }
         public Bitmap Freeze() { if (Frozen == null || Dirty) { Frozen = Px.Clone(Bmp); Dirty = false; } return Frozen; }
     }
 
-    public class LState { public Bitmap Img; public string Name; public bool Vis; public float Op; public BlendMode Bl; internal LayerSettings Settings; }
+    public class LState { public Bitmap Img; public string Name; public bool Vis; public float Op; public BlendMode Bl; internal LayerSettings Settings; internal long EditIdentity; internal byte[] RasterMask; internal bool RasterMaskEnabled; }
     public class Snapshot { public long Revision; public string Name; public int W, H, Cur; public List<LState> Ls; public byte[] Mask; }
 
     // ---------------------------------------------------------------- document
@@ -207,8 +255,12 @@ namespace PaintClone
         public void Touch() { Active.Dirty = true; InvalidateComposite(); }
         internal void Touch(Rectangle region)
         {
-            DisplayRevision++;
             Active.Dirty = true;
+            InvalidateComposite(region);
+        }
+        internal void InvalidateComposite(Rectangle region)
+        {
+            DisplayRevision++;
             if (!compDirty)
                 compRegion = compRegion.HasValue ? Rectangle.Union(compRegion.Value, region) : region;
         }
@@ -226,7 +278,7 @@ namespace PaintClone
         public Bitmap Composite()
         {
             if (Layers.Count == 1 && IsIndependentRaster(Layers[0]) && Layers[0].Blend == BlendMode.Normal &&
-                Layers[0].Visible && Layers[0].Opacity >= .999f)
+                Layers[0].Visible && Layers[0].Opacity >= .999f && !Layers[0].HasEnabledRasterMask)
             {
                 comp?.Dispose();
                 comp = null;
@@ -332,7 +384,7 @@ namespace PaintClone
 
         private static void DrawLayer(Bitmap dest, Layer layer, Rectangle region)
         {
-            if (layer.Blend != BlendMode.Normal) { BlendOnto(dest, layer, region: region); return; }
+            if (layer.Blend != BlendMode.Normal || layer.HasEnabledRasterMask) { BlendOnto(dest, layer, region: region); return; }
             DrawNormalLayer(dest, layer, region);
         }
 
@@ -360,12 +412,15 @@ namespace PaintClone
             var result = Fx.RenderLiveEffect(effect, original, w, h, adjustment.Values);
             if (result == null) return;
             int opacity = (int)(255 * layer.Opacity + .5f);
+            var mask = layer.HasEnabledRasterMask ? layer.RasterMask : null;
             for (int i = 0; i < result.Length; i++)
             {
-                if (layer.Blend != BlendMode.Normal)
-                    result[i] = LayerBlending.Composite(original[i], result[i], layer.Opacity, layer.Blend);
-                else if (opacity != 255)
-                    result[i] = Px.Lerp(original[i], result[i], opacity);
+                int coverage = mask == null ? opacity : (opacity * mask[i] + 127) / 255;
+                if (coverage == 0 && mask != null) result[i] = original[i];
+                else if (layer.Blend != BlendMode.Normal)
+                    result[i] = LayerBlending.Composite(original[i], result[i], mask == null ? layer.Opacity : layer.Opacity * mask[i] / 255f, layer.Blend);
+                else if (coverage != 255)
+                    result[i] = Px.Lerp(original[i], result[i], coverage);
                 if (keepAlpha) result[i] = Px.WithOriginalAlpha(original[i], result[i]);
             }
             Px.Set(dest, result);
@@ -410,20 +465,25 @@ namespace PaintClone
                 var dest = dst.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
                 try
                 {
+                    var mask = layer.HasEnabledRasterMask ? layer.RasterMask : null;
+                    int maskStride = layer.Bmp.Width;
                     void BlendRow(int y)
                     {
                         var input = (int*)((byte*)source.Scan0 + (long)y * source.Stride);
                         var output = (int*)((byte*)dest.Scan0 + (long)y * dest.Stride);
                         for (int x = 0; x < area.Width; x++)
                         {
-                            if ((input[x] >>> 24) == 0) continue;
+                            int sourcePixel = input[x];
+                            if (mask != null)
+                                sourcePixel = Layer.MultiplyMaskAlpha(sourcePixel, mask[(area.Y + y) * maskStride + area.X + x]);
+                            if ((sourcePixel >>> 24) == 0) continue;
                             int original = output[x];
                             if (!keepAlpha)
-                                output[x] = LayerBlending.Composite(original, input[x], layer.Opacity, layer.Blend);
+                                output[x] = LayerBlending.Composite(original, sourcePixel, layer.Opacity, layer.Blend);
                             else if ((original >>> 24) != 0)
                             {
                                 int blended = LayerBlending.Composite(original | unchecked((int)0xFF000000),
-                                    input[x], layer.Opacity, layer.Blend);
+                                    sourcePixel, layer.Opacity, layer.Blend);
                                 output[x] = Px.WithOriginalAlpha(original, blended);
                             }
                         }
@@ -440,7 +500,7 @@ namespace PaintClone
         Snapshot Take(string name)
         {
             var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, Ls = new List<LState>() };
-            foreach (var l in Layers) s.Ls.Add(new LState { Img = l.Freeze(), Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings });
+            foreach (var l in Layers) s.Ls.Add(new LState { Img = l.Freeze(), Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
             return s;
         }
 
@@ -495,12 +555,16 @@ namespace PaintClone
         {
             const long bitmapBudget = 1024L * 1024 * 1024;
             var seen = new HashSet<Bitmap>();
+            var masksSeen = new HashSet<byte[]>();
             long bytes = 0;
             int oldest = Hist.Count - 1;
             for (; oldest >= 0 && Hist.Count - oldest <= 60; oldest--)
             {
                 foreach (var layer in Hist[oldest].Ls)
+                {
                     if (seen.Add(layer.Img)) bytes += (long)layer.Img.Width * layer.Img.Height * 4;
+                    if (layer.RasterMask != null && masksSeen.Add(layer.RasterMask)) bytes += layer.RasterMask.LongLength;
+                }
                 if (bytes > bitmapBudget && Hist.Count - oldest > 2) break;
             }
             int removeCount = oldest + 1;
@@ -532,7 +596,7 @@ namespace PaintClone
             foreach (var layer in Layers) layer.Bmp.Dispose();
             W = s.W; H = s.H; Mask = s.Mask; Layers = new List<Layer>();
             foreach (var ls in s.Ls)
-                Layers.Add(new Layer(Px.Clone(ls.Img), ls.Name) { Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings() });
+                Layers.Add(new Layer(Px.Clone(ls.Img), ls.Name) { Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(), EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask, RasterMaskEnabled = ls.RasterMaskEnabled });
             Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();
             if (Changed != null) Changed();
         }
@@ -687,7 +751,7 @@ namespace PaintClone
         public void DeleteLayer() { if (Layers.Count < 2) return; Active.Bmp.Dispose(); Layers.RemoveAt(Cur); Cur = Math.Max(0, Cur - 1); Commit("Delete Layer"); }
         public void DuplicateLayer()
         {
-            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings };
+            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled };
             Layers.Insert(Cur + 1, n); Cur++; Commit("Duplicate Layer", keepText: true);
         }
         public void MoveLayer(int dir)
@@ -719,8 +783,36 @@ namespace PaintClone
             if (Layers.Count < 2) return;
             var bmp = Compose(Layers, W, H); foreach (var layer in Layers) layer.Bmp.Dispose(); Layers = new List<Layer> { new Layer(bmp, "Background") }; Cur = 0; Commit("Flatten");
         }
+        static byte[] RemappedRasterMask(Layer layer, int nw, int nh, Func<int, int, (int X, int Y)> oldPoint)
+        {
+            if (layer.RasterMask == null) return null;
+            var oldMask = layer.RasterMask;
+            int w = layer.Bmp.Width, h = layer.Bmp.Height;
+            var result = new byte[checked(nw * nh)];
+            for (int y = 0; y < nh; y++)
+                for (int x = 0; x < nw; x++)
+                {
+                    var (ox, oy) = oldPoint(x, y);
+                    result[y * nw + x] = (uint)ox < (uint)w && (uint)oy < (uint)h ? oldMask[oy * w + ox] : (byte)255;
+                }
+            return result;
+        }
+
+        static void RemapRasterMask(Layer layer, int width, int height, Func<int, int, (int X, int Y)> oldPoint) =>
+            layer.RasterMask = RemappedRasterMask(layer, width, height, oldPoint);
+
+        internal static byte[] OffsetRasterMask(Layer layer, int dx, int dy) =>
+            RemappedRasterMask(layer, layer.Bmp.Width, layer.Bmp.Height, (x, y) => (x - dx, y - dy));
+
+        static void FlipRasterMask(Layer layer, bool horizontal)
+        {
+            int w = layer.Bmp.Width, h = layer.Bmp.Height;
+            RemapRasterMask(layer, w, h, (x, y) => horizontal ? (w - 1 - x, y) : (x, h - 1 - y));
+        }
+
         public void FlipLayer(bool horizontal)
         {
+            FlipRasterMask(Active, horizontal);
             Active.Bmp.RotateFlip(horizontal ? RotateFlipType.RotateNoneFlipX : RotateFlipType.RotateNoneFlipY);
             Touch(); Commit(horizontal ? "Flip Layer Horizontal" : "Flip Layer Vertical", preserveLayerAlpha: false);
         }
@@ -728,13 +820,22 @@ namespace PaintClone
         // ---- image operations
         public void FlipImage(bool horizontal)
         {
-            foreach (var l in Layers) l.Bmp.RotateFlip(horizontal ? RotateFlipType.RotateNoneFlipX : RotateFlipType.RotateNoneFlipY);
+            foreach (var l in Layers)
+            {
+                FlipRasterMask(l, horizontal);
+                l.Bmp.RotateFlip(horizontal ? RotateFlipType.RotateNoneFlipX : RotateFlipType.RotateNoneFlipY);
+            }
             Mask = null; TouchAll(); Commit(horizontal ? "Flip Horizontal" : "Flip Vertical");
         }
         public void Rotate(int deg)
         {
             var t = deg == 90 ? RotateFlipType.Rotate90FlipNone : deg == 180 ? RotateFlipType.Rotate180FlipNone : RotateFlipType.Rotate270FlipNone;
-            foreach (var l in Layers) l.Bmp.RotateFlip(t);
+            foreach (var l in Layers)
+            {
+                RemapRasterMask(l, deg == 180 ? W : H, deg == 180 ? H : W,
+                    (x, y) => deg == 90 ? (y, H - 1 - x) : deg == 180 ? (W - 1 - x, H - 1 - y) : (W - 1 - y, x));
+                l.Bmp.RotateFlip(t);
+            }
             if (deg != 180) { int x = W; W = H; H = x; }
             Mask = null; TouchAll(); Commit("Rotate " + (deg == 270 ? "90° Left" : deg == 90 ? "90° Right" : "180°"));
         }
@@ -751,6 +852,7 @@ namespace PaintClone
                     g.CompositingMode = CompositingMode.SourceCopy;
                     g.DrawImage(l.Bmp, new Rectangle(0, 0, nw, nh), 0, 0, l.Bmp.Width, l.Bmp.Height, GraphicsUnit.Pixel, ia);
                 }
+                RemapRasterMask(l, nw, nh, (x, y) => ((int)(((long)x * 2 + 1) * W / (2L * nw)), (int)(((long)y * 2 + 1) * H / (2L * nh))));
                 l.Bmp.Dispose(); l.Bmp = n;
             }
             W = nw; H = nh; Mask = null; TouchAll(); Commit("Resize Image");
@@ -762,6 +864,7 @@ namespace PaintClone
             {
                 var n = Px.Make(nw, nh);
                 using (var g = Graphics.FromImage(n)) g.DrawImage(l.Bmp, ox, oy, W, H);
+                RemapRasterMask(l, nw, nh, (x, y) => (x - ox, y - oy));
                 l.Bmp.Dispose(); l.Bmp = n;
             }
             W = nw; H = nh; Mask = null; TouchAll(); if (commit) Commit("Canvas Size");
@@ -777,6 +880,7 @@ namespace PaintClone
                 var px = Px.Get(n);
                 for (int y = 0; y < r.Height; y++) for (int x = 0; x < r.Width; x++)
                     { int m = Mask[(r.Y + y) * W + r.X + x]; if (m == 0) px[y * r.Width + x] = 0; }
+                RemapRasterMask(l, r.Width, r.Height, (x, y) => (x + r.X, y + r.Y));
                 Px.Set(n, px); l.Bmp.Dispose(); l.Bmp = n;
             }
             W = r.Width; H = r.Height; Mask = null; TouchAll(); Commit("Crop to Selection"); return true;

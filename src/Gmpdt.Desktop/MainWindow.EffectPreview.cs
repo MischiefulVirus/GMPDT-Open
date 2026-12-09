@@ -331,7 +331,7 @@ namespace PaintClone
                 foreach (var current in document.Layers)
                 {
                     var sample = CanvasViewport.Sample(current == layer ? rendered : current.Bmp, bounds, size);
-                    previewLayers.Add(current.View(sample));
+                    previewLayers.Add(current.View(sample, bounds));
                 }
                 using var frame = Document.Compose(previewLayers, size.Width, size.Height);
                 view.SetEditFrame(frame, bounds);

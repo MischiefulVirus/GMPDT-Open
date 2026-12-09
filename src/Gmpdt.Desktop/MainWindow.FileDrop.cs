@@ -815,9 +815,9 @@ namespace PaintClone
             return string.Join(",", parts);
         }
 
-        /// <summary>The WinForms default: OpenRaster keeps its layers in a new tab; everything else becomes a layer.</summary>
+        /// <summary>Layered documents default to a new tab; ordinary images default to placement on a layer.</summary>
         internal static string DefaultDropDestination(string path) =>
-            path != null && path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase)
+            path != null && DocumentIo.IsLayeredFormat(path)
                 ? FileDropNewImageTab
                 : FileDropNewLayer;
 
@@ -853,7 +853,7 @@ namespace PaintClone
                 try
                 {
                     // Layer placement uses the composited pixels of a layered file; the new-tab
-                    // path above keeps the OpenRaster layers intact instead.
+                    // path above keeps the OpenRaster or PSD layers intact instead.
                     SD.Bitmap bitmap = await Task.Run(() => LoadDropPlacementBitmap(path));
                     if (windowClosed)
                     {
@@ -881,9 +881,9 @@ namespace PaintClone
 
         private static SD.Bitmap LoadDropPlacementBitmap(string path)
         {
-            if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
+            if (DocumentIo.IsLayeredFormat(path))
             {
-                using var layered = Ora.Load(path);
+                using var layered = DocumentIo.Open(path);
                 return Px.Clone(layered.Composite());
             }
             return ImageCodecs.Load(path);

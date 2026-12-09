@@ -58,7 +58,7 @@ namespace PaintClone
                         var bitmap = layer == target
                             ? Px.Make(size.Width, size.Height)
                             : CanvasViewport.Sample(layer.Bmp, bounds, size);
-                        Layers.Add(layer.View(bitmap));
+                        Layers.Add(layer.View(bitmap, bounds));
                     }
                 }
                 catch
@@ -239,16 +239,18 @@ namespace PaintClone
             var active = preview.Layers[preview.ActiveIndex];
 
             using var painted = Px.Clone(active.Bmp);
+            float sx = (float)size.Width / bounds.Width;
+            float sy = (float)size.Height / bounds.Height;
+            using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -bounds.X * sx, -bounds.Y * sy);
             using (var graphics = SD.Graphics.FromImage(painted))
             {
-                float sx = (float)size.Width / bounds.Width;
-                float sy = (float)size.Height / bounds.Height;
-                using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -bounds.X * sx, -bounds.Y * sy);
                 graphics.Transform = mapping;
                 current.Edit.Draw(graphics);
             }
 
-            preview.Layers[preview.ActiveIndex] = active.View(painted);
+            var warpedLayer = active.View(painted);
+            warpedLayer.RasterMask = current.Edit.RenderRasterMask(size.Width, size.Height, mapping);
+            preview.Layers[preview.ActiveIndex] = warpedLayer;
             try
             {
                 using var frame = Document.Compose(preview.Layers, size.Width, size.Height);

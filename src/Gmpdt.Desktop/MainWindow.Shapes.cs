@@ -59,7 +59,7 @@ namespace PaintClone
                 try
                 {
                     foreach (var layer in document.Layers)
-                        Layers.Add(layer.View(CanvasViewport.Sample(layer.Bmp, bounds, size)));
+                        Layers.Add(layer.View(CanvasViewport.Sample(layer.Bmp, bounds, size), bounds));
                 }
                 catch
                 {

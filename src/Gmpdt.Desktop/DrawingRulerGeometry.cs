@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#nullable enable
 using System;
 using System.Drawing;
 
@@ -21,10 +22,12 @@ namespace PaintClone
         private readonly float angle, aspect, gap;
         private readonly int repeat;
         private readonly float radius;
+        private readonly CanvasGuideProjection? guideProjection;
         internal int Passes => kind switch { RulerKind.Mirror => 2, RulerKind.Kaleidoscope or RulerKind.Array or RulerKind.PerspectiveArray => repeat, _ => 1 };
 
-        internal DrawingRulerStroke(DrawingRulerSettings opts, int width, int height, PointF down)
+        internal DrawingRulerStroke(DrawingRulerSettings opts, int width, int height, PointF down, CanvasGuideProjection? projection = null)
         {
+            guideProjection = projection;
             kind = opts.Kind;
             center = opts.Center(width, height);
             start = down;
@@ -72,7 +75,7 @@ namespace PaintClone
                 case RulerKind.PerspectiveArray:
                     float scale = 1 / (1 + index * gap / 180);
                     return new PointF(center.X + x*scale, center.Y + y*scale);
-                default: return p;
+                default: return guideProjection?.Map(p) ?? p;
             }
         }
     }

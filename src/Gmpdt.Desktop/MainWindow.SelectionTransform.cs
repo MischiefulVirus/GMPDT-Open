@@ -293,7 +293,7 @@ namespace PaintClone
                 {
                     if (!includeHidden && !(layer.Visible && layer.Opacity > 0)) continue;
                     var copy = CanvasViewport.Sample(layer.Bmp, bounds, size);
-                    layers.Add(layer.View(copy));
+                    layers.Add(layer.View(copy, bounds));
                     if (layer == current.Layer) DrawSelectionTransformInto(copy, bounds, size, current, sampling);
                 }
 

@@ -20,7 +20,7 @@ namespace PaintClone
         {
             using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); ms.Position = 0; var e = z.CreateEntry(name); using (var s = e.Open()) ms.CopyTo(s); }
         }
-        public static void Save(Document d, string path)
+        public static void Save(Document d, string path, bool includeTimelapse = true)
         {
             if (File.Exists(path)) File.Delete(path);
             using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
@@ -30,18 +30,41 @@ namespace PaintClone
                 sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"0.0.3\" w=\"" + d.W + "\" h=\"" + d.H + "\"><stack>");
                 for (int i = d.Layers.Count - 1; i >= 0; i--)
                 {
-                    var l = d.Layers[i]; string src = "data/layer" + i + ".png"; Put(z, src, l.Bmp);
+                    var l = d.Layers[i]; string src = "data/layer" + i + ".png";
+                    string maskSrc = null, originalSrc = null;
+                    if (l.RasterMask?.Length == (long)d.W * d.H)
+                    {
+                        maskSrc = "gmpdt/masks/layer" + i + ".bin";
+                        using (var mask = z.CreateEntry(maskSrc).Open()) mask.Write(l.RasterMask);
+                        if (l.HasEnabledRasterMask)
+                        {
+                            originalSrc = "gmpdt/masks/layer" + i + "-pixels.png";
+                            Put(z, originalSrc, l.Bmp);
+                        }
+                    }
+                    if (originalSrc != null)
+                    {
+                        using var masked = l.CopyMaskedPixels();
+                        Put(z, src, masked);
+                    }
+                    else Put(z, src, l.Bmp);
                     sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible ? "visible" : "hidden") +
                         "\" opacity=\"" + l.Opacity.ToString(CultureInfo.InvariantCulture) + "\" composite-op=\"" + ((int)l.Blend < Ops.Length ? Ops[(int)l.Blend] : "svg:src-over") + "\"");
                     if (l.Blend is BlendMode.Negation or BlendMode.Xor || l.Blend >= BlendMode.Reflect) sb.Append(" pc:blend=\"" + l.Blend + "\"");
                     if (l.Settings != new LayerSettings())
                         sb.Append(" pc:settings=\"" + Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(l.Settings)) + "\"");
+                    if (maskSrc != null)
+                    {
+                        sb.Append(" pc:mask=\"" + maskSrc + "\"");
+                        if (originalSrc != null) sb.Append(" pc:unmasked-src=\"" + originalSrc + "\"");
+                        else sb.Append(" pc:mask-disabled=\"true\"");
+                    }
                     sb.Append("/>");
                 }
                 sb.Append("</stack></image>");
                 using (var w = new StreamWriter(z.CreateEntry("stack.xml").Open(), new UTF8Encoding(false))) w.Write(sb.ToString());
                 Put(z, "mergedimage.png", d.Composite());
-                d.Timelapse.Write(z);
+                if (includeTimelapse) d.Timelapse.Write(z);
             }
         }
         private static bool ValidAdjustment(LiveAdjustment layer)
@@ -56,6 +79,58 @@ namespace PaintClone
             return true;
         }
 
+        static Bitmap ReadLayerPixels(ZipArchive z, string src, int w, int h, int x, int y)
+        {
+            var entry = string.IsNullOrEmpty(src) ? null : z.GetEntry(src);
+            if (entry == null) throw new InvalidDataException("Missing OpenRaster layer image.");
+            using var stream = entry.Open();
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes); bytes.Position = 0;
+            using var image = Image.FromStream(bytes);
+            var bitmap = Px.Make(w, h);
+            try
+            {
+                using var g = Graphics.FromImage(bitmap);
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                g.DrawImage(image, new Rectangle(x, y, image.Width, image.Height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel);
+                return bitmap;
+            }
+            catch { bitmap.Dispose(); throw; }
+        }
+
+        static void TryRestoreMask(ZipArchive z, XElement element, Layer layer, int w, int h, int x, int y)
+        {
+            var path = (string)element.Attribute(EditorNamespace + "mask");
+            if (string.IsNullOrEmpty(path)) return;
+            var entry = z.GetEntry(path);
+            long count = (long)w * h;
+            if (entry == null || entry.Length != count || count <= 0 || count > Array.MaxLength) return;
+            bool enabled = (string)element.Attribute(EditorNamespace + "mask-disabled") != "true";
+            var original = (string)element.Attribute(EditorNamespace + "unmasked-src");
+            try
+            {
+                var mask = new byte[(int)count];
+                using (var stream = entry.Open())
+                {
+                    stream.ReadExactly(mask);
+                    if (stream.ReadByte() != -1) return;
+                }
+                if (enabled)
+                {
+                    var pixels = ReadLayerPixels(z, original, w, h, x, y);
+                    layer.Bmp.Dispose();
+                    layer.Bmp = pixels;
+                }
+                layer.RasterMask = mask;
+                layer.RasterMaskEnabled = enabled;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+                or System.Runtime.InteropServices.ExternalException)
+            {
+                // The standard masked image remains usable if extension entries are missing or corrupt.
+            }
+        }
+
         public static Document Load(string path)
         {
             using (var z = ZipFile.OpenRead(path))
@@ -64,14 +139,10 @@ namespace PaintClone
                 int w = (int)xd.Root.Attribute("w"), h = (int)xd.Root.Attribute("h"); var d = new Document(w, h);
                 foreach (var el in xd.Root.Descendants("layer").Reverse())
                 {
-                    var bmp = Px.Make(w, h);
-                    using (var s = z.GetEntry((string)el.Attribute("src")).Open()) using (var ms = new MemoryStream())
-                    {
-                        s.CopyTo(ms); ms.Position = 0;
-                        using (var img = Image.FromStream(ms)) using (var g = Graphics.FromImage(bmp))
-                            g.DrawImage(img, new Rectangle((int?)el.Attribute("x") ?? 0, (int?)el.Attribute("y") ?? 0, img.Width, img.Height), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel);
-                    }
+                    int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
+                    var bmp = ReadLayerPixels(z, (string)el.Attribute("src"), w, h, x, y);
                     var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
+                    TryRestoreMask(z, el, l, w, h, x, y);
                     l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
                     float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
                     int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;

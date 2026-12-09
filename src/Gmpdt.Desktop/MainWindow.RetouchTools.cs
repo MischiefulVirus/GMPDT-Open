@@ -35,6 +35,8 @@ namespace PaintClone
                 return;
             }
 
+            if (mode == 2)
+                mode += Math.Clamp(this.FindControl<ComboBox>("LiquifyMode")?.SelectedIndex ?? 0, 0, 4);
             bool right = e.GetCurrentPoint(view).Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             var stroke = new RetouchStroke
             {
@@ -47,8 +49,8 @@ namespace PaintClone
             };
             retouchStroke = stroke;
             e.Pointer.Capture(view);
-            // Blur is also a click operation. Smudge and Liquify depend on displacement.
-            if (mode == 1)
+            // Blur and radial liquify also support single clicks. Push and smudge need displacement.
+            if (mode == 1 || mode >= 3)
             {
                 stroke.Changed = RetouchDab(stroke.Document, stroke.Layer, mode, at, at,
                     (float)brushSize, RetouchStrengthPercent);
@@ -107,7 +109,11 @@ namespace PaintClone
             retouchStroke = null; // Commit and capture release may re-enter UI callbacks.
             if (stroke.Changed && doc == stroke.Document && doc.Active == stroke.Layer)
             {
-                string name = stroke.Mode == 0 ? "Smudge Brush" : stroke.Mode == 1 ? "Blur Brush" : "Liquify Push";
+                string name = stroke.Mode switch
+                {
+                    0 => "Smudge Brush", 1 => "Blur Brush", 3 => "Liquify Expand", 4 => "Liquify Contract",
+                    5 => "Liquify Rotate Clockwise", 6 => "Liquify Rotate Counterclockwise", _ => "Liquify Push",
+                };
                 doc.Commit(name, preserveLayerAlpha: false);
             }
             if (stroke.Pointer.Captured == view) stroke.Pointer.Capture(null);
@@ -119,7 +125,7 @@ namespace PaintClone
         {
             float radius = Math.Clamp(width * .5f, 1, 180);
             float dx = center.X - start.X, dy = center.Y - start.Y, strength = strengthPercent / 100f;
-            int halo = Math.Max(2, (int)Math.Ceiling(mode == 1 ? radius / 3 : Math.Max(Math.Abs(dx), Math.Abs(dy)) * 2));
+            int halo = Math.Max(2, (int)Math.Ceiling(mode >= 3 ? radius * .5f : mode == 1 ? radius / 3 : Math.Max(Math.Abs(dx), Math.Abs(dy)) * 2));
             int w = document.W, h = document.H;
             int l = Math.Max(0, (int)Math.Floor(center.X - radius - halo));
             int t = Math.Max(0, (int)Math.Floor(center.Y - radius - halo));
@@ -165,12 +171,31 @@ namespace PaintClone
                         {
                             float shift = mode == 2 ? strength * falloff * 1.7f : 1;
                             float tx = x - dx * shift, ty = y - dy * shift;
+                            if (mode >= 3)
+                            {
+                                // Inverse-warp within a circular footprint. Keep the displacement
+                                // continuous at its edge so adjacent brush passes do not leave seams.
+                                float amount = strength * falloff * falloff;
+                                if (mode == 3 || mode == 4)
+                                {
+                                    float scale = 1 + (mode == 3 ? -.65f : .8f) * amount;
+                                    tx = center.X + px * scale - .5f;
+                                    ty = center.Y + py * scale - .5f;
+                                }
+                                else
+                                {
+                                    float angle = (mode == 5 ? -.8f : .8f) * amount;
+                                    var (sin, cos) = MathF.SinCos(angle);
+                                    tx = center.X + px * cos - py * sin - .5f;
+                                    ty = center.Y + px * sin + py * cos - .5f;
+                                }
+                            }
                             int ix = (int)MathF.Floor(tx), iy = (int)MathF.Floor(ty);
                             int wx = (int)((tx - ix) * 255), wy = (int)((ty - iy) * 255);
                             target = Px.Lerp(Px.Lerp(At(ix, iy), At(ix + 1, iy), wx),
                                 Px.Lerp(At(ix, iy + 1), At(ix + 1, iy + 1), wx), wy);
                         }
-                        int result = Px.Lerp(before, target, mode == 2 ? mask : (int)(mask * falloff * strength));
+                        int result = Px.Lerp(before, target, mode >= 2 ? mask : (int)(mask * falloff * strength));
                         if (layer.Settings.AlphaLock) result = Px.WithOriginalAlpha(before, result);
                         if (result == before) continue;
                         ((int*)(data.Scan0 + (y - t) * data.Stride))[x - l] = result;

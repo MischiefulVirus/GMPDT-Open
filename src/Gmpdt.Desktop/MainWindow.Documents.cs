@@ -106,6 +106,7 @@ namespace PaintClone
             }
             activeTab = tab;
             SetDocument(tab?.Document);
+            RefreshOnionNeighbours();
             if (tab != null)
             {
                 tab.Container.Classes.Add("selected");
@@ -228,7 +229,12 @@ namespace PaintClone
             tabDialogOpen = true;
             try
             {
-                if (await ConfirmDocumentCloseAsync(tab)) RemoveDocument(tab);
+                if (CloseAnimationFrameDocument(tab.Document) || await ConfirmDocumentCloseAsync(tab))
+                    RemoveDocument(tab);
+            }
+            catch (Exception error)
+            {
+                await Dialogs.Info(this, "Close image", error.Message);
             }
             finally
             {
@@ -257,13 +263,14 @@ namespace PaintClone
             FinishCanvasDraft();
             EndInteractions();
             CommitLayerOpacity();
-            var dirtyTabs = documents.Where(tab => tab.Document.Dirty).ToArray();
-            if (dirtyTabs.Length == 0) return;
+            var dirtyTabs = documents.Where(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)).ToArray();
+            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject) return;
 
             e.Cancel = true;
             tabDialogOpen = true;
             try
             {
+                if (!await ConfirmAnimationTimelineCloseAsync()) return;
                 foreach (var tab in dirtyTabs)
                 {
                     ActivateDocument(tab);

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+
+namespace PaintClone;
+
+internal enum CanvasGuideKind { Horizontal, Vertical, VanishingPoint }
+internal enum CanvasRulerUnit { Pixels, Centimeters, Inches }
+
+internal readonly record struct CanvasGuide(CanvasGuideKind Kind, PointF Position);
+
+internal sealed class CanvasDrawingGuides
+{
+    internal const int MaxGuides = 64;
+    internal const int MaxVanishingPoints = 3;
+    internal List<CanvasGuide> Items { get; } = new();
+    internal bool Visible { get; set; } = true;
+    internal bool Snap { get; set; } = true;
+    internal bool ShowScale { get; set; }
+    internal CanvasRulerUnit Unit { get; set; }
+    internal double Dpi { get; set; } = 96;
+
+    internal bool Add(CanvasGuideKind kind, PointF point)
+    {
+        if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || Items.Count >= MaxGuides)
+            return false;
+
+        if (kind == CanvasGuideKind.Horizontal) point.X = 0;
+        if (kind == CanvasGuideKind.Vertical) point.Y = 0;
+        if (kind == CanvasGuideKind.VanishingPoint &&
+            Items.FindAll(item => item.Kind == CanvasGuideKind.VanishingPoint).Count >= MaxVanishingPoints)
+            return false;
+
+        var guide = new CanvasGuide(kind, point);
+        if (Items.Contains(guide)) return false;
+        Items.Add(guide);
+        return true;
+    }
+
+    internal CanvasGuideProjection? Begin(PointF down, double zoom)
+    {
+        if (!Snap || !Visible || Items.Count == 0 || !double.IsFinite(zoom) || zoom <= 0) return null;
+
+        CanvasGuide? closest = null;
+        var distance = 8 / zoom;
+        var vanishingPoints = new List<PointF>(MaxVanishingPoints);
+        foreach (var guide in Items)
+        {
+            if (guide.Kind == CanvasGuideKind.VanishingPoint)
+            {
+                vanishingPoints.Add(guide.Position);
+                continue;
+            }
+
+            float gap = guide.Kind == CanvasGuideKind.Horizontal
+                ? MathF.Abs(down.Y - guide.Position.Y)
+                : MathF.Abs(down.X - guide.Position.X);
+            if (gap > distance || (closest.HasValue && gap == distance)) continue;
+            distance = gap;
+            closest = guide;
+        }
+
+        if (closest.HasValue || vanishingPoints.Count > 0)
+            return new CanvasGuideProjection(down, closest, vanishingPoints, (float)(3 / zoom));
+        return null;
+    }
+}
+
+// A stroke stays on the guide chosen at its start so passing near another guide
+// cannot kink the line. Perspective commits to the closest direction only once.
+internal sealed class CanvasGuideProjection(
+    PointF origin, CanvasGuide? line, IReadOnlyList<PointF> vanishingPoints, float directionThreshold)
+{
+    private PointF? direction;
+
+    internal PointF Map(PointF point)
+    {
+        if (line is { } guide)
+            return guide.Kind == CanvasGuideKind.Horizontal
+                ? new PointF(point.X, guide.Position.Y)
+                : new PointF(guide.Position.X, point.Y);
+
+        float dx = point.X - origin.X, dy = point.Y - origin.Y;
+        if (!direction.HasValue)
+        {
+            if (dx * dx + dy * dy < directionThreshold * directionThreshold) return origin;
+
+            float best = -1;
+            foreach (var vanishingPoint in vanishingPoints)
+            {
+                float vx = vanishingPoint.X - origin.X, vy = vanishingPoint.Y - origin.Y;
+                float length = MathF.Sqrt(vx * vx + vy * vy);
+                if (length < .01f) continue;
+                vx /= length;
+                vy /= length;
+                float score = MathF.Abs(dx * vx + dy * vy);
+                if (score <= best) continue;
+                direction = new PointF(vx, vy);
+                best = score;
+            }
+        }
+
+        if (direction is not { } unit) return point;
+        float advance = dx * unit.X + dy * unit.Y;
+        return new PointF(origin.X + advance * unit.X, origin.Y + advance * unit.Y);
+    }
+}

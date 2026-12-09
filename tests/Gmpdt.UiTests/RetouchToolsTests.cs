@@ -100,6 +100,32 @@ public class RetouchToolsTests
         Assert.False(test.Document.Dirty);
     }
 
+    [AvaloniaTheory]
+    [InlineData(1, "Liquify Expand")]
+    [InlineData(2, "Liquify Contract")]
+    [InlineData(3, "Liquify Rotate Clockwise")]
+    [InlineData(4, "Liquify Rotate Counterclockwise")]
+    public void NewLiquifyModeWarpsOnClickAndUndoesAsOneStroke(int index, string name)
+    {
+        using var test = new Session("Liquify Push");
+        test.Window.FindControl<ComboBox>("LiquifyMode")!.SelectedIndex = index;
+        test.Window.FindControl<NumericUpDown>("BrushSize")!.Value = 24;
+        test.Window.FindControl<NumericUpDown>("RetouchStrength")!.Value = 90;
+        var doc = test.Document;
+        var before = Px.Get(doc.Active.Bmp);
+        var history = doc.HI;
+        // Put the sharp edge off-center so a radial warp visibly moves it in either direction.
+        var at = test.PointAt(122.5, 130.5);
+        test.Window.MouseDown(at, MouseButton.Left);
+        test.Window.MouseUp(at, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(before, Px.Get(doc.Active.Bmp));
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal(name, doc.Hist[doc.HI].Name);
+        doc.Undo();
+        Assert.Equal(before, Px.Get(doc.Active.Bmp));
+    }
+
     [AvaloniaFact]
     public void ToolSwitchFinishesAChangedStrokeOnce()
     {

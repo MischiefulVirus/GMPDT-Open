@@ -16,17 +16,19 @@ namespace PaintClone
             if (document == null) return;
             int x = Math.Clamp((int)at.X, 0, document.W - 1);
             int y = Math.Clamp((int)at.Y, 0, document.H - 1);
+            int maskIndex = y * document.W + x;
             // Same walk as WinForms PickLayer: clipped pixels only count where
             // their backing raster is visible and nontransparent.
             for (int i = document.Layers.Count - 1; i >= 0; i--)
             {
                 var layer = document.Layers[i];
                 if (!layer.Visible || layer.Opacity <= 0 || layer.Settings.Adjustment != null ||
-                    layer.Bmp.GetPixel(x, y).A == 0) continue;
+                    layer.Bmp.GetPixel(x, y).A == 0 || layer.MaskCoverageAt(maskIndex) == 0) continue;
                 int basis = i;
                 while (basis > 0 && document.Layers[basis].Settings.Clipped) basis--;
                 var baseLayer = document.Layers[basis];
-                if (!baseLayer.Visible || baseLayer.Settings.Clipped || baseLayer.Bmp.GetPixel(x, y).A == 0)
+                if (!baseLayer.Visible || baseLayer.Settings.Clipped || baseLayer.Bmp.GetPixel(x, y).A == 0 ||
+                    baseLayer.MaskCoverageAt(maskIndex) == 0)
                     continue;
                 document.Cur = i;
                 RebuildLayerList();
@@ -44,7 +46,8 @@ namespace PaintClone
             var layer = document.Active;
             var pixels = Px.Get(layer.Bmp);
             int x = (int)Math.Floor(at.X), y = (int)Math.Floor(at.Y);
-            var flood = Px.Flood(pixels, document.W, document.H, x, y, FloodTolerance, FloodContiguous);
+            var flood = CreateToolFloodMask(document, x, y, pixels);
+            if (flood == null || Array.TrueForAll(flood, amount => amount == 0)) return;
             for (int i = 0; i < pixels.Length; i++)
             {
                 int amount = document.Mask == null ? flood[i] : (flood[i] * document.Mask[i] + 127) / 255;

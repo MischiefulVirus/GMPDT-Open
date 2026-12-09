@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Avalonia;
@@ -9,6 +10,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using Xunit;
 
@@ -162,7 +164,7 @@ public class SelectionOptionsTests
         ClickTool(window, "Paint Bucket");
         Assert.True(Visible(window, "ToleranceOptions"));
         Assert.False(Visible(window, "SelectionModeOptions"));
-        Assert.False(Visible(window, "SamplingOptions"));
+        Assert.True(Visible(window, "SamplingOptions"));
 
         ClickTool(window, "Color Picker");
         Assert.False(Visible(window, "ToleranceOptions"));
@@ -276,4 +278,77 @@ public class SelectionOptionsTests
         ClickCanvas(window, s.View, 150, 150);
         Assert.Equal("#FF0000", hex.Text);
     }
+    [AvaloniaFact]
+    public void Reference_Bucket_And_Wand_Close_A_Gap_Without_Changing_The_Ink_Layer()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.View.Document;
+        doc.AddLayer(false);
+        var ink = Px.Get(doc.Active.Bmp);
+        int black = unchecked((int)0xFF000000);
+        for (int x = 100; x <= 160; x++)
+        {
+            if (x != 130) ink[100 * doc.W + x] = black;
+            ink[160 * doc.W + x] = black;
+        }
+        for (int y = 100; y <= 160; y++)
+        {
+            ink[y * doc.W + 100] = black;
+            ink[y * doc.W + 160] = black;
+        }
+        Px.Set(doc.Active.Bmp, ink);
+        doc.Active.Name = "Ink";
+        doc.Commit("Draw outlines");
+
+        ClickTool(window, "Paint Bucket");
+        SetCombo(window, "SamplingMode", 2);
+        window.ToggleActiveFloodReference();
+        Assert.True(doc.Active.Settings.FloodReference);
+
+        doc.Cur = 0;
+        window.FindControl<NumericUpDown>("Tolerance").Value = 0;
+        var gap = window.GetVisualDescendants().OfType<NumericUpDown>()
+            .Single(control => AutomationProperties.GetName(control) == "Close gaps (pixels)");
+        gap.Value = 1;
+        ClickCanvas(window, session.View, 130.5f, 130.5f);
+        Assert.Equal(black, doc.Active.Bmp.GetPixel(130, 130).ToArgb());
+        Assert.Equal(-1, doc.Active.Bmp.GetPixel(50, 50).ToArgb());
+        Assert.Equal(0, doc.Layers[1].Bmp.GetPixel(130, 100).A);
+        Assert.True(doc.Layers[1].Settings.FloodReference);
+
+        ClickTool(window, "Magic Wand");
+        ClickCanvas(window, session.View, 130.5f, 130.5f);
+        Assert.Equal(255, doc.Mask[130 * doc.W + 130]);
+        Assert.Equal(0, doc.Mask[50 * doc.W + 50]);
+        Assert.Equal(0, doc.Mask[100 * doc.W + 130]);
+
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ora");
+        try
+        {
+            Ora.Save(doc, path);
+            using var restored = Ora.Load(path);
+            Assert.True(restored.Layers.Single(layer => layer.Name == "Ink").Settings.FloodReference);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Gap_Closing_Does_Not_Seal_Long_Gaps_Or_Change_Global_Mode()
+    {
+        const int size = 15, black = unchecked((int)0xFF000000);
+        int[] pixels = new int[size * size];
+        for (int i = 2; i <= 12; i++)
+        {
+            if (i < 6 || i > 8) pixels[2 * size + i] = black;
+            pixels[12 * size + i] = black;
+            pixels[i * size + 2] = black;
+            pixels[i * size + 12] = black;
+        }
+        Assert.Equal(255, FloodGapClosing.FindRegion(pixels, size, size, 7, 7, 0, true, 2)[0]);
+        Assert.Equal(0, FloodGapClosing.FindRegion(pixels, size, size, 7, 7, 0, true, 3)[0]);
+        Assert.Equal(255, FloodGapClosing.FindRegion(pixels, size, size, 7, 7, 0, false, 3)[0]);
+        Assert.Equal(0, pixels[2 * size + 7]);
+    }
+
 }

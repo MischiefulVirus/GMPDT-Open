@@ -10,6 +10,7 @@ create canvases, edit layers, run effects, inspect pixels, and export artwork.
 - Paint with customizable brushes, editable text and shapes, selections, blend modes, and OpenRaster layers.
 - Use procedural filters, glitch effects, dithering, timeline animation, and 53 local MCP commands.
 - Build custom effects with the .NET plugin SDK. See the [editor guide](docs/PAINTCLONE-GUIDE.md) and [feature reference](docs/REFERENCE.md).
+- For masks, tablet settings, drawing guides, projects, and PSD exchange, see the [illustration guide](docs/ILLUSTRATION-WORKFLOWS.md).
 
 ## Downloads
 

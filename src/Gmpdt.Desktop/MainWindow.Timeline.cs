@@ -30,16 +30,26 @@ namespace PaintClone
     /// 240 frames, 4096 pixels per side, the same memory ceiling and a 20-60000 ms
     /// per-frame duration. Rendering, undo and window lifetime stay in the editor.
     /// </summary>
-    public sealed class AnimationTimeline : IDisposable
+    public sealed partial class AnimationTimeline : IDisposable
     {
         public const int MaxFrames = 240;
         public const int MaxSide = 4096;
         public const int MinimumDelay = 20;
         public const int MaximumDelay = 60000;
         public const int DefaultDelay = 100;
-        private const long MaximumPixels = 120_000_000;
+        internal const long MaximumPixels = 120_000_000;
 
-        public readonly record struct Frame(SD.Bitmap Image, int Delay);
+        public readonly record struct Frame(SD.Bitmap Image, int Delay)
+        {
+            internal Guid Id { get; init; }
+            internal byte[] Cel { get; init; }
+        }
+
+        internal bool IsModified { get; private set; }
+        internal void MarkSaved() => IsModified = false;
+        internal int FindFrame(Guid id) => frames.FindIndex(frame => frame.Id == id);
+        private static Frame NewFrame(SD.Bitmap image, int delay, byte[] cel = null) =>
+            new Frame(image, ClampDelay(delay)) { Id = Guid.NewGuid(), Cel = cel };
 
         private readonly List<Frame> frames = new();
 
@@ -56,7 +66,8 @@ namespace PaintClone
             long total = (long)image.Width * image.Height * (frames.Count + 1);
             if (total > MaximumPixels)
                 throw new InvalidOperationException("The timeline is at its memory limit.");
-            frames.Add(new Frame(Px.Clone(image), ClampDelay(delay)));
+            frames.Add(NewFrame(Px.Clone(image), delay));
+            IsModified = true;
             return frames.Count - 1;
         }
 
@@ -67,7 +78,8 @@ namespace PaintClone
             if (image == null) throw new ArgumentNullException(nameof(image));
             Validate(image);
             var previous = frames[index];
-            frames[index] = new Frame(Px.Clone(image), previous.Delay);
+            frames[index] = previous with { Image = Px.Clone(image), Cel = null };
+            IsModified = true;
             previous.Image.Dispose();
         }
 
@@ -80,7 +92,9 @@ namespace PaintClone
             long total = (long)source.Image.Width * source.Image.Height * (frames.Count + 1);
             if (total > MaximumPixels)
                 throw new InvalidOperationException("The timeline is at its memory limit.");
-            frames.Insert(index + 1, new Frame(Px.Clone(source.Image), source.Delay));
+            CheckCelBytes(source.Cel?.Length ?? 0);
+            frames.Insert(index + 1, NewFrame(Px.Clone(source.Image), source.Delay, source.Cel));
+            IsModified = true;
             return index + 1;
         }
 
@@ -89,6 +103,7 @@ namespace PaintClone
             CheckIndex(index);
             var frame = frames[index];
             frames.RemoveAt(index);
+            IsModified = true;
             frame.Image.Dispose();
         }
 
@@ -99,6 +114,7 @@ namespace PaintClone
             if (delta == 0 || index < 0 || index >= frames.Count || target < 0 || target >= frames.Count)
                 return index;
             (frames[index], frames[target]) = (frames[target], frames[index]);
+            IsModified = true;
             return target;
         }
 
@@ -107,7 +123,8 @@ namespace PaintClone
             if (index < 0 || index >= frames.Count) return false;
             int clamped = ClampDelay(delayMilliseconds);
             if (frames[index].Delay == clamped) return false;
-            frames[index] = new Frame(frames[index].Image, clamped);
+            frames[index] = frames[index] with { Delay = clamped };
+            IsModified = true;
             return true;
         }
 
@@ -214,9 +231,10 @@ namespace PaintClone
                         throw new InvalidDataException($"Could not decode GIF frame {i + 1}.");
                     }
                     int delay = frameInfo.Length > i ? frameInfo[i].Duration : DefaultDelay;
-                    decoded.Add(new Frame(bitmap, ClampDelay(delay)));
+                    decoded.Add(NewFrame(bitmap, delay));
                 }
                 timeline.frames.AddRange(decoded);
+                timeline.IsModified = true;
                 return count;
             }
             catch
@@ -289,11 +307,9 @@ namespace PaintClone
     }
 
     /// <summary>
-    /// Modeless single Animation Timeline window. Closing it releases the preview
-    /// bitmap, the playback timer and every captured frame, matching the WinForms
-    /// window's dispose contract. Reopening starts a fresh timeline.
+    /// Modeless animation tools. The editor retains the project while this window is hidden.
     /// </summary>
-    internal sealed class AnimationTimelineWindow : Window
+    internal sealed partial class AnimationTimelineWindow : Window
     {
         private readonly MainWindow owner;
         private readonly AnimationTimeline timeline;
@@ -340,8 +356,10 @@ namespace PaintClone
             controls.Children.Add(MakeButton("Earlier", () => MoveFrame(-1)));
             controls.Children.Add(MakeButton("Later", () => MoveFrame(1)));
             controls.Children.Add(MakeButton("Import GIF…", ImportGif));
+            controls.Children.Add(MakeButton("Import APNG…", () => _ = ImportApngAsync()));
             controls.Children.Add(MakeButton("Export GIF…", ExportGif));
             controls.Children.Add(MakeButton("Play / pause", TogglePlayback));
+            controls.Children.Add(MakeButton("Export APNG…", () => _ = ExportApngAsync()));
             controls.Children.Add(new TextBlock
             {
                 Text = "Duration (ms)",
@@ -363,6 +381,9 @@ namespace PaintClone
             AutomationProperties.SetName(preview, "Timeline preview");
 
             var root = new DockPanel();
+            var projectControls = BuildProjectControls();
+            DockPanel.SetDock(projectControls, Dock.Top);
+            root.Children.Add(projectControls);
             DockPanel.SetDock(controls, Dock.Top);
             root.Children.Add(controls);
             DockPanel.SetDock(list, Dock.Left);
@@ -373,6 +394,12 @@ namespace PaintClone
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AnimationTimeline.DefaultDelay) };
             timer.Tick += (_, _) => AdvancePlayback();
             if (timeline.Count > 0) RefreshList(0);
+            Closing += (_, args) =>
+            {
+                if (owner.AnimationOwnerClosed) return;
+                try { owner.SyncEditedAnimationCel(); }
+                catch (Exception error) { args.Cancel = true; ShowError("Close timeline", error.Message); }
+            };
             Closed += (_, _) => Release();
         }
 
@@ -393,10 +420,9 @@ namespace PaintClone
         {
             try
             {
-                using var bitmap = owner.CaptureAnimationSnapshot();
-                if (bitmap == null) return;
-                int index = timeline.Add(bitmap, DelayValue);
-                RefreshList(index);
+                owner.SyncEditedAnimationCel();
+                int index = owner.CaptureEditableAnimationFrame(DelayValue);
+                if (index >= 0) RefreshList(index);
             }
             catch (Exception error)
             {
@@ -410,10 +436,8 @@ namespace PaintClone
             if (index < 0 || index >= timeline.Count) return;
             try
             {
-                using var bitmap = owner.CaptureAnimationSnapshot();
-                if (bitmap == null) return;
-                timeline.Replace(index, bitmap);
-                RefreshList(index);
+                owner.SyncEditedAnimationCel();
+                if (owner.CaptureEditableAnimationFrame(DelayValue, index) >= 0) RefreshList(index);
             }
             catch (Exception error)
             {
@@ -426,6 +450,7 @@ namespace PaintClone
             int index = list.SelectedIndex;
             if (index < 0 || index >= timeline.Count) return;
             StopPlayback();
+            owner.DetachDeletedAnimationCel(timeline[index].Id);
             timeline.Remove(index);
             RefreshList(Math.Min(index, timeline.Count - 1));
         }
@@ -436,6 +461,7 @@ namespace PaintClone
             if (index < 0 || index >= timeline.Count) return;
             try
             {
+                owner.SyncEditedAnimationCel();
                 int copy = timeline.Duplicate(index);
                 RefreshList(copy);
             }
@@ -470,6 +496,8 @@ namespace PaintClone
                 return;
             }
             if (timeline.Count == 0) return;
+            try { owner.SyncEditedAnimationCel(); }
+            catch (Exception error) { ShowError("Play animation", error.Message); return; }
             current = Math.Clamp(current, 0, timeline.Count - 1);
             SetPreview(timeline[current].Image);
             timer.Interval = TimeSpan.FromMilliseconds(timeline[current].Delay);
@@ -504,6 +532,7 @@ namespace PaintClone
                 syncing = false;
             }
             ShowSelected();
+            owner.RefreshOnionNeighbours();
         }
 
         private string[] Captions()
@@ -591,6 +620,7 @@ namespace PaintClone
                 if (file == null) return;
                 string path = file.TryGetLocalPath();
                 if (string.IsNullOrEmpty(path)) return;
+                owner.SyncEditedAnimationCel();
                 AnimationTimeline.ExportGif(path, timeline);
             }
             catch (Exception error)
@@ -615,7 +645,7 @@ namespace PaintClone
             var image = preview.Source as AvaloniaBitmap;
             preview.Source = null;
             image?.Dispose();
-            timeline.Dispose();
+            owner.SetAnimationOnionVisible(false);
         }
     }
 
@@ -623,7 +653,6 @@ namespace PaintClone
     {
         private AnimationTimeline animationTimeline;
         private AnimationTimelineWindow animationTimelineWindow;
-        private bool animationTimelineCloseHooked;
 
         /// <summary>The editable frame list backing the Animation Timeline.</summary>
         public AnimationTimeline AnimationFrames => animationTimeline ??= new AnimationTimeline();
@@ -642,18 +671,12 @@ namespace PaintClone
                 animationTimelineWindow.Activate();
                 return;
             }
-            if (!animationTimelineCloseHooked)
-            {
-                animationTimelineCloseHooked = true;
-                Closing += (_, _) => CloseAnimationTimeline();
-            }
-
+            animationProjectActivated = true;
             var model = AnimationFrames;
             var window = new AnimationTimelineWindow(this, model);
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(animationTimelineWindow, window)) animationTimelineWindow = null;
-                if (ReferenceEquals(animationTimeline, model)) animationTimeline = null;
             };
             animationTimelineWindow = window;
             try
@@ -663,8 +686,6 @@ namespace PaintClone
             catch
             {
                 animationTimelineWindow = null;
-                animationTimeline = null;
-                model.Dispose();
                 throw;
             }
         }
@@ -672,8 +693,13 @@ namespace PaintClone
         public void CloseAnimationTimeline()
         {
             var window = animationTimelineWindow;
-            animationTimelineWindow = null;
             window?.Close();
+            if (windowClosed)
+            {
+                animationTimeline?.Dispose();
+                animationTimeline = null;
+                ResetAnimationCelLink();
+            }
         }
 
         /// <summary>Clones the active document's composite under the timeline boundaries.</summary>

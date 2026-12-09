@@ -418,7 +418,7 @@ namespace PaintClone
                     var bitmap = active && current.Existing
                         ? Px.Make(size.Width, size.Height)
                         : CanvasViewport.Sample(layer.Bmp, bounds, size);
-                    layers.Add(layer.View(bitmap));
+                    layers.Add(layer.View(bitmap, bounds));
 
                     if (!active) continue;
                     if (current.Editable && !current.Existing)

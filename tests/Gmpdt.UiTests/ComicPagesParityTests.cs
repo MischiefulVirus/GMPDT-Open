@@ -128,6 +128,135 @@ public sealed class ComicPagesParityTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [AvaloniaFact]
+    public async Task DividePanelLeavesTheUnderlyingPageUntouchedAndUndoable()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var document = window.FindControl<DocumentView>("View")!.Document;
+            int before = document.HI;
+            var canceled = window.DivideComicPanelAsync();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(window.OwnedWindows);
+            Field<NumericUpDown>(dialog, "Panels").Value = 3;
+            Click(dialog, "Cancel");
+            await canceled;
+            Assert.Equal(before, document.HI);
+            Assert.Single(document.Layers);
+
+            var accepted = window.DivideComicPanelAsync();
+            Dispatcher.UIThread.RunJobs();
+            dialog = Assert.Single(window.OwnedWindows);
+            Field<ComboBox>(dialog, "Direction").SelectedIndex = 1;
+            Field<NumericUpDown>(dialog, "Gutter (px)").Value = 20;
+            Click(dialog, "Apply");
+            await accepted;
+            Assert.Equal(before + 1, document.HI);
+            Assert.Equal("Comic Panel Borders", document.Active.Name);
+            Assert.Equal(0, document.Active.Bmp.GetPixel(400, 300).A);
+            Assert.Equal(255, document.Active.Bmp.GetPixel(400, 288).A);
+            Assert.Equal(255, document.Active.Bmp.GetPixel(400, 311).A);
+            Assert.Equal(SD.Color.White.ToArgb(), document.Layers[0].Bmp.GetPixel(400, 288).ToArgb());
+
+            document.Undo();
+            Assert.Single(document.Layers);
+            Assert.False(document.Dirty);
+        }
+        finally
+        {
+            window.FindControl<DocumentView>("View")?.Document?.MarkSaved();
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void PanelDivisionStaysWithinBoundsAndRejectsImpossibleGutters()
+    {
+        var bounds = new SD.Rectangle(10, 20, 100, 40);
+        var panels = MainWindow.GetComicDivision(bounds, horizontal: false, count: 2, gutter: 10, border: 4);
+        Assert.Equal(new Avalonia.Rect(12, 22, 41, 36), panels[0]);
+        Assert.Equal(new Avalonia.Rect(67, 22, 41, 36), panels[1]);
+        Assert.Empty(MainWindow.GetComicDivision(bounds, horizontal: true, count: 2, gutter: 35, border: 4));
+    }
+
+    [Fact]
+    public void ComicProjectRoundTripsOrderedEditablePagesAndDoesNotReplaceInvalidSaves()
+    {
+        var directory = Directory.CreateTempSubdirectory("gmpdt-comic-project-test-");
+        try
+        {
+            using var red = PageWithInk(SD.Color.Red);
+            using var blue = PageWithInk(SD.Color.Blue);
+            red.Name = "Red page";
+            blue.Name = "Blue page";
+            var path = Path.Combine(directory.FullName, "story.gmpcomic");
+            ComicProject.Save(path, new[] { blue, red });
+            byte[] original = File.ReadAllBytes(path);
+            Assert.Throws<InvalidDataException>(() => ComicProject.Save(path, Array.Empty<Document>()));
+            Assert.Equal(original, File.ReadAllBytes(path));
+
+            var restored = ComicProject.Load(path);
+            try
+            {
+                Assert.Equal(new[] { "Blue page", "Red page" }, restored.Select(page => page.Name));
+                Assert.All(restored, page => Assert.Null(page.FilePath));
+                Assert.All(restored, page => Assert.Equal(new[] { "Background", "Ink" }, page.Layers.Select(layer => layer.Name)));
+                Assert.Equal(SD.Color.Blue.ToArgb(), restored[0].Layers[1].Bmp.GetPixel(1, 0).ToArgb());
+                Assert.Equal(SD.Color.Red.ToArgb(), restored[1].Layers[1].Bmp.GetPixel(1, 0).ToArgb());
+                Assert.All(restored, page => Assert.False(page.Dirty));
+            }
+            finally { foreach (var page in restored) page.Dispose(); }
+
+            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Update))
+            {
+                zip.GetEntry("comic.json")!.Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("comic.json").Open());
+                writer.Write("""{"Version":1,"Pages":[{"Name":"Blue page","Width":2,"Height":1,"Layers":1},{"Name":"Red page","Width":2,"Height":1,"Layers":2}]}""");
+            }
+            Assert.Throws<InvalidDataException>(() => ComicProject.Load(path));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ComicOrganizerReordersAndExcludesTabsWithoutClosingThem()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var view = window.FindControl<DocumentView>("View")!;
+            var first = view.Document;
+            first.Name = "First";
+            JsonAutomation(window, "new_image", new { width = 8, height = 8 });
+            var second = view.Document;
+            Assert.NotSame(first, second);
+            second.Name = "Second";
+            JsonAutomation(window, "new_image", new { width = 8, height = 8 });
+            view.Document.Name = "Scratch tab";
+
+            var pending = window.OrganizeComicProjectAsync();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(window.OwnedWindows);
+            var order = Field<ListBox>(dialog, "Comic page order");
+            order.SelectedIndex = 2;
+            Click(dialog, "Remove");
+            order.SelectedIndex = 1;
+            Click(dialog, "Move Up");
+            Click(dialog, "Save As…");
+            var ordered = await pending;
+            Assert.Equal(new[] { second, first }, ordered);
+            Assert.Equal(3, JsonAutomation(window, "get_state", new { }).GetProperty("tabs").GetArrayLength());
+        }
+        finally { window.Close(); }
+    }
+
+    private static System.Text.Json.JsonElement JsonAutomation(MainWindow window, string command, object args) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(window.ExecuteAutomation(command,
+            System.Text.Json.JsonSerializer.SerializeToElement(args)));
+
     private static Document PageWithInk(SD.Color ink)
     {
         var page = new Document(2, 1, white: true);

@@ -324,7 +324,7 @@ namespace PaintClone
                             Px.Set(sample, after);
                         }
                     }
-                    layers.Add(layer.View(sample));
+                    layers.Add(layer.View(sample, bounds));
                     if (layer == current.Layer && current.NewLayer)
                     {
                         var blank = Px.Make(size.Width, size.Height);
