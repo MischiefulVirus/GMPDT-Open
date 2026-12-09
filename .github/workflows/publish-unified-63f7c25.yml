@@ -54,16 +54,22 @@ jobs:
               expected=f'Commit: {sha}\nRuntime: {rid}\nConfiguration: framework-dependent unified distribution\n'
               if rid=='win-x64':
                   with zipfile.ZipFile(folder/binary) as z:
-                      assert z.read('GMPDT/BUILD-INFO.txt').decode()==expected
+                      assert z.read('GMPDT/BUILD-INFO.txt').decode().splitlines()==expected.splitlines()
                       assert 'GMPDT/GMPDT.exe' in z.namelist()
                       assert 'GMPDT/mcp/GMPDT.Mcp.exe' in z.namelist()
               else:
                   with tarfile.open(folder/binary,'r:gz') as t:
-                      assert t.extractfile('GMPDT/BUILD-INFO.txt').read().decode()==expected
+                      assert t.extractfile('GMPDT/BUILD-INFO.txt').read().decode().splitlines()==expected.splitlines()
                       assert t.getmember('GMPDT/GMPDT').mode & 0o111
                       assert t.getmember('GMPDT/mcp/GMPDT.Mcp').mode & 0o111
               (folder/binary).rename(assets/binary)
-              if (assets/source).exists(): assert digest(assets/source)==digest(folder/source)
+              if (assets/source).exists():
+                  # Git for Windows and Linux can use different ZIP compression
+                  # while representing identical source members and commit.
+                  with zipfile.ZipFile(assets/source) as a, zipfile.ZipFile(folder/source) as b:
+                      assert sorted(a.namelist())==sorted(b.namelist())
+                      for name in a.namelist():
+                          assert a.read(name)==b.read(name), f'Source member differs: {name}'
               else: (folder/source).rename(assets/source)
           (assets/'SHA256SUMS.txt').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(assets.iterdir())),encoding='ascii')
           PY
