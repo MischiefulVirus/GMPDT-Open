@@ -13,16 +13,9 @@ internal static class ToolArguments
 
         if (schema.TryGetProperty("type", out var type))
         {
-            bool valid = type.GetString() switch
-            {
-                "object" => value.ValueKind == JsonValueKind.Object,
-                "array" => value.ValueKind == JsonValueKind.Array,
-                "string" => value.ValueKind == JsonValueKind.String,
-                "integer" => value.TryGetFiniteNumber(out var number) && Math.Truncate(number) == number,
-                "number" => value.TryGetFiniteNumber(out _),
-                "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                _ => false
-            };
+            bool valid = type.ValueKind == JsonValueKind.Array
+                ? type.EnumerateArray().Any(option => MatchesType(option, value))
+                : MatchesType(type, value);
             if (!valid) return false;
         }
 
@@ -57,6 +50,18 @@ internal static class ToolArguments
         return value.ValueKind != JsonValueKind.String || !schema.TryGetProperty("pattern", out var pattern) ||
             Regex.IsMatch(value.GetString()!, pattern.GetString()!, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     }
+
+    private static bool MatchesType(JsonElement type, JsonElement value) =>
+        type.ValueKind == JsonValueKind.String && (type.GetString() switch
+        {
+            "object" => value.ValueKind == JsonValueKind.Object,
+            "array" => value.ValueKind == JsonValueKind.Array,
+            "string" => value.ValueKind == JsonValueKind.String,
+            "integer" => value.TryGetFiniteNumber(out var number) && Math.Truncate(number) == number,
+            "number" => value.TryGetFiniteNumber(out _),
+            "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            _ => false,
+        });
 
     private static bool Outside(JsonElement schema, double value, string min, string max) =>
         schema.TryGetProperty(min, out var lower) && value < lower.GetDouble() ||

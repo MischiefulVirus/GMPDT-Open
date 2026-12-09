@@ -16,11 +16,15 @@ take precedence. The ledger below retains its original baseline for comparison.
 
 ## Verified updates since the original inventory
 
-- **MCP:** the production bridge is tested against an explicitly opted-in disposable Avalonia
-  editor. Coverage includes the handshake and manifest, unreachable PID, disabled endpoint,
-  layer painting, pixel and PNG previews, undo/redo, ORA round trip, and staged selection and
-  text. The 53 advertised schemas are not a parity result: 26 commands route today, full
-  option/response comparison is still open, and the native input and compositor audit remains separate.
+- **MCP bridge:** end-to-end tests run the production stdio bridge against a disposable Avalonia
+  editor by explicit PID. They cover opt-in/off, unreachable PID, canonical schemas, scratch ORA,
+  PNG previews, pixel sampling, painting, undo/redo, draft selection/text and representative
+  editor, palette, gradient, effect and layer operations. Handler tests independently exercise
+  additional commands for advanced layers, shape drafts, exports and libraries.
+- **MCP scope:** 52 commands route; `detect_plugins` is still missing. Brush preset, hardness
+  and spacing in `paint_stroke`, behavior while changing document tabs with an active draft,
+  and comprehensive WinForms-to-Avalonia result comparisons are still open. No claim of complete
+  MCP or native platform parity.
 
 | Surface | Evidence on Avalonia | Still open |
 |---|---|---|

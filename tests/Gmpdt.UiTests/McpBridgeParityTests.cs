@@ -291,6 +291,50 @@ public class McpBridgeParityTests
     }
 
     [AvaloniaFact]
+    public async Task Editor_Palette_Layers_And_Effects_Route_Through_Production_Bridge()
+    {
+        await using var bridge = await McpBridgeTestFixture.StartAsync(RequireBridge());
+        await InitializeAsync(bridge, CurrentProtocol);
+        await WaitForEditorAsync(bridge);
+
+        var invalidUnion = await bridge.RequestAsync("tools/call",
+            new { name = "set_editor", arguments = new { primary = true } });
+        Assert.Equal(-32602, invalidUnion.GetProperty("error").GetProperty("code").GetInt32());
+        var options = await ToolValueAsync(bridge, "set_editor", new { tool = "Paintbrush", primary = "#FF0000" });
+        Assert.Equal("#FFFF0000", options.GetProperty("primary").GetString());
+        var palette = await ToolValueAsync(bridge, "get_palette", new { });
+        Assert.Equal("Default", palette.GetProperty("name").GetString());
+        var plugins = await ToolValueAsync(bridge, "list_plugins", new { });
+        Assert.Equal(JsonValueKind.Array, plugins.GetProperty("plugins").ValueKind);
+
+        await ToolValueAsync(bridge, "new_image", new { width = 32, height = 24, transparent = true });
+        await ToolValueAsync(bridge, "add_layer", new { name = "Ink" });
+        await ToolValueAsync(bridge, "set_layer", new { alphaLock = true, clipped = true });
+        var state = await ToolValueAsync(bridge, "get_state", new { });
+        var ink = state.GetProperty("layers")[1];
+        Assert.True(ink.GetProperty("alphaLock").GetBoolean());
+        Assert.True(ink.GetProperty("clipped").GetBoolean());
+        await ToolValueAsync(bridge, "edit_layers", new { action = "delete" });
+
+        var effects = await ToolValueAsync(bridge, "list_effects", new { });
+        var invert = effects.EnumerateArray().Single(entry => entry.GetProperty("name").GetString() == "Invert Colors");
+        var id = invert.GetProperty("id").GetString();
+        Assert.Empty((await ToolValueAsync(bridge, "list_effects", new { pluginId = "nonexistent.test.package" })).EnumerateArray());
+        await ToolValueAsync(bridge, "draw_gradient", new
+        {
+            start = new { x = 8, y = 8 }, end = new { x = 9, y = 8 },
+            mode = 3, first = "#FF0000", second = "#0000FF",
+        });
+        var far = await ToolValueAsync(bridge, "sample_pixel", new { x = 28, y = 12 });
+        Assert.Equal("#FF0000FF", far.GetProperty("color").GetString());
+        await ToolValueAsync(bridge, "apply_effect", new { effect = id, values = Array.Empty<double>() });
+        var inverted = await ToolValueAsync(bridge, "sample_pixel", new { x = 28, y = 12 });
+        Assert.Equal("#FFFFFF00", inverted.GetProperty("color").GetString());
+        var advanced = await ToolValueAsync(bridge, "set_adjustment", new { effect = id, create = true });
+        Assert.Equal(1, advanced.GetProperty("index").GetInt32());
+    }
+
+    [AvaloniaFact]
     public async Task Save_And_Open_Ora_In_A_Temp_Folder_Round_Trips_Through_Tools()
     {
         McpBridgeLaunch launch = RequireBridge();

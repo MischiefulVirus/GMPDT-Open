@@ -33,8 +33,11 @@ namespace PaintClone
         {
             if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("Arguments must be an object.");
             if (command == "get_state") return AutomationState();
-            if (command == "list_effects") return AutomationEffects();
+            if (command == "list_effects") return AutomationEffects(args);
             if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
+            if (TryExecuteAutomationLibraries(command, args, out var libraryResult)) return libraryResult;
+            if (TryExecuteAutomationWorkflow(command, args, out var workflowResult)) return workflowResult;
+            if (TryExecuteAutomationLayerStudio(command, args, out var studioResult)) return studioResult;
             if (HasCanvasDraft && command is not ("get_preview" or "sample_pixel" or "finish_edit" or
                 "cancel_edit" or "set_placement" or "update_text" or "close_tab"))
                 throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
@@ -101,10 +104,13 @@ namespace PaintClone
                     string blend = String(args, "blend", layer.Blend.ToString());
                     if (!Enum.TryParse<BlendMode>(blend, true, out var mode) || !Enum.IsDefined(mode))
                         throw new ArgumentException("Unknown layer blend mode.");
+                    bool alphaLock = Boolean(args, "alphaLock", layer.Settings.AlphaLock);
+                    bool clipped = doc.Cur > 0 && Boolean(args, "clipped", layer.Settings.Clipped);
                     layer.Name = name;
                     layer.Opacity = opacity;
                     layer.Visible = visible;
                     layer.Blend = mode;
+                    layer.Settings = layer.Settings with { AlphaLock = alphaLock, Clipped = clipped };
                     doc.Commit("Layer Properties", false);
                     RefreshAutomationUi();
                     return new { index = doc.Cur };
@@ -166,21 +172,27 @@ namespace PaintClone
             layers = doc?.Layers.Select((layer, index) => new
             {
                 index, name = layer.Name, visible = layer.Visible, opacity = layer.Opacity,
-                blend = layer.Blend.ToString(), active = index == doc.Cur
+                blend = layer.Blend.ToString(), active = index == doc.Cur,
+                alphaLock = layer.Settings.AlphaLock, clipped = layer.Settings.Clipped,
+                folder = layer.Settings.FolderName, text = layer.Settings.Text?.Content,
+                vector = layer.Settings.Shape != null, adjustment = layer.Settings.Adjustment?.Effect,
+                layerEffect = layer.Settings.LayerEffect?.Effect
             }).ToArray(),
             history = doc?.Hist.Select(snapshot => snapshot.Name).ToArray(),
             historyIndex = doc?.HI
         };
 
-        private object AutomationEffects() => Fx.Adjust.Concat(Fx.Effects)
-            .Where(effect => effect.Run != null)
+        private object AutomationEffects(JsonElement args) => Fx.AllEffects
+            .Where(effect => effect.Run != null &&
+                (!args.TryGetProperty("pluginId", out var pluginId) || effect.PluginPackageId == pluginId.GetString()))
             .Select(effect => new
             {
-                id = effect.Name, name = effect.Name, category = effect.Cat,
+                id = effect.Key, name = effect.Name, category = effect.Cat, pluginId = effect.PluginPackageId,
+                description = effect.Description, kind = effect.PluginKind, supportsLiveLayers = effect.SupportsLiveLayers,
                 parameters = effect.Ps.Select(parameter => new
                 {
                     name = parameter.Name, min = parameter.Min, max = parameter.Max,
-                    defaultValue = parameter.Def,
+                    defaultValue = EffectParameter(parameter).Def,
                     kind = parameter.Color ? "color" : parameter.Choices != null ? "choice" : parameter.Int ? "integer" : "number",
                     choices = parameter.Choices
                 }).ToArray()
@@ -257,87 +269,23 @@ namespace PaintClone
 
         private object AutomationGradient(JsonElement args)
         {
-            var start = PositionOf(args.GetProperty("start"));
-            var end = PositionOf(args.GetProperty("end"));
-            var first = SD.Color.FromArgb(ColorValue(args, "first", unchecked((int)0xFF000000)));
-            var second = SD.Color.FromArgb(ColorValue(args, "second", unchecked((int)0xFFFFFFFF)));
-            if (start.X == end.X && start.Y == end.Y) throw new ArgumentException("Start and end must differ.");
-            int[] original = doc.Mask != null ? Px.Get(doc.Active.Bmp) : null;
-            using (var g = SD.Graphics.FromImage(doc.Active.Bmp))
-            {
-                Gmpdt.Drawing.GradientPainter.Fill(g, new SD.Rectangle(0, 0, doc.W, doc.H), first, second,
-                    (float)(Math.Atan2(end.Y - start.Y, end.X - start.X) * 180 / Math.PI));
-            }
-            if (original != null)
-                Px.Set(doc.Active.Bmp, doc.ApplyMask(original, Px.Get(doc.Active.Bmp)));
-            doc.Commit("Gradient");
+            GradientRaster.Commit(doc, PositionOf(args.GetProperty("start")), PositionOf(args.GetProperty("end")),
+                Integer(args, "mode", 0, 3, GradientModeIndex),
+                ColorValue(args, "first", primary.ToArgb()), ColorValue(args, "second", secondary.ToArgb()));
             return new { ok = true };
         }
 
         private object AutomationApplyEffect(JsonElement args)
         {
-            string requested = String(args, "effect");
-            var effect = Fx.Adjust.Concat(Fx.Effects).FirstOrDefault(candidate =>
-                candidate.Run != null &&
-                (string.Equals(candidate.Name, requested, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(candidate.Cat + ": " + candidate.Name, requested, StringComparison.OrdinalIgnoreCase)));
-            if (effect == null) throw new ArgumentException("Unknown effect: " + requested);
-
-            var values = effect.Ps.Select(parameter => parameter.Def).ToArray();
-            if (args.TryGetProperty("values", out var valuesElement) && valuesElement.ValueKind == JsonValueKind.Array)
-            {
-                int index = 0;
-                foreach (var item in valuesElement.EnumerateArray())
-                {
-                    if (index >= values.Length) break;
-                    values[index] = ParameterValue(effect.Ps[index], item);
-                    index++;
-                }
-            }
-            if (args.TryGetProperty("parameters", out var parameters) && parameters.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var property in parameters.EnumerateObject())
-                {
-                    int index = Array.FindIndex(effect.Ps, parameter =>
-                        string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase));
-                    if (index < 0) throw new ArgumentException("Unknown parameter: " + property.Name);
-                    values[index] = ParameterValue(effect.Ps[index], property.Value);
-                }
-            }
-
-            int[] source = Px.Get(doc.Active.Bmp);
-            int[] result = effect.Run(source, doc.W, doc.H, values)
+            if (doc.Active.Settings.Adjustment != null)
+                throw new InvalidOperationException("Select a raster layer.");
+            var settings = ReadAutomationEffectSettings(args, requireLive: false);
+            var effect = settings.Resolve();
+            var result = Fx.RenderEffect(effect, Px.Get(doc.Active.Bmp), doc.W, doc.H, settings.Values, doc.Mask, default)
                 ?? throw new InvalidOperationException("The effect did not return any pixels.");
-            if (doc.Mask != null) result = doc.ApplyMask(source, result);
             Px.Set(doc.Active.Bmp, result);
             doc.Commit(effect.Name);
-            return new { effect = effect.Name, id = effect.Name };
-        }
-
-        private static double ParameterValue(Param parameter, JsonElement value)
-        {
-            if (value.ValueKind == JsonValueKind.Number) return value.GetDouble();
-            if (value.ValueKind != JsonValueKind.String) throw new ArgumentException("Parameter values must be numbers or strings.");
-            string text = value.GetString();
-            if (parameter.Color)
-            {
-                string hex = text.TrimStart('#');
-                if (!uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out uint argb))
-                    throw new ArgumentException("Colors must be #RRGGBB or #AARRGGBB.");
-                if (hex.Length == 6) argb |= 0xFF000000;
-                return unchecked((int)argb);
-            }
-            if (parameter.Choices != null)
-            {
-                int index = Array.FindIndex(parameter.Choices, choice =>
-                    string.Equals(choice, text, StringComparison.OrdinalIgnoreCase));
-                if (index < 0) throw new ArgumentException($"{parameter.Name} must be one of: {string.Join(", ", parameter.Choices)}");
-                return index;
-            }
-            if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out double parsed))
-                throw new ArgumentException(parameter.Name + " must be a number.");
-            return parsed;
+            return new { effect = effect.Name, id = effect.Key };
         }
 
         private object AutomationSave(JsonElement args)
