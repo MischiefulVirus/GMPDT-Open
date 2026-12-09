@@ -268,6 +268,9 @@ namespace PaintClone
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
             this.FindControl<StackPanel>("CanvasEditActions").IsVisible = (tool == PaintTool.Gradient || IsShapeTool);
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
+            this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket;
+            this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
+            this.FindControl<StackPanel>("SamplingOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.ColorPicker;
             var brushPane = this.FindControl<Control>("BrushPane");
             if (brushPane != null) brushPane.IsVisible = tool == PaintTool.Brush;
             view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
@@ -277,6 +280,26 @@ namespace PaintClone
         }
 
         private bool HasWidthOptions => IsShapeTool || tool is PaintTool.Brush or PaintTool.Eraser;
+
+        private bool IsSelectionTool => tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
+
+        private int FloodTolerance =>
+            this.FindControl<NumericUpDown>("Tolerance")?.Value is decimal value
+                ? (int)Math.Clamp(value, 0m, 100m)
+                : 50;
+
+        private bool FloodContiguous => this.FindControl<ComboBox>("ContiguousMode")?.SelectedIndex != 1;
+
+        private bool SampleImage => this.FindControl<ComboBox>("SamplingMode")?.SelectedIndex == 1;
+
+        private SelMode SelectionOption
+        {
+            get
+            {
+                int index = this.FindControl<ComboBox>("SelectionMode")?.SelectedIndex ?? 0;
+                return (SelMode)Math.Clamp(index, 0, 4);
+            }
+        }
 
         private void OnSizeChanged(object sender, NumericUpDownValueChangedEventArgs e)
         {
@@ -622,17 +645,18 @@ namespace PaintClone
 
         private void FloodFill(SD.PointF at)
         {
-            int x = Math.Clamp((int)at.X, 0, doc.W - 1), y = Math.Clamp((int)at.Y, 0, doc.H - 1);
-            var pixels = Px.Get(doc.Active.Bmp);
-            var region = Px.Flood(pixels, doc.W, doc.H, x, y, 0, true);
+            int x = Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1), y = Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1);
+            var original = Px.Get(doc.Active.Bmp);
+            var pixels = (int[])original.Clone();
+            var region = Px.Flood(original, doc.W, doc.H, x, y, FloodTolerance, FloodContiguous);
             int color = SColor.FromArgb((int)Math.Round(255 * opacity), primary.R, primary.G, primary.B).ToArgb();
             for (int i = 0; i < pixels.Length; i++)
             {
                 if (region[i] == 0) continue;
-                if (doc.Mask != null && doc.Mask[i] == 0) continue;
-                pixels[i] = Px.Over(pixels[i], color);
+                pixels[i] = Px.Over(original[i], color);
             }
             Px.Set(doc.Active.Bmp, pixels);
+            doc.ClipRestore(original, new SD.Rectangle(0, 0, doc.W, doc.H));
             doc.Touch();
             doc.Commit("Paint Bucket");
             view.Refresh();
@@ -640,8 +664,7 @@ namespace PaintClone
 
         private void SampleColor(SD.PointF at)
         {
-            var composite = doc.Composite();
-            var pixels = Px.Get(composite);
+            var pixels = Px.Get(SampleImage ? doc.Composite() : doc.Active.Bmp);
             int index = Math.Clamp((int)at.Y, 0, doc.H - 1) * doc.W + Math.Clamp((int)at.X, 0, doc.W - 1);
             int pixel = pixels[index];
             primary = SColor.FromArgb(255, (pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
@@ -652,7 +675,7 @@ namespace PaintClone
         {
             selecting = true;
             selectionStart = at;
-            selectionMode = SelMode.Replace;
+            selectionMode = SelectionOption;
             if (modifiers.HasFlag(KeyModifiers.Control)) selectionMode = SelMode.Add;
             if (modifiers.HasFlag(KeyModifiers.Alt)) selectionMode = SelMode.Subtract;
             if (rightButton) selectionMode = SelMode.Subtract;
@@ -676,8 +699,8 @@ namespace PaintClone
             var seed = new SD.Point(
                 Math.Clamp((int)Math.Floor(at.X), 0, doc.W - 1),
                 Math.Clamp((int)Math.Floor(at.Y), 0, doc.H - 1));
-            var mask = SelectionGestures.CreateWandMask(doc, seed, tolerance: 50, contiguous: true, sampleAllLayers: false);
-            var mode = SelMode.Replace;
+            var mask = SelectionGestures.CreateWandMask(doc, seed, FloodTolerance, FloodContiguous, SampleImage);
+            var mode = SelectionOption;
             if (modifiers.HasFlag(KeyModifiers.Control)) mode = SelMode.Add;
             if (modifiers.HasFlag(KeyModifiers.Alt)) mode = SelMode.Subtract;
             doc.SetSelection(mask, mode);

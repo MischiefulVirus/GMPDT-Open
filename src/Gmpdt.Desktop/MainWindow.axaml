@@ -188,6 +188,39 @@
             <ComboBoxItem Content="Radial" />
           </ComboBox>
         </StackPanel>
+        <StackPanel x:Name="ToleranceOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <TextBlock Text="Tolerance:" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="Tolerance" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
+                         Minimum="0" Maximum="100" Value="50" Increment="1" FormatString="0"
+                         ClipValueToMinMax="True" VerticalAlignment="Center"
+                         AutomationProperties.Name="Tolerance" />
+          <ComboBox x:Name="ContiguousMode" Width="90" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    AutomationProperties.Name="Contiguous mode">
+            <ComboBoxItem Content="Contiguous" />
+            <ComboBoxItem Content="Global" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="SelectionModeOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <TextBlock Text="Mode:" VerticalAlignment="Center" />
+          <ComboBox x:Name="SelectionMode" Width="100" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    AutomationProperties.Name="Selection mode">
+            <ComboBoxItem Content="Replace" />
+            <ComboBoxItem Content="Union (+)" />
+            <ComboBoxItem Content="Exclude (-)" />
+            <ComboBoxItem Content="Intersect" />
+            <ComboBoxItem Content="Invert (xor)" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="SamplingOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <ComboBox x:Name="SamplingMode" Width="110" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
+                    AutomationProperties.Name="Sampling">
+            <ComboBoxItem Content="Layer sampling" />
+            <ComboBoxItem Content="Image sampling" />
+          </ComboBox>
+        </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">
           <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
           <TextBlock Text="Brush size" VerticalAlignment="Center" />

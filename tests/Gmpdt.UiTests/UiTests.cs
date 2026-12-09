@@ -458,7 +458,7 @@ public class UiTests
         Assert.NotNull(pane);
         Assert.NotNull(list);
         Assert.True(pane.IsVisible);
-        Assert.Equal(new[] { "Round", "Soft Airbrush", "Hard Overlay Glaze" },
+        Assert.Equal(BrushPreset.Builtins.TakeWhile(preset => preset.Name != "Watercolor").Select(preset => preset.Name),
             list.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName));
         Assert.Equal(220, pane.Bounds.Width);
         Assert.All(list.Items.OfType<ListBoxItem>(), item =>

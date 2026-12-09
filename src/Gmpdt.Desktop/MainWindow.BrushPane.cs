@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
 namespace PaintClone
@@ -12,44 +14,142 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private BrushPreset brushPreset = BrushPreset.Builtins[0];
-        private static readonly BrushPreset[] PanePresets = BrushPreset.Builtins
-            .Where(p => p.Name is "Round" or "Soft Airbrush" or "Hard Overlay Glaze").ToArray();
+        // The Windows reference splits the builtin library into "Digital illustration" and
+        // "Other brushes" at Watercolor; keep the same boundary and source order.
+        private static readonly int OtherBrushesStart =
+            Array.FindIndex(BrushPreset.Builtins, preset => preset.Name == "Watercolor");
+        private static readonly BrushPreset[] DigitalIllustrationPresets =
+            BrushPreset.Builtins.Take(OtherBrushesStart).ToArray();
+        private static readonly BrushPreset[] OtherBrushPresets =
+            BrushPreset.Builtins.Skip(OtherBrushesStart).ToArray();
+
+        private readonly Dictionary<BrushPreset, Bitmap> brushPreviews = new();
+        private ComboBox brushCollectionBox;
+        private bool syncingBrushList;
 
         private void InitializeBrushPane()
         {
             var list = this.FindControl<ListBox>("BrushPaneList");
             if (list == null) return;
-            var previews = new Bitmap[PanePresets.Length];
-            for (int i = 0; i < PanePresets.Length; i++)
-            {
-                var preset = PanePresets[i];
-                using var swatch = BrushPresetRaster.RenderPreview(preset);
-                var preview = previews[i] = CreateThumbnail(swatch, 185, 24);
-                var row = new DockPanel { Height = 46, Margin = new Thickness(5, 0, 2, 0) };
-                var label = new TextBlock { Text = preset.Name, FontSize = 11, Margin = new Thickness(0, 1, 0, 1) };
-                DockPanel.SetDock(label, Dock.Top);
-                row.Children.Add(label);
-                row.Children.Add(new Image { Source = preview, Width = 185, Height = 24,
-                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top });
-                var item = new ListBoxItem { Content = row };
-                AutomationProperties.SetName(item, preset.Name);
-                list.Items.Add(item);
-            }
+
+            InstallBrushCollectionSwitch();
+
             Closed += (_, _) =>
             {
-                foreach (var preview in previews) preview?.Dispose();
+                foreach (var preview in brushPreviews.Values) preview?.Dispose();
+                brushPreviews.Clear();
             };
-            list.SelectedIndex = Math.Max(0, Array.IndexOf(PanePresets, brushPreset));
+
+            RebuildBrushList(list);
+        }
+
+        // Replaces the static "Digital illustration" caption with the original collection
+        // switch, keeping its DockPanel.Top slot and blocky border styling.
+        private void InstallBrushCollectionSwitch()
+        {
+            var pane = this.FindControl<DockPanel>("BrushPane");
+            var placeholder = pane?.Children.OfType<Border>()
+                .FirstOrDefault(border => border.Child is TextBlock { Text: "Digital illustration" });
+
+            var combo = new ComboBox
+            {
+                Background = new SolidColorBrush(Color.Parse("#000000")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#9A9A9A")),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(2, 0, 6, 0),
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            AutomationProperties.SetName(combo, "Brush collection");
+            combo.Items.Add("Digital illustration");
+            combo.Items.Add("Other brushes");
+            combo.SelectedIndex = 0;
+            DockPanel.SetDock(combo, Dock.Top);
+            combo.SelectionChanged += OnBrushCollectionChanged;
+            brushCollectionBox = combo;
+
+            if (pane == null) return;
+            if (placeholder != null)
+            {
+                int index = pane.Children.IndexOf(placeholder);
+                pane.Children.RemoveAt(index);
+                pane.Children.Insert(index, combo);
+            }
+            else
+            {
+                pane.Children.Insert(Math.Min(1, pane.Children.Count), combo);
+            }
+        }
+
+        private void OnBrushCollectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncingBrushList) return;
+            RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
+        }
+
+        private void RebuildBrushList(ListBox list)
+        {
+            if (list == null) return;
+            var presets = brushCollectionBox?.SelectedIndex == 1 ? OtherBrushPresets : DigitalIllustrationPresets;
+
+            // Repopulating while a preset is selected must not load brush defaults again:
+            // track selection through the Tag and suppress the SelectionChanged handler.
+            syncingBrushList = true;
+            try
+            {
+                list.Items.Clear();
+                foreach (var preset in presets)
+                    list.Items.Add(CreateBrushRow(preset));
+                list.SelectedIndex = Array.IndexOf(presets, brushPreset);
+            }
+            finally { syncingBrushList = false; }
+
+            UpdateBrushDetails();
+        }
+
+        private ListBoxItem CreateBrushRow(BrushPreset preset)
+        {
+            var row = new DockPanel { Height = 48, Margin = new Thickness(5, 0, 2, 0) };
+            var label = new TextBlock { Text = preset.Name, FontSize = 11, Margin = new Thickness(0, 1, 0, 1) };
+            DockPanel.SetDock(label, Dock.Top);
+            row.Children.Add(label);
+            row.Children.Add(new Image
+            {
+                Source = GetBrushPreview(preset), Width = 185, Height = 24,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            });
+            var item = new ListBoxItem { Content = row, Tag = preset };
+            AutomationProperties.SetName(item, preset.Name);
+            return item;
+        }
+
+        private Bitmap GetBrushPreview(BrushPreset preset)
+        {
+            if (brushPreviews.TryGetValue(preset, out var cached)) return cached;
+            using var swatch = BrushPresetRaster.RenderPreview(preset);
+            var preview = CreateThumbnail(swatch, 185, 24);
+            brushPreviews[preset] = preview;
+            return preview;
+        }
+
+        private void UpdateBrushDetails()
+        {
+            var details = this.FindControl<TextBlock>("BrushPaneDetails");
+            if (details == null) return;
+            details.Text = $"{brushPreset.Name}\nTaper {brushPreset.Taper:P0}  ·  Opacity {brushPreset.Opacity:P0}" +
+                "\nStabilization: not applied";
+            ToolTip.SetTip(details,
+                "Previews use the Linux brush engine. Stroke stabilization from the Windows presets is not applied here.");
         }
 
         private void OnBrushPresetSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            int index = (sender as ListBox)?.SelectedIndex ?? -1;
-            if (index < 0 || index >= PanePresets.Length) return;
-            brushPreset = PanePresets[index];
-            this.FindControl<TextBlock>("BrushPaneDetails").Text =
-                $"{brushPreset.Name}\nTaper {brushPreset.Taper:P0}  ·  Stabilization {brushPreset.Stabilization:P0}";
-            OnBrushPresetSelected(brushPreset);
+            if (syncingBrushList) return;
+            if ((sender as ListBox)?.SelectedItem is not ListBoxItem { Tag: BrushPreset preset }) return;
+            brushPreset = preset;
+            UpdateBrushDetails();
+            OnBrushPresetSelected(preset);
         }
     }
 }
