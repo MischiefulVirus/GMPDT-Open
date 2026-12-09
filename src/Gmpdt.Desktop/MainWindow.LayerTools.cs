@@ -6,6 +6,9 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
+        private void OnPickLayerTool(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            SelectTool((int)PaintTool.PickLayer);
+
         private void PickLayerAt(SD.PointF at)
         {
             FinishCanvasDraft();

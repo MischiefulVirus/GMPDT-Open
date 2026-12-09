@@ -122,6 +122,14 @@
         <MenuItem Header="Select _All" InputGesture="Ctrl+A" Click="OnSelectAll" />
         <MenuItem Header="_Deselect All" InputGesture="Ctrl+D" Click="OnDeselect" />
         <MenuItem Header="_Invert Selection" InputGesture="Ctrl+I" Click="OnInvertSelection" />
+        <MenuItem Header="Illustration _selection">
+          <MenuItem Header="Color Range…" Click="OnSelectColorRange" />
+          <MenuItem Header="Expand Selection…" Click="OnExpandSelection" />
+          <MenuItem Header="Contract Selection…" Click="OnContractSelection" />
+          <MenuItem Header="Fill Enclosed Areas" Click="OnFillEnclosedAreas" />
+          <MenuItem Header="Erase Enclosed Areas" Click="OnEraseEnclosedAreas" />
+          <MenuItem Header="Selection Brush" Click="OnSelectionBrushTool" />
+        </MenuItem>
       </MenuItem>
       <MenuItem Header="_View">
         <MenuItem Header="Zoom _In" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
@@ -134,6 +142,11 @@
         <MenuItem x:Name="WorkspacePanelsMenu" Header="Show _Workspace Panels" InputGesture="F6"
                   ToggleType="CheckBox" IsChecked="True" Click="OnToggleWorkspacePanels" />
         <MenuItem Header="Open _Reference Image…" Click="OnOpenReferenceImage" />
+        <MenuItem Header="_Drawing ruler">
+          <MenuItem Header="_Configure Ruler…" Click="OnConfigureRuler" />
+          <MenuItem Header="_Set Ruler Anchor on Canvas" Click="OnSelectRulerAnchor" />
+          <MenuItem Header="C_lear Ruler" Click="OnClearRuler" />
+        </MenuItem>
       </MenuItem>
       <MenuItem Header="_Image">
         <MenuItem Header="_Crop to Selection" InputGesture="Ctrl+Shift+X" Click="OnCropSelection" />
@@ -161,9 +174,17 @@
         <MenuItem Header="Move Layer _Up" Click="OnLayerUp" />
         <MenuItem Header="Move Layer _Down" Click="OnLayerDown" />
         <MenuItem x:Name="LayerPropertiesMenu" Header="Layer _Properties…" InputGesture="F4" Click="OnLayerProperties" />
+        <MenuItem Header="Illustration _layers">
+          <MenuItem Header="Edit _Text Layer…" Click="OnEditTextLayer" />
+          <MenuItem Header="_Pick Layer from Canvas" Click="OnPickLayerTool" />
+        </MenuItem>
       </MenuItem>
       <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
-      <MenuItem x:Name="EffectsMenu" Header="Effe_cts" />
+      <MenuItem x:Name="EffectsMenu" Header="Effe_cts">
+        <MenuItem x:Name="RepeatEffectMenu" Header="Repeat Last Effect" InputGesture="Ctrl+F"
+                  Click="OnRepeatLastEffect" />
+        <Separator />
+      </MenuItem>
       <MenuItem Header="_Help">
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>
@@ -238,7 +259,7 @@
         </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">
           <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
-          <TextBlock Text="Brush size" VerticalAlignment="Center" />
+          <TextBlock x:Name="BrushWidthLabel" Text="Brush size" VerticalAlignment="Center" />
           <NumericUpDown x:Name="BrushSize" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
                          Minimum="0.25" Maximum="500" Value="4" Increment="1" FormatString="0.00"
                          ClipValueToMinMax="True" ValueChanged="OnSizeChanged" VerticalAlignment="Center"
@@ -255,11 +276,19 @@
                         ToolTip.Tip="Smooth stroke (preset stabilization)" AutomationProperties.Name="Smooth stroke">
             <TextBlock Text="Smooth" FontSize="10" />
           </ToggleButton>
-          <Button Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
+          <Button x:Name="BrushSizeDecrease" Classes="workspaceAction" Width="22" Content="−" Click="OnDecreaseBrushSize"
                   ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
-          <Button Classes="workspaceAction" Width="22" Content="+" Click="OnIncreaseBrushSize"
+          <Button x:Name="BrushSizeIncrease" Classes="workspaceAction" Width="22" Content="+" Click="OnIncreaseBrushSize"
                   ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
         </StackPanel>
+        <StackPanel x:Name="RetouchOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
+          <TextBlock Text="Strength %" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="RetouchStrength" Width="65" Height="26" MinHeight="26" Padding="4,0"
+                         Minimum="0" Maximum="100" Value="60" Increment="1" FormatString="0"
+                         ClipValueToMinMax="True" AutomationProperties.Name="Strength %" />
+        </StackPanel>
+        <ContentControl x:Name="RecolorOptionsHost" IsVisible="False" />
+        <ContentControl x:Name="TextOptionsHost" IsVisible="False" />
         <StackPanel x:Name="LineOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
           <ComboBox x:Name="ShapePreset" Width="154" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     SelectionChanged="OnShapePresetChanged" AutomationProperties.Name="Shape preset">

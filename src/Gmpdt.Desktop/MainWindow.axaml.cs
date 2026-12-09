@@ -15,27 +15,26 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, MoveSelectedPixels, MoveSelection, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan, PickLayer, EraserBucket }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, MoveSelectedPixels, MoveSelection, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan, PickLayer, EraserBucket, Smudge, BlurBrush, LiquifyPush, LassoFill, LassoEraser, SelectionBrush, CloneStamp, Text,
+        FreeformShape, Triangle, Diamond, Pentagon, Hexagon, Star, Octagon, Arrow, Cross,
+        Trapezoid, Parallelogram, RightTriangle, Heptagon, ThreePointStar, FourPointStar, SixPointStar,
+        NotchedArrow, PentagonArrow, ChevronArrow, RectangularCallout, RoundedCallout, EllipseCallout,
+        CloudCallout, LightningBolt, CheckMark, Multiply, Gear, Heart, Recolor, RulerAnchor }
 
     public sealed partial class MainWindow : Window
     {
-        private static readonly PaintTool[] ToolValues =
-        {
-            PaintTool.Brush, PaintTool.Eraser, PaintTool.Pencil, PaintTool.PaintBucket,
-            PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
-            PaintTool.MoveSelectedPixels, PaintTool.MoveSelection,
-            PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
-            PaintTool.Zoom, PaintTool.Pan, PaintTool.PickLayer, PaintTool.EraserBucket,
-        };
+        private static readonly PaintTool[] ToolValues = Enum.GetValues<PaintTool>();
 
-        private static readonly string[] ToolNames =
+        private static readonly string[] ToolNames = new[]
         {
             "Paintbrush", "Eraser", "Pencil", "Paint Bucket",
             "Color Picker", "Rectangle Select", "Ellipse Select", "Lasso Select", "Magic Wand",
             "Move Selected Pixels", "Move Selection",
             "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
             "Zoom", "Pan", "Pick Layer", "Eraser Bucket",
-        };
+            "Smudge Brush", "Blur Brush", "Liquify Push", "Lasso Fill",
+            "Lasso Eraser", "Selection Brush", "Clone Stamp", "Text",
+        }.Concat(OriginalShapeGeometry.Names.Skip(4)).Concat(new[] { "Recolor", "Ruler Anchor" }).ToArray();
 
         private static readonly PaintTool[] SelectionTools =
         {
@@ -66,6 +65,9 @@ namespace PaintClone
         private int[] strokeOriginal;
         private Layer strokeLayer;
         private BrushPresetRaster brushRaster;
+        private DrawingRulerStroke strokeRuler;
+        private BrushPresetRaster[] rulerBrushRasters;
+        private SD.PointF[] eraserPassPoints;
         private double brushHardness = 75;
 
         private bool panning;
@@ -82,12 +84,20 @@ namespace PaintClone
         {
             InitializeComponent();
             view = this.FindControl<DocumentView>("View");
+            view.RenderRulerGuide = DrawRulerGuide;
             InitializeBrushPane();
+            InitializeTextTool();
+            var shapePresets = this.FindControl<ComboBox>("ShapePreset");
+            foreach (var name in OriginalShapeGeometry.Names.Skip(4))
+                shapePresets.Items.Add(new ComboBoxItem { Content = name });
 
             InitializeWorkspace();
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
+            var repeatMenu = this.FindControl<MenuItem>("RepeatEffectMenu");
+            SyncRepeatEffectMenu(repeatMenu);
+            RepeatEffectStateChanged += () => SyncRepeatEffectMenu(repeatMenu);
             UpdateSwatches();
             UpdateBrushSize();
 
@@ -95,8 +105,10 @@ namespace PaintClone
             view.PointerMoved += OnViewPointerMoved;
             view.PointerReleased += OnViewPointerReleased;
             view.PointerWheelChanged += OnViewWheel;
-            view.PointerCaptureLost += (_, _) =>
+            view.PointerCaptureLost += (_, capture) =>
             {
+                CancelAreaPainting(capture.Pointer);
+                ReleaseTextPointerCapture();
                 if (gradient != null) gradient.Pointer = null;
                 if (placement != null) placement.Pointer = null;
                 if (selectionTransform != null) selectionTransform.Pointer = null;
@@ -107,6 +119,7 @@ namespace PaintClone
             {
                 if (placement != null) RefreshPlacementPreview();
                 else if (selectionTransform != null) RefreshSelectionTransformPreview();
+                else if (HasTextDraft) RefreshTextDraft();
                 else CancelCanvasDraft();
             };
 
@@ -123,6 +136,7 @@ namespace PaintClone
                 view.Focus();
                 UpdateStatus();
             };
+            Deactivated += (_, _) => CancelAreaPainting();
             Closing += OnEditorClosing;
 
             AddDocument(new Document(800, 600, true));
@@ -250,6 +264,7 @@ namespace PaintClone
             this.FindControl<TextBox>("PrimaryHex").Text = $"#{primary.R:X2}{primary.G:X2}{primary.B:X2}";
             RefreshGradientPreview();
             RefreshShapePreview();
+            RefreshTextDraft();
         }
 
         private static IBrush ToBrush(SColor color) =>
@@ -266,15 +281,34 @@ namespace PaintClone
         {
             if (syncing) return;
             if (this.FindControl<ListBox>("ToolBox").SelectedItem is not ListBoxItem { Tag: int index }) return;
+            ActivateWorkspaceTool(index);
+        }
+
+        private void ActivateWorkspaceTool(int index)
+        {
             if (tool != ToolValues[index])
             {
+                CancelAreaPainting();
+                FinishRetouch();
+                FinishRecolor();
+                FinishCloneStamp();
                 CancelSelectionGesture();
                 FinishCanvasDraft();
             }
             tool = ToolValues[index];
             this.FindControl<TextBlock>("CurrentTool").Text = ToolNames[index];
             this.FindControl<Image>("CurrentToolIcon").Source = workspaceIcons[ToolNames[index]];
-            this.FindControl<StackPanel>("BrushOptions").IsVisible = HasWidthOptions;
+            bool hasAntialias = HasWidthOptions || tool is PaintTool.LassoFill or PaintTool.LassoEraser;
+            this.FindControl<StackPanel>("BrushOptions").IsVisible = hasAntialias;
+            this.FindControl<TextBlock>("BrushWidthLabel").IsVisible = HasWidthOptions;
+            this.FindControl<NumericUpDown>("BrushSize").IsVisible = HasWidthOptions;
+            this.FindControl<Button>("BrushSizeDecrease").IsVisible = HasWidthOptions;
+            this.FindControl<Button>("BrushSizeIncrease").IsVisible = HasWidthOptions;
+            this.FindControl<StackPanel>("RetouchOptions").IsVisible = IsRetouchTool;
+            UpdateTextToolVisibility();
+            SetRecolorOptionsVisible(tool == PaintTool.Recolor);
+            view.CloneSource = tool == PaintTool.CloneStamp ? CloneStampSource : null;
+            view.Cursor = tool == PaintTool.Text ? new Cursor(StandardCursorType.Ibeam) : null;
             this.FindControl<ToggleButton>("BrushSmoothing").IsVisible = tool == PaintTool.Brush;
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
             this.FindControl<StackPanel>("LineOptions").IsVisible = IsShapeTool;
@@ -283,18 +317,19 @@ namespace PaintClone
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
             SyncCanvasEditActions();
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
-            this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket or PaintTool.EraserBucket;
+            this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket or PaintTool.EraserBucket or PaintTool.Recolor;
             this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
             this.FindControl<StackPanel>("SamplingOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.ColorPicker;
             var brushPane = this.FindControl<Control>("BrushPane");
-            if (brushPane != null) brushPane.IsVisible = tool == PaintTool.Brush;
-            view.ShowBrushCursor = tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket;
+            if (brushPane != null) brushPane.IsVisible = tool is PaintTool.Brush or PaintTool.Recolor;
+            view.ShowBrushCursor = IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.Pencil or PaintTool.PaintBucket or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
             view.RefreshCursor();
             UpdateStatus();
             if (IsVisible) view.Focus();
         }
 
-        private bool HasWidthOptions => IsShapeTool || tool is PaintTool.Brush or PaintTool.Eraser;
+        private bool IsRetouchTool => tool is PaintTool.Smudge or PaintTool.BlurBrush or PaintTool.LiquifyPush;
+        private bool HasWidthOptions => IsShapeTool || IsRetouchTool || tool is PaintTool.Brush or PaintTool.Eraser or PaintTool.SelectionBrush or PaintTool.CloneStamp or PaintTool.Recolor;
 
         private bool IsSelectionTool => tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
 
@@ -340,6 +375,7 @@ namespace PaintClone
         private void OnBrushAntialiasClick(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             RefreshShapePreview();
+            RefreshTextDraft();
             view.Focus();
         }
 
@@ -394,7 +430,7 @@ namespace PaintClone
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
-                if (placement == null && selectionTransform == null) CancelCanvasDraft();
+                if (placement == null && selectionTransform == null && !HasTextDraft) CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
@@ -418,8 +454,13 @@ namespace PaintClone
                     return;
                 }
             }
+            if (HasTextDraft && HandleTextPointerPressed(e))
+            {
+                e.Handled = true;
+                return;
+            }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
-            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool || tool is PaintTool.PickLayer or PaintTool.EraserBucket) &&
+            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool || IsAreaPaintingTool || IsRetouchTool || tool is PaintTool.PickLayer or PaintTool.EraserBucket or PaintTool.CloneStamp or PaintTool.Text or PaintTool.Recolor or PaintTool.RulerAnchor) &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             bool pencilRight = tool == PaintTool.Pencil &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
@@ -434,14 +475,13 @@ namespace PaintClone
             view.Focus();
             e.Handled = true;
 
+            if (IsShapeTool)
+            {
+                BeginShape(e, at, rightEdit);
+                return;
+            }
             switch (tool)
             {
-                case PaintTool.Rectangle:
-                case PaintTool.RoundedRectangle:
-                case PaintTool.Ellipse:
-                case PaintTool.Line:
-                    BeginShape(e, at, rightEdit);
-                    break;
                 case PaintTool.Gradient:
                     BeginGradient(e, at, rightEdit);
                     break;
@@ -460,6 +500,30 @@ namespace PaintClone
                     break;
                 case PaintTool.PaintBucket:
                     FloodFill(at);
+                    break;
+                case PaintTool.LassoFill:
+                case PaintTool.LassoEraser:
+                case PaintTool.SelectionBrush:
+                    BeginAreaPainting(e, at);
+                    break;
+                case PaintTool.Smudge:
+                case PaintTool.BlurBrush:
+                case PaintTool.LiquifyPush:
+                    BeginRetouch(e, at, tool == PaintTool.Smudge ? 0 : tool == PaintTool.BlurBrush ? 1 : 2);
+                    break;
+                case PaintTool.Recolor:
+                    BeginRecolor(e, at);
+                    break;
+                case PaintTool.RulerAnchor:
+                    SetDrawingRulerAnchor(at);
+                    break;
+                case PaintTool.CloneStamp:
+                    BeginCloneStamp(at, e.KeyModifiers.HasFlag(KeyModifiers.Control));
+                    view.CloneSource = CloneStampSource;
+                    view.RefreshCursor();
+                    break;
+                case PaintTool.Text:
+                    BeginTextDraft(at, properties.IsRightButtonPressed);
                     break;
                 case PaintTool.PickLayer:
                     PickLayerAt(at);
@@ -492,6 +556,18 @@ namespace PaintClone
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
             if (doc == null) return;
+            if (MoveTextPointer(e) || MoveAreaPainting(e) || MoveRetouch(e, view.ToImageUnclamped(point)) || MoveRecolor(e, view.ToImageUnclamped(point)))
+            {
+                e.Handled = true;
+                return;
+            }
+            var buttons = e.GetCurrentPoint(view).Properties;
+            if (CloneStampActive && (buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed))
+            {
+                MoveCloneStamp(view.ToImageUnclamped(point));
+                e.Handled = true;
+                return;
+            }
             if (placement != null && placement.Pointer == e.Pointer)
             {
                 MovePlacement(point, e.KeyModifiers);
@@ -522,6 +598,7 @@ namespace PaintClone
                 view.PanY = panOriginY + (point.Y - panStart.Y);
                 if (selectionTransform != null) RefreshSelectionTransformPreview();
                 else if (placement != null) RefreshPlacementPreview();
+                else if (HasTextDraft) RefreshTextDraft();
                 e.Handled = true;
                 return;
             }
@@ -554,6 +631,11 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (ReleaseTextPointer(e) || ReleaseAreaPainting(e) || ReleaseRetouch(e, view.ToImageUnclamped(e.GetPosition(view))) || ReleaseRecolor(e, view.ToImageUnclamped(e.GetPosition(view))))
+            {
+                e.Handled = true;
+                return;
+            }
             if (EndPlacementDrag(e))
             {
                 e.Handled = true;
@@ -592,19 +674,25 @@ namespace PaintClone
             }
             if (painting && brushRaster != null)
                 AddBrushReleasePoint(view.ToImageUnclamped(e.GetPosition(view)));
+            else if (painting && eraserPassPoints != null)
+                PaintRulerEraser(view.ToImageUnclamped(e.GetPosition(view)));
             EndInteractions();
         }
 
         private void EndInteractions()
         {
             if (panning) panning = false;
+            CancelAreaPainting();
+            FinishRetouch();
+            FinishRecolor();
+            FinishCloneStamp();
             if (painting) FinishStroke();
             if (selecting) FinishSelection();
         }
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null)) return;
+            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null && !HasTextDraft)) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -620,6 +708,7 @@ namespace PaintClone
             }
             if (selectionTransform != null) RefreshSelectionTransformPreview();
             else if (placement != null) RefreshPlacementPreview();
+            else if (HasTextDraft) RefreshTextDraft();
             view.RefreshCursor();
             UpdateStatus();
             e.Handled = true;
@@ -633,11 +722,19 @@ namespace PaintClone
             strokeOriginal = doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
             brushFiltered = at;
+            if ((tool is PaintTool.Brush or PaintTool.Eraser) && CurrentDrawingRuler.Kind != RulerKind.Off)
+                strokeRuler = CreateDrawingRulerStroke(at);
             if (tool == PaintTool.Brush)
             {
-                brushRaster = new BrushPresetRaster(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
+                BrushPresetRaster MakeRaster() => new(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true);
-                brushRaster.Add(at);
+                brushRaster = MakeRaster();
+                if (strokeRuler?.Passes > 1)
+                {
+                    rulerBrushRasters = new BrushPresetRaster[strokeRuler.Passes - 1];
+                    for (int i = 0; i < rulerBrushRasters.Length; i++) rulerBrushRasters[i] = MakeRaster();
+                }
+                AddMappedBrushPoint(at);
                 if (doc.Active == strokeLayer) doc.Touch();
                 view.Refresh();
                 return;
@@ -653,6 +750,11 @@ namespace PaintClone
                 : SD.Drawing2D.CompositingMode.SourceOver;
             lastPaint = at;
             if (tool == PaintTool.Pencil) PencilDab(at, at);
+            else if (strokeRuler != null)
+            {
+                eraserPassPoints = new SD.PointF[strokeRuler.Passes];
+                PaintRulerEraser(at, initial: true);
+            }
             else Dab(at);
             view.Refresh();
         }
@@ -666,7 +768,7 @@ namespace PaintClone
                 // then let the release point through unchanged in AddBrushReleasePoint.
                 brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
                     this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
-                brushRaster.Add(brushFiltered);
+                AddMappedBrushPoint(brushFiltered);
                 doc.Touch();
                 view.Refresh();
                 return;
@@ -678,17 +780,57 @@ namespace PaintClone
                 view.Refresh();
                 return;
             }
-            double dx = at.X - lastPaint.X, dy = at.Y - lastPaint.Y;
+            if (eraserPassPoints != null)
+            {
+                brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
+                    this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
+                PaintRulerEraser(brushFiltered);
+                view.Refresh();
+                return;
+            }
+            PaintEraserSegment(lastPaint, at);
+            lastPaint = at;
+            view.Refresh();
+        }
+
+        private void PaintEraserSegment(SD.PointF from, SD.PointF at)
+        {
+            double dx = at.X - from.X, dy = at.Y - from.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             double step = Math.Max(0.5, brushSize * 0.25);
             int count = Math.Max(1, (int)Math.Ceiling(distance / step));
             for (int i = 1; i <= count; i++)
             {
                 float t = i / (float)count;
-                Dab(new SD.PointF(lastPaint.X + (float)(dx * t), lastPaint.Y + (float)(dy * t)));
+                Dab(new SD.PointF(from.X + (float)(dx * t), from.Y + (float)(dy * t)));
             }
-            lastPaint = at;
-            view.Refresh();
+        }
+
+        private void PaintRulerEraser(SD.PointF raw, bool initial = false)
+        {
+            var main = strokeRuler.Point(raw, 0);
+            for (int i = 0; i < eraserPassPoints.Length; i++)
+            {
+                var point = i == 0 ? main : strokeRuler.Point(raw, i);
+                if (i == 0 || point != main)
+                {
+                    if (initial) Dab(point);
+                    else PaintEraserSegment(eraserPassPoints[i], point);
+                }
+                eraserPassPoints[i] = point;
+            }
+        }
+
+        private void AddMappedBrushPoint(SD.PointF raw)
+        {
+            var main = strokeRuler?.Point(raw, 0) ?? raw;
+            brushRaster.Add(main);
+            if (rulerBrushRasters == null) return;
+            for (int i = 0; i < rulerBrushRasters.Length; i++)
+            {
+                var point = strokeRuler.Point(raw, i + 1);
+                if (point != main) rulerBrushRasters[i].Add(point);
+            }
         }
 
         internal static SD.PointF BrushFilterPoint(SD.PointF filtered, SD.PointF raw, BrushPreset preset, bool smoothing)
@@ -741,7 +883,7 @@ namespace PaintClone
         private void AddBrushReleasePoint(SD.PointF at)
         {
             if (brushRaster == null) return;
-            brushRaster.Add(at);
+            AddMappedBrushPoint(at);
             if (doc != null && doc.Active == strokeLayer) doc.Touch();
             view.Refresh();
         }
@@ -769,6 +911,9 @@ namespace PaintClone
         {
             painting = false;
             brushRaster = null;
+            strokeRuler = null;
+            rulerBrushRasters = null;
+            eraserPassPoints = null;
             strokeGraphics?.Dispose();
             strokeGraphics = null;
             var layer = strokeLayer;
@@ -944,6 +1089,10 @@ namespace PaintClone
             if (syncing || doc == null) return;
             int index = this.FindControl<ListBox>("LayerList").SelectedIndex;
             if (index < 0) return;
+            CancelAreaPainting();
+            FinishRetouch();
+            FinishRecolor();
+            FinishCloneStamp();
             CancelCanvasDraft();
             doc.Cur = Math.Clamp(doc.Layers.Count - 1 - index, 0, doc.Layers.Count - 1);
             SyncLayerControls();
@@ -1125,6 +1274,12 @@ namespace PaintClone
         }
 
         // ------------------------------------------------------------ effects
+        private async void OnRepeatLastEffect(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            await RepeatLastEffectAsync();
+
+        private void OnSelectionBrushTool(object sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            SelectTool((int)PaintTool.SelectionBrush);
+
         private async Task ApplyEffect(Effect effect)
         {
             var tab = activeTab;
@@ -1392,6 +1547,7 @@ namespace PaintClone
                     case (KeyModifiers.Control, Key.J): OnRotateCw(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control, Key.K): OnRotate180(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control, Key.M): OnMergeDown(this, null); e.Handled = true; return;
+                    case (KeyModifiers.Control, Key.F): e.Handled = true; await RepeatLastEffectAsync(); return;
                     case (KeyModifiers.Control, Key.B): OnFit(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control, Key.D0): OnActualSize(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control, Key.OemTilde): OnTogglePixelGrid(this, null); e.Handled = true; return;
@@ -1429,10 +1585,14 @@ namespace PaintClone
                 case Key.H: SelectTool((int)PaintTool.Pan); e.Handled = true; break;
                 case Key.S: SelectTool((int)NextSelectionTool()); e.Handled = true; break;
                 case Key.M: SelectTool((int)NextMoveTool()); e.Handled = true; break;
+                case Key.C: SelectTool((int)PaintTool.Recolor); e.Handled = true; break;
+                case Key.K: SelectTool((int)PaintTool.CloneStamp); e.Handled = true; break;
+                case Key.T: SelectTool((int)PaintTool.Text); e.Handled = true; break;
                 case Key.O: SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
                 case Key.Enter when HasCanvasDraft: FinishCanvasDraft(); e.Handled = true; break;
                 case Key.Escape when HasCanvasDraft: CancelCanvasDraft(); e.Handled = true; break;
+                case Key.Escape when areaPainting != null: CancelAreaPainting(); e.Handled = true; break;
                 case Key.Escape: Deselect(); e.Handled = true; break;
                 case Key.Delete when e.KeyModifiers == KeyModifiers.None: OnEraseSelection(this, null); e.Handled = true; break;
                 case Key.Back when e.KeyModifiers == KeyModifiers.None: OnFillSelection(this, null); e.Handled = true; break;
@@ -1446,7 +1606,16 @@ namespace PaintClone
 
         private void SelectTool(int index)
         {
-            this.FindControl<ListBox>("ToolBox").SelectedIndex = Array.IndexOf(WorkspaceToolOrder, index);
+            int slot = Array.IndexOf(WorkspaceToolOrder, index);
+            if (slot < 0 && ShapeKind((PaintTool)index) >= 5)
+                slot = Array.IndexOf(WorkspaceToolOrder, (int)PaintTool.Rectangle);
+            if (slot < 0) return;
+            var tools = this.FindControl<ListBox>("ToolBox");
+            bool previous = syncing;
+            syncing = true;
+            try { tools.SelectedIndex = slot; }
+            finally { syncing = previous; }
+            ActivateWorkspaceTool(index);
         }
 
         private PaintTool NextSelectionTool()

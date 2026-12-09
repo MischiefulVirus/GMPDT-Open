@@ -261,8 +261,10 @@ namespace PaintClone
         /// <summary>
         /// Builds the parameter dialog without showing it, so the caller can drive the live
         /// preview against the canvas. The caller owns the dialog lifecycle and result.
+        /// <paramref name="defaults"/> supplies palette-resolved initial values (for example
+        /// ColorSlot primary/secondary ARGB) without mutating the canonical Effect.
         /// </summary>
-        public static EffectParameterDialog CreateEffectParameters(Effect effect)
+        public static EffectParameterDialog CreateEffectParameters(Effect effect, double[] defaults = null)
         {
             var window = Shell(effect.Name, 470, Math.Min(620, 240 + effect.Ps.Length * 58));
             var stack = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
@@ -278,9 +280,10 @@ namespace PaintClone
             for (int i = 0; i < effect.Ps.Length; i++)
             {
                 var parameter = effect.Ps[i];
+                double initial = defaults != null && i < defaults.Length ? defaults[i] : parameter.Def;
                 if (parameter.Choices != null)
                 {
-                    var combo = new ComboBox { ItemsSource = parameter.Choices, SelectedIndex = Math.Clamp((int)parameter.Def, 0, parameter.Choices.Length - 1) };
+                    var combo = new ComboBox { ItemsSource = parameter.Choices, SelectedIndex = Math.Clamp((int)initial, 0, parameter.Choices.Length - 1) };
                     stack.Children.Add(new TextBlock { Text = parameter.Name, FontSize = 12 });
                     stack.Children.Add(combo);
                     combo.SelectionChanged += (_, _) => notifyChanged?.Invoke();
@@ -289,8 +292,8 @@ namespace PaintClone
                 }
                 if (parameter.Color)
                 {
-                    var initial = System.Drawing.Color.FromArgb(unchecked((int)(long)parameter.Def));
-                    var hex = new TextBox { Text = $"#{initial.A:X2}{initial.R:X2}{initial.G:X2}{initial.B:X2}" };
+                    var color = System.Drawing.Color.FromArgb(unchecked((int)(long)initial));
+                    var hex = new TextBox { Text = $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}" };
                     var pick = Button("Pick…");
                     pick.Click += async (_, _) =>
                     {
@@ -307,19 +310,19 @@ namespace PaintClone
                     hex.TextChanged += (_, _) => notifyChanged?.Invoke();
                     readers.Add(() =>
                     {
-                        if (!TryParseHex(hex.Text, out var c)) return parameter.Def;
+                        if (!TryParseHex(hex.Text, out var c)) return initial;
                         return unchecked((int)((uint)c.A << 24 | (uint)c.R << 16 | (uint)c.G << 8 | (uint)c.B));
                     });
                     continue;
                 }
 
                 var label = new TextBlock { Text = parameter.Name, FontSize = 12 };
-                var valueLabel = new TextBlock { Text = Format(parameter, parameter.Def), HorizontalAlignment = HorizontalAlignment.Right };
+                var valueLabel = new TextBlock { Text = Format(parameter, initial), HorizontalAlignment = HorizontalAlignment.Right };
                 var slider = new Slider
                 {
                     Minimum = parameter.Min,
                     Maximum = parameter.Max,
-                    Value = Math.Clamp(parameter.Def, parameter.Min, parameter.Max),
+                    Value = Math.Clamp(initial, parameter.Min, parameter.Max),
                 };
                 slider.ValueChanged += (_, e) =>
                 {

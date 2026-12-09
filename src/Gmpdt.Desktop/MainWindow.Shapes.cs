@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -19,7 +20,11 @@ namespace PaintClone
             public SD.PointF[] Points { get; } = { start, start, start, start };
             public PaintTool Tool { get; } = tool;
             public bool IsLine => Tool == PaintTool.Line;
-            public bool HasContent => IsLine ? Points[0] != Points[1] : Bounds.Width > 0 && Bounds.Height > 0;
+            public bool IsFreeform => Tool == PaintTool.FreeformShape;
+            public List<SD.PointF> FreeformPoints { get; } = tool == PaintTool.FreeformShape ? new() { start } : null;
+            public SD.RectangleF OriginalFreeformBounds { get; set; } = new(start, SD.SizeF.Empty);
+            public bool HasContent => IsLine ? Points[0] != Points[1] :
+                IsFreeform ? FreeformPoints.Count > 1 : Bounds.Width > 0 && Bounds.Height > 0;
             public SD.RectangleF Bounds => SD.RectangleF.FromLTRB(
                 Math.Min(Points[0].X, Points[1].X), Math.Min(Points[0].Y, Points[1].Y),
                 Math.Max(Points[0].X, Points[1].X), Math.Max(Points[0].Y, Points[1].Y));
@@ -68,10 +73,18 @@ namespace PaintClone
 
         private PendingShape shapeDraft;
         private bool IsCurve => this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
-        private bool IsShapeTool => tool is PaintTool.Line or PaintTool.Rectangle or PaintTool.RoundedRectangle or PaintTool.Ellipse;
+        private bool IsShapeTool => ShapeKind(tool) >= 0;
+        private static int ShapeKind(PaintTool candidate) => candidate switch
+        {
+            PaintTool.Line => 0, PaintTool.Rectangle => 1, PaintTool.RoundedRectangle => 2, PaintTool.Ellipse => 3,
+            >= PaintTool.FreeformShape and <= PaintTool.Heart => (int)candidate - (int)PaintTool.FreeformShape + 4,
+            _ => -1,
+        };
         private bool HasCanvasDraft => gradient != null || shapeDraft != null || placement != null ||
-            selectionTransform != null;
-        private static readonly PaintTool[] ShapeTools = { PaintTool.Line, PaintTool.Rectangle, PaintTool.RoundedRectangle, PaintTool.Ellipse };
+            selectionTransform != null || HasTextDraft;
+        private static readonly PaintTool[] ShapeTools = new[] { PaintTool.Line, PaintTool.Rectangle,
+            PaintTool.RoundedRectangle, PaintTool.Ellipse }.Concat(Enumerable.Range((int)PaintTool.FreeformShape,
+                (int)PaintTool.Heart - (int)PaintTool.FreeformShape + 1).Select(value => (PaintTool)value)).ToArray();
 
         private void OnShapePresetChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -91,6 +104,7 @@ namespace PaintClone
             FinishShape();
             FinishPlacement();
             FinishSelectionTransform();
+            FinishTextDraft();
         }
 
         private void CancelCanvasDraft()
@@ -99,6 +113,7 @@ namespace PaintClone
             CancelShape();
             CancelPlacement();
             CancelSelectionTransform();
+            CancelTextDraft();
         }
 
         private void BeginShape(PointerPressedEventArgs e, SD.PointF at, bool rightButton)
@@ -135,7 +150,14 @@ namespace PaintClone
             var current = shapeDraft;
             var at = view.ToImageUnclamped(point);
             var points = current.Points;
-            if (current.Initial)
+            if (current.Initial && current.IsFreeform)
+            {
+                var bounds = current.OriginalFreeformBounds = OriginalShapeGeometry.AppendFreeformPoint(
+                    current.FreeformPoints, at, current.OriginalFreeformBounds);
+                points[0] = bounds.Location;
+                points[1] = new SD.PointF(bounds.Right, bounds.Bottom);
+            }
+            else if (current.Initial)
             {
                 float dx = at.X - points[0].X, dy = at.Y - points[0].Y;
                 if (modifiers.HasFlag(KeyModifiers.Shift) && current.IsLine)
@@ -212,32 +234,9 @@ namespace PaintClone
                 return;
             }
 
-            using var path = new SD2D.GraphicsPath();
-            var bounds = current.Bounds;
-            switch (current.Tool)
-            {
-                case PaintTool.Rectangle:
-                    path.AddRectangle(bounds);
-                    break;
-                case PaintTool.RoundedRectangle:
-                    float diameter = Math.Min(40f, Math.Min(bounds.Width, bounds.Height));
-                    path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
-                    path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
-                    path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
-                    path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
-                    path.CloseFigure();
-                    break;
-                case PaintTool.Ellipse:
-                    path.AddEllipse(bounds);
-                    break;
-            }
             int fill = this.FindControl<ComboBox>("ShapeFill").SelectedIndex;
-            if (fill >= 1)
-            {
-                using var brush = new SD.SolidBrush(fill == 2 ? second : first);
-                graphics.FillPath(brush, path);
-            }
-            if (fill != 1) graphics.DrawPath(pen, path);
+            OriginalShapeGeometry.DrawNonLine(graphics, pen, first, second, fill, ShapeKind(current.Tool),
+                current.Bounds, current.FreeformPoints, current.OriginalFreeformBounds);
         }
 
         private void RefreshShapePreview()

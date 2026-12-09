@@ -23,7 +23,7 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 9, 10, 16, 17, 3, 11, 0, 1, 2, 4, 18, 19, 12, 13, 15, 14 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 9, 10, 16, 17, 3, 11, 0, 1, 56, 2, 4, 18, 20, 21, 22, 23, 24, 19, 25, 57, 26, 27, 12, 13, 15, 14, 28 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
@@ -67,12 +67,15 @@ namespace PaintClone
             icons.Add("Move Selection", LoadEditorIcon("Move Selection"));
             icons.Add("Pick Layer", LoadEditorIcon("Pick Layer"));
             icons.Add("Eraser Bucket", LoadEditorIcon("Eraser Bucket"));
+            foreach (var name in new[] { "Smudge Brush", "Blur Brush", "Liquify Push",
+                "Lasso Fill", "Lasso Eraser", "Selection Brush", "Clone Stamp", "Text", "Recolor", "Ruler Anchor" }.Concat(OriginalShapeGeometry.Names.Skip(4)))
+                icons.Add(name, LoadEditorIcon(name));
             return icons;
         }
 
         private static IImage LoadEditorIcon(string name)
         {
-            using var icon = EditorIcons.Get(name);
+            var icon = EditorIcons.Get(name); // Shared cache; the caller does not own this bitmap.
             using var stream = new MemoryStream();
             icon.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
             stream.Position = 0;
@@ -192,7 +195,21 @@ namespace PaintClone
                 };
                 AutomationProperties.SetName(item, name);
                 const string shortcuts = "BEPFISSSSMMGOOOOZH";
-                ToolTip.SetTip(item, index < shortcuts.Length ? $"{name} ({shortcuts[index]})" : name);
+                char? shortcut = (PaintTool)index switch
+                {
+                    PaintTool.CloneStamp => 'K',
+                    PaintTool.Recolor => 'C',
+                    PaintTool.Text => 'T',
+                    _ when ShapeKind((PaintTool)index) >= 0 => 'O',
+                    _ => index < shortcuts.Length ? shortcuts[index] : null,
+                };
+                ToolTip.SetTip(item, shortcut is char key ? $"{name} ({key})" : name);
+                item.PointerPressed += (_, _) =>
+                {
+                    // Extra shapes share the Rectangle rail highlight. Clicking the already
+                    // highlighted Rectangle must still choose that tool like WinForms.
+                    if (tools.SelectedItem == item && (int)tool != index) SelectTool(index);
+                };
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);

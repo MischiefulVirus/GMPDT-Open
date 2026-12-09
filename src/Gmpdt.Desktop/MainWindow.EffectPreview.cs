@@ -11,11 +11,113 @@ namespace PaintClone
     {
         private static readonly TimeSpan EffectPreviewDebounce = TimeSpan.FromMilliseconds(33);
 
+        // WinForms keeps the last effect that actually committed, together with the exact
+        // values that produced the accepted pixels. Quick/default/parameterless runs retain
+        // an empty (or resolved-default) array; cancelled, failed or stale previews never
+        // reach RememberCommittedEffect.
+        private Effect lastEffect;
+        private double[] lastEffectValues;
+
+        /// <summary>Raised whenever the repeat target changes so the owning menu can resync.</summary>
+        internal event Action RepeatEffectStateChanged;
+
+        internal bool HasRepeatableEffect => lastEffect != null && lastEffectValues != null;
+
+        internal string RepeatEffectMenuHeader =>
+            lastEffect == null ? "Repeat Last Effect" : "Repeat " + lastEffect.Name;
+
+        internal Effect RepeatableEffect => lastEffect;
+
+        internal double[] RepeatableEffectValues => (double[])lastEffectValues?.Clone();
+
         /// <summary>
-        /// Applies a parameterless built-in effect immediately. This mirrors the WinForms
-        /// quick-apply row: no configuration dialog and no confirmation window.
+        /// Field/menu sync contract: after wiring the repeat menu item the host calls this to
+        /// mirror the retained state, and again from <see cref="RepeatEffectStateChanged"/>.
         /// </summary>
-        private async Task ApplyEffectImmediately(EditorTab tab, Effect effect)
+        internal void SyncRepeatEffectMenu(MenuItem menuItem)
+        {
+            if (menuItem == null) return;
+            menuItem.Header = RepeatEffectMenuHeader;
+            menuItem.IsEnabled = HasRepeatableEffect;
+        }
+
+        /// <summary>
+        /// Resolves a parameter's effective default for the current palette. Color-slot
+        /// parameters borrow the live primary/secondary ARGB; the canonical Effect definition
+        /// is never mutated.
+        /// </summary>
+        private double ResolveEffectDefault(Param parameter) =>
+            parameter.ColorSlot == 0 ? parameter.Def : (parameter.ColorSlot == 1 ? primary : secondary).ToArgb();
+
+        internal double[] ResolveEffectDefaults(Effect effect)
+        {
+            var defaults = new double[effect.Ps.Length];
+            for (int index = 0; index < defaults.Length; index++)
+                defaults[index] = ResolveEffectDefault(effect.Ps[index]);
+            return defaults;
+        }
+
+        private void RememberCommittedEffect(Effect effect, double[] values)
+        {
+            // Special rows (Random/Meme/Paste Alpha/Apply Mask) have their own flows and are
+            // not repeat targets.
+            if (effect == null || effect.Run == null || effect.Special != null) return;
+            lastEffect = effect;
+            lastEffectValues = values != null ? (double[])values.Clone() : Array.Empty<double>();
+            RepeatEffectStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Quick/default entry point: applies an effect straight to the active layer using the
+        /// palette-resolved defaults without showing the parameter dialog.
+        /// </summary>
+        internal async Task ApplyEffectDefaultsAsync(Effect effect)
+        {
+            var tab = activeTab;
+            if (tab == null || effect == null || effect.Run == null || effect.Special != null) return;
+            if (!await PrepareEffectCommandAsync(tab)) return;
+            await ApplyEffectImmediately(tab, effect, ResolveEffectDefaults(effect));
+        }
+
+        /// <summary>
+        /// Repeat Last Effect: re-runs the retained regular effect on the current document using
+        /// its exact accepted values, without a dialog, as a single undoable edit.
+        /// </summary>
+        internal async Task RepeatLastEffectAsync()
+        {
+            var effect = lastEffect;
+            var values = lastEffectValues;
+            var tab = activeTab;
+            if (effect == null || values == null || effect.Run == null || tab == null) return;
+            if (values.Length != effect.Ps.Length) return;
+            if (!await PrepareEffectCommandAsync(tab)) return;
+            await ApplyEffectImmediately(tab, effect, (double[])values.Clone());
+        }
+
+        /// <summary>
+        /// Finishes pending canvas work and revalidates the target before a dialog-free effect
+        /// command, matching the guard the parameter path performs before capturing the source.
+        /// </summary>
+        private async Task<bool> PrepareEffectCommandAsync(EditorTab tab)
+        {
+            EndInteractions();
+            FinishCanvasDraft();
+            if (!documents.Contains(tab)) return false;
+            if (tab.Document.Active.Settings.Adjustment != null)
+            {
+                await Dialogs.Info(this, "Adjustment layer",
+                    "Edit this layer's adjustment settings, or choose a raster layer.");
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Applies an effect directly to the active layer. When <paramref name="values"/> is
+        /// null the palette-resolved defaults are used. The immutable source snapshot, render
+        /// target and alpha-lock checks are shared with the live-preview path.
+        /// </summary>
+        private async Task ApplyEffectImmediately(EditorTab tab, Effect effect, double[] values = null)
         {
             var document = tab.Document;
             var layer = document.Active;
@@ -25,16 +127,18 @@ namespace PaintClone
             var source = Px.Get(layer.Bmp);
             var mask = document.Mask;
             bool alphaLock = layer.Settings.AlphaLock;
+            var acceptedValues = values ?? ResolveEffectDefaults(effect);
 
             this.FindControl<TextBlock>("StatusLeft").Text = $"Applying {effect.Name}…";
             try
             {
                 var result = await Task.Run(() => RenderEffectPixels(effect, source, width, height,
-                    Array.Empty<double>(), mask, alphaLock, CancellationToken.None));
+                    acceptedValues, mask, alphaLock, CancellationToken.None));
                 if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot))
                     return;
                 Px.Set(layer.Bmp, result);
                 document.Commit(effect.Name, preserveLayerAlpha: false);
+                RememberCommittedEffect(effect, acceptedValues);
                 if (activeTab != tab) RefreshDocumentTab(tab);
             }
             catch (Exception error)
@@ -63,7 +167,7 @@ namespace PaintClone
             var mask = document.Mask;
             bool alphaLock = layer.Settings.AlphaLock;
 
-            var dialog = Dialogs.CreateEffectParameters(effect);
+            var dialog = Dialogs.CreateEffectParameters(effect, ResolveEffectDefaults(effect));
             var window = dialog.Window;
             var apply = dialog.Apply;
             var status = dialog.Status;
@@ -72,6 +176,7 @@ namespace PaintClone
             int version = 0;
             int renderedVersion = -1;
             int[] rendered = null;
+            double[] renderedValues = null;
             CancellationTokenSource activePreview = null, debounce = null;
 
             bool StillValid() =>
@@ -99,6 +204,7 @@ namespace PaintClone
                     }
 
                     rendered = result;
+                    renderedValues = values;
                     renderedVersion = requested;
                     ShowEffectPreviewFrame(document, layer, result, width, height);
                     status.Text = "Preview ready";
@@ -172,6 +278,7 @@ namespace PaintClone
                 Px.Set(layer.Bmp, rendered);
                 // Alpha lock was already honoured against the immutable source while rendering.
                 document.Commit(effect.Name, preserveLayerAlpha: false);
+                RememberCommittedEffect(effect, renderedValues);
                 if (activeTab != tab) RefreshDocumentTab(tab);
             }
             else if (accepted && !windowClosed && rendered != null && !StillValid())

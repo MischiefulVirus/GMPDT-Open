@@ -28,6 +28,18 @@ take precedence. The ledger below retains its original baseline for comparison.
   coverage for layer visibility/clipping, selection coverage, alpha lock and undo. Native desktop
   behavior and the rest of the original toolbar remain part of the final audit.
 
+- **Toolbox coverage:** the Avalonia rail now follows the WinForms 31-button order, with the
+  original five common shape tools on the rail and all 32 shapes in the preset menu. Included
+  implementations cover Recolor, Smudge Brush, Blur Brush, Liquify Push, Lasso Fill/Eraser,
+  Selection Brush, Ruler Anchor, Clone Stamp, and Text. Their ongoing verification includes
+  pointer/shortcut paths, changed and canceled strokes, live text and shape previews, masking,
+  alpha, editable text reopening, and one-step undo. Exact raster parity, vector-layer editing,
+  and native UI/focus/text-input behavior are still separate checks.
+- **Selection and effects commands:** Illustration selection includes Color Range, Expand/Contract,
+  and Fill/Erase Enclosed Areas. Repeat Last Effect reuses the accepted values (not canceled previews);
+  preview and default values that reference a color swatch use the current swatch. Special effect
+  flows and the WinForms Shift+click/Shift+Enter quick-menu interaction are not covered here.
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar

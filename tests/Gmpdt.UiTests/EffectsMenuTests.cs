@@ -15,7 +15,10 @@ public class EffectsMenuTests
         try
         {
             var effects = window.FindControl<MenuItem>("EffectsMenu")!;
-            var categories = effects.Items.OfType<MenuItem>().ToArray();
+            var repeat = Assert.IsType<MenuItem>(effects.Items[0]);
+            Assert.Equal("RepeatEffectMenu", repeat.Name);
+            Assert.IsType<Separator>(effects.Items[1]);
+            var categories = effects.Items.OfType<MenuItem>().Where(item => item != repeat).ToArray();
             var expected = Fx.Effects.GroupBy(effect => effect.Cat.Split('/')[0]).OrderBy(group => group.Key);
             Assert.Equal(expected.Select(group => group.Key), categories.Select(item => (string)item.Header!));
             var glitch = Assert.Single(categories, item => (string)item.Header! == "Glitch");
@@ -33,7 +36,7 @@ public class EffectsMenuTests
         var window = new MainWindow();
         try
         {
-            var effectItems = LeafItems(window.FindControl<MenuItem>("EffectsMenu")!).ToArray();
+            var effectItems = LeafItems(window.FindControl<MenuItem>("EffectsMenu")!).Where(item => item.Name != "RepeatEffectMenu").ToArray();
             var adjustments = LeafItems(window.FindControl<MenuItem>("AdjustMenu")!).ToArray();
             Assert.Equal(Fx.Effects.Count(), effectItems.Length);
             Assert.Equal(Fx.Adjust.Count(), adjustments.Length);

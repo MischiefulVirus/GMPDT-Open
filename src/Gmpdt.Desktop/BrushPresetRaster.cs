@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Imaging = System.Drawing.Imaging;
+using SD2D = System.Drawing.Drawing2D;
 using SD = System.Drawing;
 
 namespace PaintClone
@@ -16,6 +17,9 @@ namespace PaintClone
             public readonly int[] Original = new int[4096];
         }
 
+        internal sealed record RecolorOptions(int TolerancePercent, byte[] Selection, bool PixelClipping,
+            int SpacingPercent = 1, SD2D.HatchStyle? Hatch = null, Action<SD.Rectangle> Touch = null);
+
         private static readonly ConditionalWeakTable<BrushPreset, byte[]> grainTiles = new();
 
         private readonly SD.Bitmap bitmap;
@@ -24,6 +28,9 @@ namespace PaintClone
         private readonly float radius, hardness, spacing, strokeOpacity;
         private readonly bool aa;
         private readonly int color, secondaryColor;
+        private readonly RecolorOptions recolor;
+        private readonly int recolorTolerance;
+        private readonly int[] recolorPattern;
         private readonly byte[] grainTile;
         private readonly Random random;
         private readonly int width, height;
@@ -35,22 +42,40 @@ namespace PaintClone
         internal bool Modified { get; private set; }
 
         internal BrushPresetRaster(SD.Bitmap target, int width, int height, BrushPreset preset,
-            SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias)
+            SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias,
+            RecolorOptions recolor = null)
         {
             bitmap = target ?? throw new ArgumentNullException(nameof(target));
+            this.recolor = recolor;
+            preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
             this.width = Math.Min(width, target.Width);
             this.height = Math.Min(height, target.Height);
             radius = Math.Max(.25f, (float)diameter / 2);
             hardness = (float)hardnessPercent / 100f;
             spacing = Math.Max(preset.RequiresDabs ? Math.Max(.7f, radius * .11f) : .1f,
-                (float)diameter * Math.Max(1, preset.DefaultSpacing) / 100f);
+                (float)diameter * (recolor?.SpacingPercent ?? Math.Max(1, preset.DefaultSpacing)) / 100f);
             strokeOpacity = Math.Clamp((float)opacity, 0, 1);
             aa = antialias;
             color = primary.ToArgb();
             secondaryColor = secondary.ToArgb();
             if (preset.Grain > 0 || preset.DualColor) grainTile = grainTiles.GetValue(preset, MakeGrain);
             random = new Random(preset.Seed);
+            if (recolor != null)
+            {
+                recolorTolerance = (int)(Math.Clamp(recolor.TolerancePercent, 0, 100) * 2.55);
+                if (recolor.Hatch is { } hatch)
+                {
+                    using var pattern = Px.Make(8, 8);
+                    using (var g = SD.Graphics.FromImage(pattern))
+                    using (var brush = new SD.HatchBrush(hatch, primary, secondary))
+                    {
+                        g.CompositingMode = SD2D.CompositingMode.SourceCopy;
+                        g.FillRectangle(brush, 0, 0, 8, 8);
+                    }
+                    recolorPattern = Px.Get(pattern);
+                }
+            }
         }
 
         internal void Add(SD.PointF point)
@@ -126,6 +151,13 @@ namespace PaintClone
                         float t = len == 0 ? 0 : Math.Clamp((px * dx + py * dy) / len, 0, 1);
                         float u = px - t * dx, v = py - t * dy, d = u * u + v * v;
                         if (d >= reachSquared) continue;
+                        int selection = 255;
+                        if (recolor?.Selection is { } mask)
+                        {
+                            selection = mask[y * width + x];
+                            if (recolor.PixelClipping) selection = selection >= 128 ? 255 : 0;
+                            if (selection == 0) continue;
+                        }
                         int coverage;
                         if (preset.Tip != null)
                         {
@@ -137,6 +169,7 @@ namespace PaintClone
                         else coverage = aa ? (int)(Math.Min(1, (reach - MathF.Sqrt(d)) / fade) * 255 + 0.5f) : 255;
                         float noise = Grain(x, y);
                         if (preset.Grain > 0) coverage = (int)(coverage * (1 - preset.Grain * noise));
+                        if (recolor != null) coverage = (coverage * selection + 127) / 255;
                         if (preset.Opacity < 1) coverage = (int)(coverage * preset.Opacity + .5f);
                         if (strokeOpacity < 1) coverage = (int)(coverage * strokeOpacity + .5f);
                         if (coverage <= 0) continue;
@@ -154,16 +187,21 @@ namespace PaintClone
                         if (coverage <= tile.Coverage[i]) continue;
                         if (tile.Coverage[i] == 0) tile.Original[i] = row[col];
                         int original = tile.Original[i];
+                        if (recolor != null && ((original >>> 24) == 0 ||
+                            !RecolorMatches(original, secondaryColor, recolorTolerance))) continue;
                         tile.Coverage[i] = (byte)coverage;
 
-                        int source = color;
+                        int source = recolorPattern == null ? color : recolorPattern[(y & 7) * 8 + (x & 7)];
                         if (preset.DualColor) source = Px.Lerp(source, secondaryColor, (int)(noise * 170));
                         if (preset.WetMix > 0 && (original >>> 24) > 0)
                         {
                             int mixing = (int)(preset.WetMix * (original >>> 24));
                             source = (source & unchecked((int)0xFF000000)) | (Px.Lerp(source, original, mixing) & 0xFFFFFF);
                         }
-                        int result = Px.Over(original, (source & 0xFFFFFF) | (coverage << 24));
+                        // WinForms Recolor lerps RGB from the original matched pixel and
+                        // preserves its alpha; brush blend/overwrite does not affect this mode.
+                        int result = recolor == null ? Px.Over(original, (source & 0xFFFFFF) | (coverage << 24))
+                            : Px.Lerp(original, (original & unchecked((int)0xFF000000)) | (source & 0xFFFFFF), coverage);
                         if (row[col] == result) continue;
                         row[col] = result;
                         changed = true;
@@ -171,7 +209,18 @@ namespace PaintClone
                 }
             }
             finally { bitmap.UnlockBits(data); }
-            if (changed) Modified = true;
+            if (changed)
+            {
+                Modified = true;
+                recolor?.Touch?.Invoke(region);
+            }
+        }
+
+        private static bool RecolorMatches(int a, int b, int tolerance)
+        {
+            for (int shift = 0; shift <= 16; shift += 8)
+                if (Math.Abs(((a >> shift) & 255) - ((b >> shift) & 255)) > tolerance) return false;
+            return true;
         }
 
         private float Grain(int x, int y)

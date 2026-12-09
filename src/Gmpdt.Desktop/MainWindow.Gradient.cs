@@ -102,7 +102,7 @@ namespace PaintClone
             var actions = this.FindControl<StackPanel>("CanvasEditActions");
             if (actions != null)
                 actions.IsVisible = placement != null || selectionTransform != null ||
-                    tool == PaintTool.Gradient || IsShapeTool || IsMoveTool;
+                    tool == PaintTool.Gradient || IsShapeTool || IsMoveTool || tool == PaintTool.Text || HasTextDraft;
             var sampling = this.FindControl<ComboBox>("PlacementSampling");
             if (sampling != null) sampling.IsVisible = placement != null;
             var selectionSampling = this.FindControl<ComboBox>("SelectionTransformSampler");

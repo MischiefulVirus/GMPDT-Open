@@ -81,6 +81,11 @@ namespace PaintClone
         public bool ShowBrushCursor { get; set; } = true;
         public (Rect Bounds, bool Ellipse)? SelectionPreview { get; set; }
         public PointF[] SelectionPolygon { get; set; }
+        internal SD.PointF[] AreaPaintingPath { get; set; }
+        internal SD.PointF? CloneSource { get; set; }
+        internal Action<DrawingContext> RenderTextGuide { get; set; }
+        internal Action<DrawingContext> RenderRulerGuide { get; set; }
+        private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
         public event Action FitCompleted;
 
         public Rect ImageRect => Document == null ? default
@@ -307,6 +312,16 @@ namespace PaintClone
                 }
                 DrawAnts(context, geometry);
             }
+
+            RenderRulerGuide?.Invoke(context);
+            MainWindow.RenderAreaPaintingPath(this, context);
+            if (CloneSource is { } source)
+            {
+                var cross = ToScreen(source);
+                context.DrawLine(CloneSourcePen, new Point(cross.X - 6, cross.Y), new Point(cross.X + 6, cross.Y));
+                context.DrawLine(CloneSourcePen, new Point(cross.X, cross.Y - 6), new Point(cross.X, cross.Y + 6));
+            }
+            RenderTextGuide?.Invoke(context);
 
             if (gradientGuide is { } guide)
             {
