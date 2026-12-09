@@ -9,7 +9,8 @@ Completed foundation: the precision workspace uses sparse, immutable 16-bit
 tiles, bounded undo/redo, and a display-only projection. Stills and .gmp16
 projects opened with the main **File → Open** are handed to that workspace
 without reducing their depth. Native precision tabs share the main tab bar,
-save/export commands, and Undo/Redo. The ordinary canvas and its full tool
+save/export commands, and Undo/Redo. Precision masks use their own exact
+coverage and round-trip as editable layers in .gmp16. The ordinary canvas and its full tool
 and filter catalog still use 8-bit documents.
 
 | Stage | Work | Evidence required |

@@ -49,7 +49,8 @@ internal sealed partial class HighDepthPng
     internal static HighDepthPng Composite(HighDepthProject.Layer[] layers, bool linearLight)
     {
         var visible = layers.Where(layer => layer.Visible && layer.Opacity > 0).ToArray();
-        if (visible.Length == 1 && visible[0].Opacity == ushort.MaxValue) return visible[0].Image;
+        if (visible.Length == 1 && visible[0].Opacity == ushort.MaxValue && !visible[0].HasEnabledMask)
+            return visible[0].Image;
         var first = layers[0].Image;
         bool gray = first.IsGrayscale;
         int stride = gray ? 2 : 4;
@@ -79,8 +80,14 @@ internal sealed partial class HighDepthPng
         {
             if (!layer.Visible || layer.Opacity == 0) continue;
             var c = layer.Image.Pixel(x, y);
-            if (!recorded) { hidden = c; recorded = true; }
-            double strength = (c.A / max) * (layer.Opacity / max);
+            if (!recorded) { hidden = (c.R, c.G, c.B, 0); recorded = true; }
+            int sourceAlpha = c.A;
+            if (layer.HasEnabledMask && sourceAlpha != 0)
+            {
+                int coverage = ushort.MaxValue - layer.Mask!.Get(x, y, 0);
+                sourceAlpha = (int)(((long)sourceAlpha * coverage + 32767) / ushort.MaxValue);
+            }
+            double strength = (sourceAlpha / max) * (layer.Opacity / max);
             if (strength <= 0) continue;
             r = Combine(r, c.R);
             g = Combine(g, c.G);

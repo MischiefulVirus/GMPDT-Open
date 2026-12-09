@@ -32,6 +32,9 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
     private readonly TextBlock details, values, status;
     private readonly ComboBox layerChooser, layerBlend;
     private readonly CheckBox layerVisible, linearLight;
+    private readonly Button addMask, removeMask;
+    private readonly CheckBox enableMask, editMask;
+    private readonly NumericUpDown maskValue;
     private readonly NumericUpDown layerOpacity;
     private readonly Button layerAdd, layerBlank, layerRemove, layerUp, layerDown, applyLayer, saveProject;
     private bool updatingLayers;
@@ -50,6 +53,9 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
     private readonly List<(HighDepthProject Project, int Active)> redoHistory = new();
     private HighDepthPng? Png => project?[activeLayer].Image;
     private HighDepthPng.PaintStroke? stroke;
+    private PrecisionMaskStroke? maskStroke;
+    private bool HasActiveStroke => stroke != null || maskStroke != null;
+    private bool EditingMask => editMask.IsChecked == true && project?[activeLayer] is { Mask: not null, MaskEnabled: true, Visible: true };
     private IPointer? strokePointer;
     private Point lastStrokePoint;
     private long previewUpdated;
@@ -77,6 +83,15 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         layerUp = new Button { Content = "Raise" };
         layerDown = new Button { Content = "Lower" };
         layerRemove = new Button { Content = "Remove Layer" };
+        addMask = new Button { Content = "Add Mask" };
+        removeMask = new Button { Content = "Remove Mask" };
+        enableMask = new CheckBox { Content = "Enable Mask" };
+        editMask = new CheckBox { Content = "Edit Mask" };
+        maskValue = Number("Precision mask value", 0, 65535, 0, 1, "0");
+        maskValue.ParsingNumberStyle = NumberStyles.Integer;
+        ToolTip.SetTip(enableMask, "Apply the mask's opacity without changing its samples. Turning it off preserves the mask.");
+        ToolTip.SetTip(editMask, "Paint only the mask with the current width and opacity. The stored color and alpha samples are unchanged.");
+        ToolTip.SetTip(maskValue, "0 conceals the layer, 65535 reveals it. Intermediate values set partial opacity.");
         applyLayer = new Button { Content = "Apply Layer Settings" };
         save = new Button { Content = "Save PNG Copy…" };
         horizontal = new Button { Content = "Mirror Horizontally" };
@@ -146,6 +161,10 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
             layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer, linearLight })
             layers.Children.Add(control);
         top.Children.Add(layers);
+        var masks = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        foreach (var control in new Control[] { addMask, removeMask, enableMask, editMask, Labeled("Mask value", maskValue) })
+            masks.Children.Add(control);
+        top.Children.Add(masks);
         top.Children.Add(details);
         top.Children.Add(values);
         var scroller = new ScrollViewer { Content = preview, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
@@ -166,9 +185,9 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
             $"Layer {current.Count + 1}"), project?.Count ?? 0, "Created a transparent layer.");
         layerChooser.SelectionChanged += (_, _) =>
         {
-            if (updatingLayers || busy || stroke != null || project == null || layerChooser.SelectedIndex < 0) return;
+            if (updatingLayers || busy || HasActiveStroke || project == null || layerChooser.SelectedIndex < 0) return;
             activeLayer = layerChooser.SelectedIndex;
-            ShowLayerSettings();
+            ShowLayerSettings(resetMaskEdit: true);
             SetBusy(false);
             InspectPixel(0, 0);
         };
@@ -176,8 +195,33 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
             activeLayer, "Updated the precision compositing space.");
         layerUp.Click += (_, _) => MoveLayer(1);
         layerDown.Click += (_, _) => MoveLayer(-1);
-        layerRemove.Click += (_, _) => RunLayerEdit(current => current.Remove(activeLayer),
-            Math.Max(0, activeLayer - 1), "Removed layer.");
+        layerRemove.Click += (_, _) =>
+        {
+            // Moving selection to another layer must not silently transfer the brush target.
+            editMask.IsChecked = false;
+            RunLayerEdit(current => current.Remove(activeLayer), Math.Max(0, activeLayer - 1), "Removed layer.");
+        };
+        addMask.Click += (_, _) =>
+        {
+            if (project?[activeLayer].Mask == null)
+                RunLayerEdit(current => current.UpdateMask(activeLayer, PrecisionTileRaster.Blank(current.Width, current.Height, 1), enabled: true), activeLayer, "Added a fully revealing 16-bit layer mask.");
+        };
+        removeMask.Click += (_, _) =>
+        {
+            if (project?[activeLayer].Mask != null)
+                RunLayerEdit(current => current.UpdateMask(activeLayer, null, enabled: false), activeLayer, "Removed the layer mask.");
+        };
+        enableMask.Click += (_, _) =>
+        {
+            if (project?[activeLayer] is not { Mask: not null } layer || layer.MaskEnabled == (enableMask.IsChecked == true)) return;
+            bool enabled = enableMask.IsChecked == true;
+            RunLayerEdit(current => current.UpdateMask(activeLayer, layer.Mask, enabled), activeLayer,
+                enabled ? "Enabled the layer mask." : "Disabled the layer mask without removing it.");
+        };
+        editMask.IsCheckedChanged += (_, _) =>
+        {
+            if (!updatingLayers) SetBusy(busy);
+        };
         applyLayer.Click += (_, _) =>
         {
             if (layerOpacity.Value is not { } opacity) return;
@@ -207,7 +251,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
     internal string DisplayName => inputName;
     internal HighDepthProject? CurrentProject => project;
     internal string InspectedValues => values.Text ?? "";
-    internal bool IsBusy => busy || stroke != null || confirmingReplacement;
+    internal bool IsBusy => busy || HasActiveStroke || confirmingReplacement;
     internal bool IsDisposed => closed;
     internal bool CanUndo => !closed && !IsBusy && undoHistory.Count > 0;
     internal bool CanRedo => !closed && !IsBusy && redoHistory.Count > 0;
@@ -223,6 +267,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         var oldPointer = strokePointer;
         strokePointer = null;
         stroke = null;
+        maskStroke = null;
         oldPointer?.Capture(null);
         preview.Source = null;
         bitmap?.Dispose();
@@ -246,7 +291,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         undoHistory.Clear();
         redoHistory.Clear();
         inputName = name;
-        ShowLayerSettings();
+        ShowLayerSettings(resetMaskEdit: true);
         RebuildPreview();
         SetBusy(false);
     }
@@ -257,7 +302,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         return string.IsNullOrWhiteSpace(name) ? "Image" : name;
     }
 
-    private void ShowLayerSettings()
+    private void ShowLayerSettings(bool resetMaskEdit = false)
     {
         updatingLayers = true;
         try
@@ -266,7 +311,11 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
             layerChooser.ItemsSource = Enumerable.Range(0, current.Count)
                 .Select(i => $"{i + 1}. {current[i].Name}" + (current[i].Visible ? "" : " (hidden)")).ToArray();
             layerChooser.SelectedIndex = activeLayer;
-            layerVisible.IsChecked = current[activeLayer].Visible;
+            var layer = current[activeLayer];
+            layerVisible.IsChecked = layer.Visible;
+            enableMask.IsChecked = layer.Mask != null && layer.MaskEnabled;
+            if (resetMaskEdit || layer.Mask == null || !layer.MaskEnabled || !layer.Visible)
+                editMask.IsChecked = false;
             linearLight.IsChecked = current.LinearLight;
             layerBlend.SelectedItem = current[activeLayer].Mode;
             layerOpacity.Value = current[activeLayer].Opacity * 100m / 65535;
@@ -279,7 +328,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     private void RunLayerEdit(Func<HighDepthProject, HighDepthProject> edit, int index, string message)
     {
-        if (busy || stroke != null || project is not { } current) return;
+        if (busy || HasActiveStroke || project is not { } current) return;
         try { CommitEdit(edit(current), index, message); }
         catch (Exception error) when (IsFileError(error)) { status.Text = error.Message; }
     }
@@ -302,15 +351,21 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
     {
         if ((stroke?.Image ?? Png) is not { } image) return;
         var p = image.Pixel(x, y);
-        values.Text = $"({x}, {y})    R {p.R}    G {p.G}    B {p.B}    A {p.A}";
+        string rgba = $"({x}, {y})    R {p.R}    G {p.G}    B {p.B}    A {p.A}";
+        if (project?[activeLayer] is { Mask: { } mask } layer)
+        {
+            var sample = maskStroke?.CoverageAt(x, y) ?? (ushort)(ushort.MaxValue - mask.Get(x, y, 0));
+            values.Text = $"{rgba}    Mask {sample}" + (layer.MaskEnabled ? "" : " (disabled)");
+        }
+        else values.Text = rgba;
     }
 
     private void PreviewPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (busy || stroke != null || Png is not { } image ||
+        if (busy || HasActiveStroke || Png is not { } image ||
             !e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
         if (!TryCanvasPoint(e, image, out Point point)) return;
-        if (mode.SelectedIndex <= 0)
+        if (!EditingMask && mode.SelectedIndex <= 0)
         {
             InspectPixel((int)point.X, (int)point.Y);
             return;
@@ -322,7 +377,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         }
         bool erase = mode.SelectedIndex == 2;
         (ushort R, ushort G, ushort B) color = default;
-        if (!erase && !TryReadColor(ink.Text, out color))
+        if (!EditingMask && !erase && !TryReadColor(ink.Text, out color))
         {
             status.Text = "Use a 12-digit color, with four hex digits for each RGB channel.";
             return;
@@ -330,11 +385,15 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         if (diameter.Value is not { } width || strength.Value is not { } alpha || alpha <= 0) return;
         try
         {
-            stroke = new HighDepthPng.PaintStroke(image, color, (ushort)Math.Round(alpha * 65535 / 100), (double)width, erase);
+            ushort opacity = (ushort)Math.Round(alpha * 65535 / 100);
+            if (EditingMask && project?[activeLayer].Mask is { } mask)
+                maskStroke = new PrecisionMaskStroke(mask, (ushort)(maskValue.Value ?? 0), opacity, (double)width);
+            else
+                stroke = new HighDepthPng.PaintStroke(image, color, opacity, (double)width, erase);
             strokePointer = e.Pointer;
             lastStrokePoint = point;
             e.Pointer.Capture(preview);
-            stroke.DrawSegment(point.X, point.Y, point.X, point.Y);
+            DrawActiveSegment(point, point);
             RebuildPreview();
             InspectPixel((int)point.X, (int)point.Y);
             previewUpdated = Stopwatch.GetTimestamp();
@@ -352,33 +411,49 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
             ContinueStroke(e);
             e.Handled = true;
         }
-        else if (!busy && stroke == null && mode.SelectedIndex == 0 && Png is { } image &&
+        else if (!busy && !HasActiveStroke && mode.SelectedIndex == 0 && Png is { } image &&
             TryCanvasPoint(e, image, out Point point))
             InspectPixel((int)point.X, (int)point.Y);
     }
 
+    private void DrawActiveSegment(Point from, Point to)
+    {
+        if (maskStroke is { } editingMask)
+            editingMask.DrawSegment(from.X, from.Y, to.X, to.Y);
+        else
+            stroke?.DrawSegment(from.X, from.Y, to.X, to.Y);
+    }
+
     private void ContinueStroke(PointerEventArgs e)
     {
-        if (stroke is not { } active || !TryCanvasPoint(e, Png!, out Point point)) return;
-        active.DrawSegment(lastStrokePoint.X, lastStrokePoint.Y, point.X, point.Y);
+        if (!HasActiveStroke || Png is not { } image || !TryCanvasPoint(e, image, out Point point)) return;
+        DrawActiveSegment(lastStrokePoint, point);
         lastStrokePoint = point;
         if (Stopwatch.GetElapsedTime(previewUpdated).TotalMilliseconds >= 36)
         {
             RebuildPreview();
-            InspectPixel(Math.Clamp((int)point.X, 0, active.Image.Width - 1),
-                Math.Clamp((int)point.Y, 0, active.Image.Height - 1));
+            InspectPixel(Math.Clamp((int)point.X, 0, image.Width - 1),
+                Math.Clamp((int)point.Y, 0, image.Height - 1));
             previewUpdated = Stopwatch.GetTimestamp();
         }
     }
 
     private void EndStroke()
     {
-        if (stroke is not { } active) return;
+        if (!HasActiveStroke) return;
+        var active = stroke;
+        var activeMask = maskStroke;
         var pointer = strokePointer;
         stroke = null;
+        maskStroke = null;
         strokePointer = null;
         pointer?.Capture(null);
-        if (active.Changed)
+        if (activeMask?.Changed == true)
+        {
+            CommitEdit(project!.UpdateMask(activeLayer, activeMask.Freeze(), enabled: true), activeLayer,
+                "Edited only the 16-bit mask. The original pixels are unchanged.");
+        }
+        else if (active?.Changed == true)
         {
             CommitEdit(project!.ReplaceImage(activeLayer, active.Image), activeLayer,
                 "Edited 16-bit samples. Save a project or export a PNG to keep the result.");
@@ -396,7 +471,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         if (preview.Bounds.Width <= 0 || preview.Bounds.Height <= 0) return false;
         Point p = e.GetPosition(preview);
         // The captured stroke can leave the image. Give the capsule room to clip at its edges.
-        double pad = stroke == null ? 0 : 128;
+        double pad = !HasActiveStroke ? 0 : 128;
         canvas = new Point(Math.Clamp(p.X * image.Width / preview.Bounds.Width, -pad, image.Width - 0.01 + pad),
             Math.Clamp(p.Y * image.Height / preview.Bounds.Height, -pad, image.Height - 0.01 + pad));
         return true;
@@ -448,7 +523,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     internal async Task CreateCanvasAsync()
     {
-        if (busy || stroke != null || !await CanReplaceProject() || closed) return;
+        if (busy || HasActiveStroke || !await CanReplaceProject() || closed) return;
         SetBusy(true);
         try
         {
@@ -468,7 +543,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     internal async Task OpenFileAsync()
     {
-        if (busy || stroke != null || !await CanReplaceProject() || closed) return;
+        if (busy || HasActiveStroke || !await CanReplaceProject() || closed) return;
         SetBusy(true);
         try
         {
@@ -489,7 +564,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     internal async Task SavePngCopyAsync()
     {
-        if (busy || stroke != null || project is not { } current) return;
+        if (busy || HasActiveStroke || project is not { } current) return;
         SetBusy(true);
         try
         {
@@ -514,7 +589,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     private async Task AddLayer()
     {
-        if (busy || stroke != null || project is not { } current) return;
+        if (busy || HasActiveStroke || project is not { } current) return;
         SetBusy(true);
         try
         {
@@ -532,7 +607,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     internal async Task<bool> SaveProjectAsync()
     {
-        if (closed || busy || stroke != null || project is not { } current) return false;
+        if (closed || busy || HasActiveStroke || project is not { } current) return false;
         SetBusy(true);
         try
         {
@@ -576,7 +651,8 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         Children = { new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center }, control },
     };
 
-    private Task Transform(Action<HighDepthPng> operation) => Edit(image =>
+    private Task Transform(Action<HighDepthPng> operation) =>
+        project?[activeLayer].Mask != null ? Task.CompletedTask : Edit(image =>
     {
         var result = image.Snapshot();
         operation(result);
@@ -596,7 +672,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     private async Task Edit(Func<HighDepthPng, HighDepthPng> operation, string message)
     {
-        if (busy || stroke != null || project is not { } current || Png is not { } image) return;
+        if (busy || HasActiveStroke || EditingMask || project is not { } current || Png is not { } image) return;
         SetBusy(true);
         try
         {
@@ -609,14 +685,15 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
 
     internal void StepHistory(bool undoing)
     {
-        if (busy || stroke != null || project is not { } current) return;
+        if (busy || HasActiveStroke || project is not { } current) return;
         var from = undoing ? undoHistory : redoHistory;
         var to = undoing ? redoHistory : undoHistory;
         if (from.Count == 0) return;
         to.Add((current, activeLayer));
+        int previousLayer = activeLayer;
         (project, activeLayer) = from[^1];
         from.RemoveAt(from.Count - 1);
-        ShowLayerSettings();
+        ShowLayerSettings(resetMaskEdit: previousLayer != activeLayer);
         RebuildPreview();
         SetBusy(false);
         status.Text = undoing ? "Undid last edit." : "Redid last edit.";
@@ -642,7 +719,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
     {
         var liveRevision = stroke?.Image;
         if (project is not { } current || (liveRevision ?? Png) is not { } image) return;
-        var previewLayers = current.PreviewLayers(activeLayer, liveRevision);
+        var previewLayers = current.PreviewLayers(activeLayer, liveRevision, maskStroke?.Freeze());
         double scale = Math.Min(1, Math.Min(760.0 / image.Width, 510.0 / image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * scale));
         int height = Math.Max(1, (int)Math.Round(image.Height * scale));
@@ -657,6 +734,7 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
                 {
                     int sx = x * image.Width / width, sy = y * image.Height / height;
                     var p = previewLayers.Length == 1 && previewLayers[0].Visible && previewLayers[0].Opacity == ushort.MaxValue
+                        && (previewLayers[0].Mask == null || !previewLayers[0].MaskEnabled)
                         ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
                     // Only the preview is converted. Its pixels cannot feed back into the image.
                     scanline[x] = ((p.A >> 8) << 24) | ((p.R >> 8) << 16) | ((p.G >> 8) << 8) | (p.B >> 8);
@@ -679,16 +757,24 @@ internal sealed class HighDepthPngPane : UserControl, IDisposable
         busy = value;
         newCanvas.IsEnabled = open.IsEnabled = !closed && !IsBusy;
         bool ready = open.IsEnabled && Png != null;
-        save.IsEnabled = saveProject.IsEnabled = applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
-        horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = ready && project?.Count == 1;
+        var layer = project?[activeLayer];
+        bool hasMask = layer?.Mask != null;
+        bool pixelControls = ready && !EditingMask;
+        save.IsEnabled = saveProject.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
+        applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = pixelControls;
+        horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = pixelControls && project?.Count == 1 && !hasMask;
+        addMask.IsEnabled = ready && !hasMask;
+        removeMask.IsEnabled = enableMask.IsEnabled = ready && hasMask;
+        editMask.IsEnabled = ready && hasMask && layer is { MaskEnabled: true, Visible: true };
+        maskValue.IsEnabled = ready && EditingMask;
         layerChooser.IsEnabled = applyLayer.IsEnabled = layerVisible.IsEnabled = layerOpacity.IsEnabled = layerBlend.IsEnabled = ready;
         layerUp.IsEnabled = ready && activeLayer + 1 < project!.Count;
         layerDown.IsEnabled = ready && activeLayer > 0;
         layerRemove.IsEnabled = ready && project!.Count > 1;
         linearLight.IsEnabled = ready && project!.CanUseLinearLight;
-        black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = ready;
-        diameter.IsEnabled = strength.IsEnabled = ready && mode.SelectedIndex > 0;
-        ink.IsEnabled = ready && mode.SelectedIndex == 1;
+        black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = pixelControls;
+        diameter.IsEnabled = strength.IsEnabled = ready && (EditingMask || mode.SelectedIndex > 0);
+        ink.IsEnabled = pixelControls && mode.SelectedIndex == 1;
         undo.IsEnabled = ready && undoHistory.Count > 0;
         redo.IsEnabled = ready && redoHistory.Count > 0;
         StateChanged?.Invoke(this, EventArgs.Empty);

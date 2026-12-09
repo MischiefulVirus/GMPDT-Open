@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PaintClone;
 
@@ -13,10 +14,15 @@ internal sealed class HighDepthProject
 {
     public enum Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten }
     internal sealed record Layer(string Name, HighDepthPng Image, bool Visible = true,
-        ushort Opacity = ushort.MaxValue, Blend Mode = Blend.Normal);
+        ushort Opacity = ushort.MaxValue, Blend Mode = Blend.Normal,
+        PrecisionTileRaster? Mask = null, bool MaskEnabled = true)
+    {
+        internal bool HasEnabledMask => MaskEnabled && Mask != null;
+    }
 
     private const int MaxLayers = 12;
     private const int MaxTotalPixels = 16_777_216;
+    private const int MaxEncodedImageBytes = 96 * 1024 * 1024;
     private const long MaxZipBytes = 160L * 1024 * 1024;
     private const string ManifestName = "gmpdt-precision.json";
     private readonly Layer[] layers;
@@ -32,6 +38,7 @@ internal sealed class HighDepthProject
     private HighDepthProject(Layer[] layers, bool linearLight = false)
     {
         this.layers = layers;
+        CheckBudget(Width, Height, Count, layers.Count(layer => layer.Mask != null));
         LinearLight = linearLight;
         if (linearLight && !CanUseLinearLight)
             throw new ArgumentException("Linear sRGB is unavailable for this color profile or encoding.");
@@ -67,27 +74,47 @@ internal sealed class HighDepthProject
     {
         if (!Enum.IsDefined(layer.Mode)) throw new ArgumentException("Unsupported precision blend mode.");
         CheckImage(layer.Image, Count);
+        CheckMask(layer.Mask, Width, Height);
         var copy = layers.ToArray();
         copy[index] = layer with { Name = CheckName(layer.Name) };
         return new HighDepthProject(copy, LinearLight);
     }
 
-    internal HighDepthProject ReplaceImage(int index, HighDepthPng image) =>
-        Count == 1 ? new HighDepthProject(new[] { layers[0] with { Image = image } }, LinearLight)
-            : Update(index, layers[index] with { Image = image });
-
-    internal Layer[] PreviewLayers(int activeIndex, HighDepthPng? overrideImage)
+    internal HighDepthProject ReplaceImage(int index, HighDepthPng image)
     {
-        if (overrideImage == null) return layers;
+        var layer = layers[index];
+        CheckMask(layer.Mask, image.Width, image.Height);
+        return Count == 1 ? new HighDepthProject(new[] { layer with { Image = image } }, LinearLight)
+            : Update(index, layer with { Image = image });
+    }
+
+    internal HighDepthProject UpdateMask(int index, PrecisionTileRaster? mask, bool enabled = true)
+    {
+        var layer = layers[index];
+        CheckMask(mask, Width, Height);
+        if (mask == null) enabled = true;
+        return ReferenceEquals(mask, layer.Mask) && enabled == layer.MaskEnabled
+            ? this : Update(index, layer with { Mask = mask, MaskEnabled = enabled });
+    }
+
+    internal Layer[] PreviewLayers(int activeIndex, HighDepthPng? overrideImage, PrecisionTileRaster? overrideMask = null)
+    {
+        if (overrideImage == null && overrideMask == null) return layers;
+        CheckMask(overrideMask, Width, Height);
         var copy = layers.ToArray();
-        copy[activeIndex] = copy[activeIndex] with { Image = overrideImage };
+        var layer = copy[activeIndex];
+        copy[activeIndex] = layer with { Image = overrideImage ?? layer.Image, Mask = overrideMask ?? layer.Mask };
         return copy;
     }
 
     internal long CountNewTileBytes(HashSet<object> seen)
     {
         long bytes = 0;
-        foreach (var layer in layers) bytes += layer.Image.CountNewTileBytes(seen);
+        foreach (var layer in layers)
+        {
+            bytes += layer.Image.CountNewTileBytes(seen);
+            if (layer.Mask is { } mask) bytes += mask.CountNewTileBytes(seen);
+        }
         return bytes;
     }
 
@@ -103,73 +130,157 @@ internal sealed class HighDepthProject
 
     private void CheckImage(HighDepthPng image, int count)
     {
-        if (count > MaxLayers || (long)Width * Height * count > MaxTotalPixels)
-            throw new ArgumentException("This precision project exceeds its layer or pixel limit.");
+        CheckBudget(Width, Height, count, 0);
         if (Width != image.Width || Height != image.Height)
             throw new ArgumentException("A precision layer must match the project’s pixel dimensions.");
         if (!layers[0].Image.SameColorEncoding(image))
             throw new ArgumentException("A precision layer must match the project’s channel family and color metadata.");
     }
 
-    public sealed record LayerInfo(string Name, bool Visible, ushort Opacity, Blend Mode = Blend.Normal);
+    private static void CheckMask(PrecisionTileRaster? mask, int width, int height)
+    {
+        if (mask != null && (mask.Channels != 1 || mask.Width != width || mask.Height != height))
+            throw new ArgumentException("A precision mask must have one channel and match its layer dimensions.", nameof(mask));
+    }
+
+    private static void CheckBudget(int width, int height, int count, int masks)
+    {
+        if (count is < 1 or > MaxLayers || masks < 0 || masks > count ||
+            (long)width * height * (count + masks) > MaxTotalPixels)
+            throw new ArgumentException("This precision project exceeds its layer or pixel limit, including masks.");
+    }
+
+    public sealed record LayerInfo(string Name, bool Visible, ushort Opacity, Blend Mode = Blend.Normal,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasMask = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MaskDisabled = false);
     public sealed record Manifest(int Version, LayerInfo[] Layers, bool LinearLight = false);
 
     internal void Write(Stream destination)
     {
-        using var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = new Manifest(1, layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode)).ToArray(), LinearLight);
+        ArgumentNullException.ThrowIfNull(destination);
+        using var capped = new CappedArchiveStream(destination);
+        using var zip = new ZipArchive(capped, ZipArchiveMode.Create, leaveOpen: true);
+        var manifest = new Manifest(layers.Any(layer => layer.Mask != null) ? 2 : 1,
+            layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode,
+                layer.Mask != null, layer.Mask != null && !layer.MaskEnabled)).ToArray(), LinearLight);
         using (var info = zip.CreateEntry(ManifestName).Open()) JsonSerializer.Serialize(info, manifest);
         for (int i = 0; i < Count; i++)
+        {
             using (var entry = zip.CreateEntry($"layer-{i}.png", CompressionLevel.NoCompression).Open())
                 layers[i].Image.Write(entry);
+            if (layers[i].Mask is { } mask)
+            {
+                using var entry = zip.CreateEntry($"mask-{i}.png", CompressionLevel.NoCompression).Open();
+                HighDepthPng.FromMaskRaster(mask).Write(entry);
+            }
+        }
     }
 
     internal static HighDepthProject Read(Stream source)
     {
-        if (!source.CanSeek || source.Length - source.Position > MaxZipBytes)
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.CanRead || !source.CanSeek || source.Length - source.Position > MaxZipBytes)
             throw new InvalidDataException("This precision project exceeds its archive size limit.");
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
-        if (archive.Entries.Count is < 2 or > MaxLayers + 1 ||
+        if (archive.Entries.Count is < 2 or > MaxLayers * 2 + 1 ||
             archive.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count() != archive.Entries.Count)
             throw new InvalidDataException("Unexpected or duplicated precision project entries.");
         var manifestEntry = archive.GetEntry(ManifestName);
         if (manifestEntry == null || manifestEntry.Length is < 1 or > 16 * 1024)
             throw new InvalidDataException("Invalid precision project manifest.");
         Manifest? info;
-        try { using var stream = manifestEntry.Open(); info = JsonSerializer.Deserialize<Manifest>(stream); }
-        catch (JsonException error) { throw new InvalidDataException("Cannot read precision project manifest.", error); }
-        if (info is not { Version: 1, Layers.Length: >= 1 and <= MaxLayers } ||
-            info.Layers.Length + 1 != archive.Entries.Count || info.Layers.Any(l => l == null || string.IsNullOrWhiteSpace(l.Name)))
-            throw new InvalidDataException("Unsupported precision project layer manifest.");
-        HighDepthProject? result = null;
-        long total = 0;
-        for (int i = 0; i < info.Layers.Length; i++)
+        try
         {
-            var entry = archive.GetEntry($"layer-{i}.png");
-            if (entry == null || entry.Length is < 8 or > 96 * 1024 * 1024 || (total += entry.Length) > MaxZipBytes)
-                throw new InvalidDataException("Unexpected precision project layer size.");
-            using var imageStream = new MemoryStream((int)entry.Length);
-            using (var entryStream = entry.Open())
-            {
-                byte[] buffer = new byte[64 * 1024];
-                long remaining = entry.Length;
-                while (remaining > 0)
-                {
-                    int size = (int)Math.Min(remaining, buffer.Length);
-                    entryStream.ReadExactly(buffer.AsSpan(0, size));
-                    imageStream.Write(buffer, 0, size);
-                    remaining -= size;
-                }
-                if (entryStream.ReadByte() != -1)
-                    throw new InvalidDataException("Precision project layer exceeded its declared length.");
-            }
-            imageStream.Position = 0;
-            var layer = info.Layers[i];
-            var image = HighDepthPng.Read(imageStream);
-            result = result == null ? new HighDepthProject(image, layer.Name) : result.Add(image, layer.Name);
-            result = result.Update(i, new Layer(layer.Name, image, layer.Visible, layer.Opacity, layer.Mode));
+            long manifestBytes = 0;
+            using var stream = ReadEntry(manifestEntry, 16 * 1024, ref manifestBytes, minimum: 1);
+            info = JsonSerializer.Deserialize<Manifest>(stream);
         }
-        return result!.WithLinearLight(info.LinearLight);
+        catch (JsonException error) { throw new InvalidDataException("Cannot read precision project manifest.", error); }
+        if (info is not { Version: 1 or 2, Layers.Length: >= 1 and <= MaxLayers } ||
+            info.Layers.Any(l => l == null || string.IsNullOrWhiteSpace(l.Name) || l.MaskDisabled && !l.HasMask))
+            throw new InvalidDataException("Unsupported precision project layer manifest.");
+
+        int masks = info.Layers.Count(l => l.HasMask);
+        if ((info.Version == 1 && masks != 0) || info.Layers.Length + masks + 1 != archive.Entries.Count)
+            throw new InvalidDataException("Unexpected precision mask entries.");
+        HighDepthProject? result = null;
+        long total = manifestEntry.Length;
+        try
+        {
+            for (int i = 0; i < info.Layers.Length; i++)
+            {
+                using var imageStream = ReadEntry(archive.GetEntry($"layer-{i}.png"), MaxEncodedImageBytes, ref total);
+                var layer = info.Layers[i];
+                var image = HighDepthPng.Read(imageStream);
+                if (i == 0) CheckBudget(image.Width, image.Height, info.Layers.Length, masks);
+                result = result == null ? new HighDepthProject(image, layer.Name) : result.Add(image, layer.Name);
+                PrecisionTileRaster? mask = null;
+                if (layer.HasMask)
+                {
+                    // The maximum additionally caps decoded ZIP entry sizes for masks independently of PNG's chunk limits.
+                    long maskLimit = Math.Min(MaxEncodedImageBytes, 2L * image.Width * image.Height + 4L * 1024 * 1024);
+                    using var maskStream = ReadEntry(archive.GetEntry($"mask-{i}.png"), maskLimit, ref total);
+                    mask = HighDepthPng.ReadMaskRaster(maskStream, image.Width, image.Height);
+                }
+                result = result.Update(i, new Layer(layer.Name, image, layer.Visible, layer.Opacity, layer.Mode,
+                    mask, !layer.MaskDisabled));
+            }
+            return result!.WithLinearLight(info.LinearLight);
+        }
+        catch (ArgumentException error) { throw new InvalidDataException("Invalid precision project layer or mask.", error); }
+    }
+
+    private static MemoryStream ReadEntry(ZipArchiveEntry? entry, long maximum, ref long total, int minimum = 8)
+    {
+        if (entry == null || entry.Length < minimum || entry.Length > maximum || entry.Length > MaxZipBytes - total)
+            throw new InvalidDataException("Unexpected precision project entry size.");
+        total += entry.Length;
+        var destination = new MemoryStream((int)entry.Length);
+        try
+        {
+            using var source = entry.Open();
+            byte[] buffer = new byte[64 * 1024];
+            long remaining = entry.Length;
+            while (remaining > 0)
+            {
+                int size = (int)Math.Min(remaining, buffer.Length);
+                source.ReadExactly(buffer.AsSpan(0, size));
+                destination.Write(buffer, 0, size);
+                remaining -= size;
+            }
+            if (source.ReadByte() != -1) throw new InvalidDataException("A precision entry exceeded its declared length.");
+            destination.Position = 0;
+            return destination;
+        }
+        catch
+        {
+            destination.Dispose();
+            throw;
+        }
+    }
+
+    // Counting a forward-only ZIP stream includes its directory and prevents even
+    // scratch files from growing beyond the readable archive bound.
+    private sealed class CappedArchiveStream(Stream destination) : Stream
+    {
+        private long written;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => destination.CanWrite;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => written; set => throw new NotSupportedException(); }
+        public override void Flush() => destination.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length > MaxZipBytes - written)
+                throw new InvalidDataException("This precision project exceeds its archive size limit.");
+            destination.Write(bytes);
+            written += bytes.Length;
+        }
     }
 
     internal void SaveNewFile(string path)

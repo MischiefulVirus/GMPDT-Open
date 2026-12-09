@@ -13,7 +13,7 @@ The inspector shows full opacity for images without alpha, except pixels
 matching a PNG transparency key.
 
 Use **Mirror Horizontally**, **Mirror Vertically**, or **Rotate 90° Clockwise**
-to move samples without resampling. **Save PNG Copy** writes a fresh file. A single visible layer at full
+to move samples without resampling. **Save PNG Copy** writes a fresh file. A single visible, unmasked layer at full
 opacity keeps its channel layout; other projects export the composite with alpha. It never replaces the source or another file.
 Standard grayscale, RGB, grayscale-alpha, and RGBA inputs are supported,
 including Adam7 interlacing; output is noninterlaced. The tool retains PNG color,
@@ -42,12 +42,28 @@ a same-size PNG with matching color metadata. Layers have independent
 visibility, opacity, stacking order, and six blend modes. **Save Layered Project** stores the
 full original-depth layers separately in a `.gmp16` archive; you can reopen and
 edit them. The layer limit is 12 and their total storage is bounded at about
-16.8 million pixels. Levels edits the selected layer; the inspector reports
+16.8 million layer and mask pixels combined. Levels edits the selected layer; the inspector reports
 its raw samples, while the preview shows the visible stack. Blending defaults to stored sample space. Enable **Linear sRGB** to blend
 in linear light for sRGB-tagged or untagged artwork. Files with their own ICC
 profile, or with gamma/chromaticities but no sRGB tag, keep stored-space blending;
-GMPDT does not convert those encodings in this workspace. Mirror
-and rotation are currently single-layer commands.
+GMPDT does not convert those encodings in this workspace. Mirror and rotation
+currently require one layer without a stored mask.
+
+### Paint a nondestructive 16-bit mask
+
+Select a precision layer, click **Add Mask**, and turn on **Edit Mask**.
+Enter **0** to hide, **65,535** to reveal, or a value in between for partial
+coverage. The mask brush uses the current width and opacity. Undo treats a
+stroke as one edit. The inspector reports exact underlying RGBA and mask
+values separately, and the preview and PNG export apply the mask to the layer's
+alpha. Turning off **Enable Mask** bypasses it without deleting its samples.
+**Remove Mask** removes it and is undoable. Painting the mask never rewrites the
+layer's color or alpha pixels.
+
+Save an editable mask in a .gmp16 project. Current GMPDT still reads
+old projects; masked projects use a newer format that older builds do not
+open. Geometry operations stay disabled on masked layers to keep the mask
+and image aligned.
 
 A precision tab uses the main workspace and its File Save, Export, and Edit
 Undo/Redo commands. Its own drawing tools are available in the tab; ordinary
@@ -60,6 +76,6 @@ stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview i
 display-only and never feeds back into an edit or export. The main canvas,
 including its existing brush presets, selections, masks, plugins, and filters,
 still uses its 8-bit pipeline. The precision workspace supports its own paint,
-erase, compositing, Levels, and Gaussian Blur.
+erase, nondestructive masks, compositing, Levels, and Gaussian Blur.
 
 For the planned main-editor migration, see [Main-canvas 16-bit migration](PRECISION-CANVAS-ROADMAP.md).
