@@ -56,7 +56,8 @@ namespace PaintClone
             if (textOptionsHost == null) return;
 
             using var installed = new System.Drawing.Text.InstalledFontCollection();
-            string[] fonts = installed.Families.Select(family => family.Name).Append("Arial")
+            string[] fonts = installed.Families.Select(family => family.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name)).Append("Arial")
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             textFamily = new ComboBox
@@ -64,8 +65,9 @@ namespace PaintClone
                 Width = 139, ItemsSource = fonts, SelectedItem = "Arial",
                 ItemTemplate = new FuncDataTemplate<string>((family, _) => new TextBlock
                 {
-                    Text = family,
-                    FontFamily = new FontFamily(family),
+                    Text = family ?? string.Empty,
+                    // Clearing a recycled ComboBoxItem temporarily rebinds its presenter to null.
+                    FontFamily = string.IsNullOrWhiteSpace(family) ? FontFamily.Default : new FontFamily(family),
                     VerticalAlignment = VerticalAlignment.Center,
                 }),
             };

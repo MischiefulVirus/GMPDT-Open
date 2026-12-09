@@ -20,6 +20,27 @@ namespace Gmpdt.UiTests;
 public sealed class TextToolParityTests
 {
     [AvaloniaFact]
+    public void FontPickerTemplateHandlesAnEmptyRecycledRowAndStillPreviewsFonts()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            Render(window);
+            window.KeyPressQwerty(PhysicalKey.T, RawInputModifiers.None);
+            var picker = Assert.Single(window.GetLogicalDescendants().OfType<ComboBox>()
+                .Where(combo => AutomationProperties.GetName(combo) == "Font family"));
+
+            // Reproduce the null data passed to this exact template by container recycling.
+            Assert.Equal(string.Empty, Assert.IsType<TextBlock>(picker.ItemTemplate.Build(null)).Text);
+            var valid = Assert.IsType<TextBlock>(picker.ItemTemplate.Build("Arial"));
+            Assert.Equal("Arial", valid.Text);
+            Assert.Equal("Arial", valid.FontFamily.Name);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void EditableText_PreviewsWithoutMutation_ReopensAndCommitsOnce()
     {
         var window = new MainWindow();
