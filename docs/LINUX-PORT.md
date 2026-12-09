@@ -282,8 +282,13 @@ current Brushes milestone was not part of that run.
   arrow nudges, sampling, Finish/Cancel, and oversized-image choices.
 - **Drag and drop.** Local images and OpenRaster files go through the WinForms-style destination
   chooser, while URL-only drops are not fetched. The format and destination flows are covered in
-  headless tests. The reported Hyprland/file-manager release failure still needs retesting on that
-  session; earlier virtual X11 results do not establish that the native issue is resolved.
+  headless tests. Local file drops were also confirmed on Hyprland using the opt-in native
+  Wayland backend. XWayland can still fail to deliver an offered file list; run with
+  `GMPDT_BACKEND=wayland` from a Wayland terminal to bypass that bridge. The normal launcher
+  still chooses the standard Avalonia backend. To diagnose drop negotiation, set
+  `GMPDT_DROP_TRACE=1`; the trace does not print file names, paths, or URI contents.
+- **Layer Properties.** The original F4 dialog previews blend changes live, and only OK applies
+  name, visibility, opacity and blend as one undoable operation.
 - **Effect previews.** Parameterized built-in effects use a nonmutating on-canvas preview until
   confirmation. Special effects, repeat/defaults shortcuts, and all other confirmation surfaces
   remain separate parity work.

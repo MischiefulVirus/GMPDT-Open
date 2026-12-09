@@ -1235,6 +1235,12 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.F4)
+            {
+                e.Handled = true;
+                await ShowLayerProperties();
+                return;
+            }
             if (e.Source is TextBox) return;
             bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
             if (HasWidthOptions && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)

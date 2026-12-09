@@ -149,6 +149,8 @@
         <MenuItem Header="Move _Up" Click="OnLayerUp" />
         <MenuItem Header="Move _Down" Click="OnLayerDown" />
         <MenuItem Header="_Merge Down" Click="OnMergeDown" />
+        <Separator />
+        <MenuItem x:Name="LayerPropertiesMenu" Header="Layer _Properties…" InputGesture="F4" Click="OnLayerProperties" />
       </MenuItem>
       <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
       <MenuItem x:Name="EffectsMenu" Header="Effe_cts" />
