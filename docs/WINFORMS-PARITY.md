@@ -24,6 +24,10 @@ take precedence. The ledger below retains its original baseline for comparison.
 | Layers | Raster Import From File starts floating placement at (0,0) and follows the original size prompt; accepts or cancels independently of drop. Both flip commands affect only the active layer. Headless menu, input, pixels, history and undo coverage. | Native file picker; advanced layer commands and warps. |
 | Pencil and Paintbrush | Aliased one-pixel Pencil uses the secondary swatch on right-click and no brush-width spacing. Paintbrush uses the preset stabilization when Smooth stroke is on, then the raw release point. Headless raster regression tests. | Matched Windows-versus-Avalonia brush render comparison; complete brush/tip, eraser, and dynamics parity. |
 
+- **Left-side additions:** Pick Layer and Eraser Bucket have working original icons and headless canvas
+  coverage for layer visibility/clipping, selection coverage, alpha lock and undo. Native desktop
+  behavior and the rest of the original toolbar remain part of the final audit.
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar
@@ -138,6 +142,27 @@ preview/finish/cancel, active layer, masks, alpha and one-step undo.
 | Third-party extensions / `PluginUi.cs`, `PluginHost.cs` | Discover, enable/disable, error reporting, per-plugin category and effect icons, manage dialog and intentional folder import | Host source linked; UI/activation not equivalent |
 | Theme and drawing / `ThemeSettings.cs`, `WorkspaceUi.cs`, `EditorIcons*.cs` | Default Black, theme presets/custom colors/startup, repaint icons, symbol/alias mapping by effect and category, blend icons | Theme editing missing; original symbol mappings tracked separately from effect execution |
 | Native platform | Native file selection, text input, drag/drop, clipboard and input focus; external data and clipboard busy, cancel and fallback behavior | OS integrations present in part; verify actual user platform separately from headless and virtual X11 |
+
+## Final side-by-side release gate
+
+Do not mark overall parity complete until there is a checked result for **every** original default
+menu command, left-side tool and its options, dialog, and end-to-end workflow. The original
+WinForms build is the reference; Linux usability changes and optional modular layouts are listed
+separately. A working icon, source inspection, suite run, or startup screenshot is not alone a pass.
+
+1. Build original WinForms on Windows and the Avalonia candidate on Linux from recorded revisions.
+   Use the same fixtures, image dimensions, zoom, palette, device scale, tool settings, and input
+   sequence for each comparison. Record OS, backend (native Wayland or X11), and versions.
+2. Walk the toolbox in original order, including all shapes. For each tool check activation,
+   shortcut, icons, options/defaults, supported pointer buttons/modifiers, preview, commit/cancel,
+   actual output, selections and layers, and undo/redo. Hidden or placeholder actions are gaps.
+3. Walk the same command inventory for workspace, menus, all effects, dialogs, editing, imports,
+   export and round-trips. Exercise native file dialogs, clipboard, and drag sources on a real
+   isolated desktop, not just a headless stand-in. Verify app state and exported pixels/metadata;
+   use screenshots to capture layout or preview differences when relevant.
+4. Record pass, intentional platform difference, regression, or not run per row with evidence.
+   Fix regressions and rerun the changed case plus the surrounding workflow. Report any unverified
+   rows or remaining differences explicitly; none silently count as parity.
 
 ## Recurring verification inventory
 

@@ -15,7 +15,7 @@ using SColor = System.Drawing.Color;
 
 namespace PaintClone
 {
-    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, MoveSelectedPixels, MoveSelection, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan }
+    internal enum PaintTool { Brush, Eraser, Pencil, PaintBucket, ColorPicker, RectSelect, EllipseSelect, LassoSelect, MagicWand, MoveSelectedPixels, MoveSelection, Gradient, Line, Rectangle, Ellipse, RoundedRectangle, Zoom, Pan, PickLayer, EraserBucket }
 
     public sealed partial class MainWindow : Window
     {
@@ -25,7 +25,7 @@ namespace PaintClone
             PaintTool.ColorPicker, PaintTool.RectSelect, PaintTool.EllipseSelect, PaintTool.LassoSelect, PaintTool.MagicWand,
             PaintTool.MoveSelectedPixels, PaintTool.MoveSelection,
             PaintTool.Gradient, PaintTool.Line, PaintTool.Rectangle, PaintTool.Ellipse, PaintTool.RoundedRectangle,
-            PaintTool.Zoom, PaintTool.Pan,
+            PaintTool.Zoom, PaintTool.Pan, PaintTool.PickLayer, PaintTool.EraserBucket,
         };
 
         private static readonly string[] ToolNames =
@@ -34,7 +34,7 @@ namespace PaintClone
             "Color Picker", "Rectangle Select", "Ellipse Select", "Lasso Select", "Magic Wand",
             "Move Selected Pixels", "Move Selection",
             "Gradient", "Line", "Rectangle", "Ellipse", "Rounded Rectangle",
-            "Zoom", "Pan",
+            "Zoom", "Pan", "Pick Layer", "Eraser Bucket",
         };
 
         private static readonly PaintTool[] SelectionTools =
@@ -283,7 +283,7 @@ namespace PaintClone
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
             SyncCanvasEditActions();
             this.FindControl<StackPanel>("PaintOpacityOptions").IsVisible = tool is PaintTool.Brush or PaintTool.Pencil or PaintTool.PaintBucket;
-            this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket;
+            this.FindControl<StackPanel>("ToleranceOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.PaintBucket or PaintTool.EraserBucket;
             this.FindControl<StackPanel>("SelectionModeOptions").IsVisible = IsSelectionTool;
             this.FindControl<StackPanel>("SamplingOptions").IsVisible = tool is PaintTool.MagicWand or PaintTool.ColorPicker;
             var brushPane = this.FindControl<Control>("BrushPane");
@@ -419,7 +419,7 @@ namespace PaintClone
                 }
             }
             bool selectionTool = tool is PaintTool.RectSelect or PaintTool.EllipseSelect or PaintTool.LassoSelect or PaintTool.MagicWand;
-            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool) &&
+            bool rightEdit = (tool == PaintTool.Gradient || IsShapeTool || selectionTool || IsMoveTool || tool is PaintTool.PickLayer or PaintTool.EraserBucket) &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
             bool pencilRight = tool == PaintTool.Pencil &&
                 properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed;
@@ -460,6 +460,12 @@ namespace PaintClone
                     break;
                 case PaintTool.PaintBucket:
                     FloodFill(at);
+                    break;
+                case PaintTool.PickLayer:
+                    PickLayerAt(at);
+                    break;
+                case PaintTool.EraserBucket:
+                    EraseFloodAt(at);
                     break;
                 case PaintTool.ColorPicker:
                     SampleColor(at);

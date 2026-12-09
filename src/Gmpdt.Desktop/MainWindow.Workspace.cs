@@ -23,7 +23,7 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 9, 10, 16, 17, 3, 11, 0, 1, 2, 4, 12, 13, 15, 14 };
+        private static readonly int[] WorkspaceToolOrder = { 5, 6, 7, 8, 9, 10, 16, 17, 3, 11, 0, 1, 2, 4, 18, 19, 12, 13, 15, 14 };
         private static readonly string[] WorkspaceIconNames =
         {
             "New", "Open", "Save", "Cut", "Copy", "Paste", "Crop to Selection", "Deselect", "Undo", "Redo",
@@ -65,6 +65,8 @@ namespace PaintClone
             icons.Add("Pan", BuildPanIcon());
             icons.Add("Move Selected Pixels", LoadEditorIcon("Move Selected Pixels"));
             icons.Add("Move Selection", LoadEditorIcon("Move Selection"));
+            icons.Add("Pick Layer", LoadEditorIcon("Pick Layer"));
+            icons.Add("Eraser Bucket", LoadEditorIcon("Eraser Bucket"));
             return icons;
         }
 
@@ -189,7 +191,8 @@ namespace PaintClone
                     Content = new Image { Source = workspaceIcons[name], Width = 20, Height = 20 },
                 };
                 AutomationProperties.SetName(item, name);
-                ToolTip.SetTip(item, $"{name} ({"BEPFIRSSSMMGOOOOZH"[index]})");
+                const string shortcuts = "BEPFISSSSMMGOOOOZH";
+                ToolTip.SetTip(item, index < shortcuts.Length ? $"{name} ({shortcuts[index]})" : name);
                 tools.Items.Add(item);
             }
             SelectTool((int)PaintTool.Brush);

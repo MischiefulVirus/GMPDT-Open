@@ -52,6 +52,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="GMPDT.Linux" />
+    <InternalsVisibleTo Include="Gmpdt.UiTests" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <ProjectReference Include="../../PluginSdk/PaintClone.PluginSdk.csproj" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
