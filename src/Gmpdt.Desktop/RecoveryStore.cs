@@ -157,9 +157,9 @@ internal sealed class RecoveryStore
         {
             foreach (var layer in snapshot.Ls)
             {
-                copy.Layers.Add(new Layer(Px.Clone(layer.Img), layer.Name)
+                copy.Layers.Add(new Layer(layer.Ink?.Project() ?? Px.Clone(layer.Img), layer.Name)
                 {
-                    Visible = layer.Vis, Opacity = layer.Op, Blend = layer.Bl,
+                    Ink = layer.Ink, Visible = layer.Vis, Opacity = layer.Op, Blend = layer.Bl,
                     Settings = layer.Settings ?? new LayerSettings(),
                     RasterMask = layer.RasterMask?.ToArray(), RasterMaskEnabled = layer.RasterMaskEnabled,
                 });

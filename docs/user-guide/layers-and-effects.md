@@ -31,8 +31,15 @@ below. Save a separate working copy before editing.
 | Keep a color or texture inside another layer's visible shape | Place the color above its base and choose **Toggle Clip to Layer Below**. |
 | Hide and reveal parts without deleting the underlying pixels | Add a **Layer Mask** and paint its coverage. |
 | Work on a sketch that must not show up in delivery | **Layers → Mark Active Layer as Draft**. It stays editable and visible in the canvas but is skipped by rendered exports. |
+| Hide or reveal a layer in the composite | Click that layer's eye, even if another row is selected. Click again to show it, or undo the visibility change. |
 | See an individual layer without altering the delivered composite | **View → Solo Active Layer**. |
 | Organize related layers | Use **Folder from Layer and Layer Below…** for adjacent layers, or use **Layers → Color Labels**. |
+
+**Erase through layers:** Select the Eraser and turn on **All layers** in the
+tool options. Stroke across the canvas to erase the visible raster layers
+under the brush in one undo step. A selection limits the edit; hidden and
+alpha-locked layers, editable text/shapes and comic panels, adjustments, and mask coverage stay
+unchanged. Turn **All layers** off to erase only the active layer.
 
 A draft layer marked after a timelapse was recorded does not remove pixels from
 already-captured frames. Save the editable project as ORA; another ORA reader

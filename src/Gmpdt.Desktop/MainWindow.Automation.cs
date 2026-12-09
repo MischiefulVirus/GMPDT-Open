@@ -36,6 +36,10 @@ namespace PaintClone
             if (command == "get_state") return AutomationState();
             if (command == "list_effects") return AutomationEffects(args);
             if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
+            // Clipboard/paint/structural commands must not modify a stroke's live target
+            // buffers or dispose its starting history snapshots between pointer samples.
+            if (allLayerErase != null && command is not ("get_preview" or "sample_pixel"))
+                FinishStroke();
             if (TryExecuteAutomationLibraries(command, args, out var libraryResult)) return libraryResult;
             if (TryExecuteAutomationWorkflow(command, args, out var workflowResult)) return workflowResult;
             if (TryExecuteAutomationLayerStudio(command, args, out var studioResult)) return studioResult;

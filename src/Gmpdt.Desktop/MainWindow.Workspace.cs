@@ -43,6 +43,7 @@ namespace PaintClone
         };
         private readonly Dictionary<string, IImage> workspaceIcons = SharedWorkspaceIcons.Value;
         private readonly ConditionalWeakTable<SD.Bitmap, Bitmap> layerThumbnails = new();
+        private readonly ConditionalWeakTable<CompactInkRaster, Bitmap> inkThumbnails = new();
         private bool syncingZoom;
 
         private static Dictionary<string, IImage> LoadWorkspaceIcons()
@@ -243,8 +244,11 @@ namespace PaintClone
             }
         }
 
-        private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview,
-            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText, long Identity);
+        private sealed record LayerRow(string Name, string Properties, IImage Eye, bool Visible, string EyeName, Bitmap Preview,
+            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText, long Identity)
+        {
+            public double EyeOpacity => Visible ? 1 : 0.35;
+        }
 
         private static string LayerCaption(Layer layer)
         {
@@ -257,11 +261,14 @@ namespace PaintClone
         private LayerRow CreateLayerRow(Layer layer)
         {
             var label = LayerColorLabelBrush(layer.Settings.ColorLabel);
+            var thumbnail = layer.Ink is { } ink
+                ? inkThumbnails.GetValue(ink, _ => CreateLayerThumbnail(layer.Bmp))
+                : layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail);
             return new LayerRow(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
                 (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
-                (layer.Settings.Draft ? " · Draft" : ""),
-                workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
-                layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail),
+                (layer.Settings.Draft ? " · Draft" : "") +
+                (layer.Ink != null ? $" · {layer.Ink.Depth}-bit ink" : ""),
+                workspaceIcons["Visible"], layer.Visible, $"Visibility of {layer.Name}", thumbnail,
                 label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null, layer.EditIdentity);
         }
 

@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(navigator, "Navigator");
         navigator.Click += (_, _) => ShowNavigator();
         menu.Items.Add(navigator);
+        AddRepeatPatternPreview(menu);
     }
 
     internal void ShowNavigator()

@@ -89,7 +89,7 @@ public sealed class DrawingRulerTests
             Assert.Equal("Drawing ruler", cancelDialog.Title);
             var mode = Field<ComboBox>(cancelDialog, "Mode");
             Assert.Equal(new[] { "Off", "Straight", "Circular", "Elliptical", "Radial", "Mirror",
-                "Kaleidoscope", "Array", "Perspective array" }, mode.Items.Cast<string>());
+                "Kaleidoscope", "Array", "Perspective array", "Tile", "Half-drop" }, mode.Items.Cast<string>());
             Assert.Equal(0, mode.SelectedIndex);
             AssertNumber(cancelDialog, "Angle", 0, 0, 360);
             AssertNumber(cancelDialog, "Copies", 6, 2, 12);

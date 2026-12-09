@@ -117,6 +117,19 @@ shading brush, try a rising **Pressure → opacity** curve instead of narrowing
 the stroke. **Stroke opacity %** sets the opacity of the stroke;
 **Flow per dab %** changes how much successive dabs build up.
 
+### Make a dry ink pool at a pause
+
+Start with **Round**, then enable **Dynamics → Ink pool on pause**. Try
+**Ink pool strength %** at 65 and **Ink pool delay (ms)** at 150. Draw
+a slow curved line, keep the pointer held while stopped for a fraction
+of a second, then resume. The brush widens at the pause without making
+a separate undo step. Use the **Test pad** to compare a held dot and an
+ordinary click; the **Live sample** includes one deliberate pause.
+
+Ink pooling is for dry round strokes. Turn off wet carry/mix, dual
+color, flow reduction, custom tips, ribbon, scatter, stipple, outline,
+hue jitter, stroke overlays, scripts and drawing guides when using it.
+
 ### Offset accent: layer two colors in one stroke
 
 Start from a solid **Round** preset with hardness 100 and a size around
@@ -129,9 +142,20 @@ and **Clip to base stroke**. Start with **Blend → Normal**; compare
 
 Turn on **Overlay 2** only if you need another accent. An offset is in
 canvas directions, not a fixed distance to the left or right of a curving
-path. Without clipping, the overlay can extend beyond the base. Both
-overlays are simpler round passes, not nested brush presets or separate
-document layers, and the whole gesture is one undo. For an even two-color
+path. Without clipping, the overlay can extend beyond the base. For a
+broken accent, try **Dab spacing %** at `180` and **Load Tip…** with the
+[diamond SVG](examples/diamond-tip.svg), then enable **Tint image with
+selected swatch**. Set spacing back to `0` to follow the base spacing.
+For different grain in the accent, turn on **Override base paper texture**,
+expand **Overlay 1 paper texture**, and try **Use Subtle Paper**. With the
+override on and no texture loaded, the overlay stays untextured. Stipple
+keeps overlays on accepted base dabs instead of using separate spacing.
+Use **Compositing → Keep overlap** or **Cut overlap** to turn an overlay
+into a stencil for the passes below instead of adding color; it never
+erases paint already on the layer.
+
+These are not nested presets or separate document layers, and the whole
+gesture is one undo. For an even two-color
 outline instead, try **Dynamics → Outline width %** on a plain brush; that
 outline setting does not apply to brushes with a custom tip or materials.
 
@@ -147,11 +171,13 @@ outline setting does not apply to brushes with a custom tip or materials.
    stamp. Add further tips if you want variation, then choose **Tip order →
    Sequential** to cycle or **Seeded random** for a reproducible ordering.
    **Earlier** and **Later** change which material comes first.
-3. For a continuous patterned stroke, put the PNG first, enable **Repeat
-   first tip as a ribbon**, and drag a long straight stroke, then a gentle
-   curve. A click alone does not lay a ribbon. Start at a **Ribbon repeat
-   length ×** of 1, then compare 0.5 for a shorter repeat and 2 for a longer
-   one at the same width.
+3. For a continuous patterned stroke, put the PNG first and enable **Roller /
+   ribbon stroke**. Choose **Ribbon layout → Repeat first tip**, then drag a
+   straight stroke and a gentle curve. A click alone does not lay a ribbon.
+   Compare **Ribbon repeat length ×** at 0.5, 1, and 2 at the same width. For
+   alternating bands, add a second image tip and choose **Repeat all tips**.
+   Turn on **Draw one tile** to end a long stroke after the first tile.
+   These last two layouts use the sequential or seeded-random **Tip order**.
 
 A preset can hold up to eight materials. You can also capture **Use active
 layer** or **Use merged canvas**; select the artwork first to limit the
@@ -162,10 +188,33 @@ or white; omit transforms, styles, groups, gradients, and external
 references. The path is retained for larger raster renders, but painting
 with it still produces raster pixels.
 
-Ribbon mode uses only the first material. It respects brush pressure,
-the current selection, and paper texture, but ignores dab spacing,
-scatter, angle, flow, stipple, and hue variation. Disable it to return to
-individual stamps.
+Ribbon mode keeps brush pressure, selection, and paper texture and has
+its own hue shift and seeded hue variation per tile. It ignores dab
+spacing, scatter, angle, flow, stipple, and wet pigment carry. Disable it
+to return to individual stamps.
+
+### Carry and blend watercolor
+
+1. Start from **Watercolor** in **Other brushes**, or turn on **Dynamics →
+   Carry wet pigment** on a brush that uses individual dabs. Draw across
+   two existing colors on the **same layer**, then onto a blank part of
+   that layer. The brush carries the picked-up color into the blank area.
+2. Raise **Pigment pickup %** to take up more underlying color. Raise
+   **Pigment replenishment %** to get back to the selected color faster,
+   or set it to 0 to keep carrying paint. A new stroke always starts
+   with a fresh charge.
+3. **Fresh paint load %** controls how much new paint the brush starts
+   with and reloads. Set it to 0 to drag existing color without adding
+   the selected one. **Water dilution %** makes the wash thinner; it
+   does not erase or change the paint below it.
+4. To try it without touching the document, look for the two color
+   strips in **Live sample**, or choose **Add test colors** and draw
+   across the swatches in the **Test pad**.
+
+The older **Brush → Wet mix %** still changes local mixing directly
+under each painted pixel; it does not carry anything down the stroke.
+Only the base brush dabs pick up paint. Overlay passes and continuous
+ribbon tips do not; neither do pixels outside the current selection.
 
 ### Grainy stipple with paper showing through
 
@@ -231,3 +280,22 @@ For related controls, see [Brush Lab reference](../BRUSH-LAB.md) and
 ![GMPDT perspective box with colored axes and projected snap lines over a painted block study](images/perspective-box.png)
 
 The colored guides are display overlays; only the painted block is part of the artwork.
+
+## Write a procedural brush
+
+In **Paintbrush → Edit → Brush Lab**, click **Edit brush script…** (or the **Script** tab). Enter one formula per line; `#` starts a comment. Start with the following and compare the live sample and test pad:
+
+```text
+# A stroke with pressure-shaped dabs and slightly uneven spacing
+size = mix(0.35, 1.2, pressure)
+opacity = 1 - 0.55 * speed
+spacing = 1 + 0.5 * sin(distance * pi)
+hue = 25 * (noise(floor(distance)) - 0.5)
+```
+
+- Inputs: `pressure` and `speed` run from 0 to 1; `distance` is distance along the stroke in brush diameters. Mouse pressure on the canvas is 1; use the test-pad pressure slider to try other values without a tablet.
+- The formulas multiply the existing `size` (0.05–2), `opacity` (0–1), and `spacing` (0.25–4) and add an offset in degrees to the `angle` (−360 to 360) and `hue` (−180 to 180). Angle is visible with an asymmetric image or mask tip. Ribbons only use size and opacity.
+- Use `+`, `-`, `*`, `/`, `%`, parentheses, and the constant `pi`. Supported functions are `sin`, `cos`, `abs`, `floor`, `fract` (fractional part), `clamp` (0–1), `min`, `max`, `pow`, `mix(a,b,t)` (interpolation), and `noise(x)` (deterministic, based on the brush seed).
+- **OK** saves a valid script with the brush; **Clear script** restores ordinary brush behavior. Scripts travel with exported GMPDT presets and brush packs. A line number identifies invalid input and saving stays disabled until it is corrected.
+
+These formulas are bounded brush settings, not general-purpose programs. They cannot access files, the network, canvas pixels, or app commands, and do not import FireAlpaca scripts.

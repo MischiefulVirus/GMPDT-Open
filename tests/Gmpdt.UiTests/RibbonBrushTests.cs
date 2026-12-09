@@ -31,10 +31,12 @@ public sealed class RibbonBrushTests
     private static BrushPreset Preset() => new("Test ribbon", DefaultHardness: 100, DefaultSize: 8,
         Advanced: new BrushAdvancedSettings(RepeatRibbon: true), Materials: new[] { Tile() });
 
-    private static SD.Bitmap Render(bool antialias, params SD.PointF[] points)
+    private static SD.Bitmap Render(bool antialias, params SD.PointF[] points) => Render(Preset(), antialias, points);
+
+    private static SD.Bitmap Render(BrushPreset preset, bool antialias, params SD.PointF[] points)
     {
         var bitmap = Px.Make(64, 64);
-        var raster = new BrushPresetRaster(bitmap, 64, 64, Preset(), SD.Color.Black, SD.Color.White,
+        var raster = new BrushPresetRaster(bitmap, 64, 64, preset, SD.Color.Black, SD.Color.White,
             8, 100, 1, antialias);
         foreach (var point in points) raster.Add(point);
         raster.Finish();
@@ -85,6 +87,67 @@ public sealed class RibbonBrushTests
         Assert.Equal(0, bitmap.GetPixel(10, 13).A);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Multiple_Tiles_Keep_Aspect_Ratio_And_Seamless_Arc_Length(bool antialias)
+    {
+        var preset = NewPreset(BrushRibbonMode.RepeatAll);
+        using var coalesced = Render(preset, antialias, new SD.PointF(8, 16), new SD.PointF(49, 16));
+        using var split = Render(preset, antialias, new SD.PointF(8, 16), new SD.PointF(18, 16),
+            new SD.PointF(27, 16), new SD.PointF(49, 16));
+        Assert.Equal(Px.Get(coalesced), Px.Get(split));
+        AssertTile(15, SD.Color.Red);
+        AssertTile(16, SD.Color.Lime);
+        AssertTile(31, SD.Color.Lime);
+        AssertTile(32, SD.Color.Blue);
+        AssertTile(40, SD.Color.Red);
+
+        void AssertTile(int x, SD.Color color)
+        {
+            var pixel = coalesced.GetPixel(x, 15);
+            Assert.Equal(color.ToArgb() & 0xFFFFFF, pixel.ToArgb() & 0xFFFFFF);
+            Assert.InRange(pixel.A, antialias ? 220 : 255, 255);
+        }
+    }
+
+    [Fact]
+    public void Draw_One_Tile_Ends_At_Its_Natural_Length_And_Uses_Its_Hue_Setting()
+    {
+        var preset = NewPreset(BrushRibbonMode.DrawOne);
+        preset = preset with { Advanced = preset.Advanced with { RibbonHue = 120 } };
+        using var bitmap = Render(preset, false, new SD.PointF(8, 16), new SD.PointF(49, 16));
+        Assert.Equal(SD.Color.Lime.ToArgb(), bitmap.GetPixel(15, 16).ToArgb());
+        Assert.Equal(0, bitmap.GetPixel(16, 16).A);
+        Assert.Equal(0, bitmap.GetPixel(42, 16).A);
+    }
+
+    [Fact]
+    public void Seeded_Random_Tile_Order_And_Hue_Variation_Are_Reproducible()
+    {
+        var original = NewPreset(BrushRibbonMode.RepeatAll);
+        var preset = original with
+        {
+            Seed = 22, MaterialOrder = BrushMaterialOrder.SeededRandom,
+            Advanced = original.Advanced with { RibbonHueVariation = 24 },
+        };
+        var points = new[] { new SD.PointF(8, 16), new SD.PointF(49, 16) };
+        using var painted = Render(preset, false, points);
+        using var repeat = Render(preset, false, points);
+        using var plain = Render(original, false, points);
+        Assert.Equal(Px.Get(painted), Px.Get(repeat));
+        Assert.False(Px.Get(painted).SequenceEqual(Px.Get(plain)));
+    }
+
+    private static BrushPreset NewPreset(BrushRibbonMode mode) => new("Tape",
+        Advanced: new BrushAdvancedSettings(RepeatRibbon: true) { RibbonMode = mode },
+        Materials: new[]
+        {
+            new BrushMaterial(1, 1, new byte[] { 255, 0, 0, 255 }),
+            new BrushMaterial(2, 1, new byte[] { 0, 255, 0, 255, 0, 255, 0, 255 }),
+            new BrushMaterial(1, 1, new byte[] { 0, 0, 255, 255 }),
+        });
+
     [AvaloniaFact]
     public void BrushLabMaterialsTabPersistsRibbonSettings()
     {
@@ -100,7 +163,9 @@ public sealed class RibbonBrushTests
             Realize(dialog);
             dialog.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 2;
             Realize(dialog);
-            ControlByName<CheckBox>(dialog, "Repeat first tip as a ribbon").IsChecked = true;
+            ControlByName<CheckBox>(dialog, "Roller / ribbon stroke").IsChecked = true;
+            ControlByName<ComboBox>(dialog, "Ribbon layout").SelectedIndex = (int)BrushRibbonMode.DrawOne;
+            ControlByName<NumericUpDown>(dialog, "Ribbon hue shift °").Value = 32;
             ControlByName<NumericUpDown>(dialog, "Ribbon repeat length ×").Value = 1.75m;
             dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals("OK", b.Content))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -108,7 +173,10 @@ public sealed class RibbonBrushTests
             Assert.True(apply.IsCompletedSuccessfully);
             Assert.True(apply.Result.Advanced.RepeatRibbon);
             Assert.Equal(1.75f, apply.Result.Advanced.RibbonRepeatScale);
-            Assert.True(Assert.Single(new CustomBrushLibrary(folder).Load()).Advanced.RepeatRibbon);
+            Assert.Equal(BrushRibbonMode.DrawOne, apply.Result.Advanced.RibbonMode);
+            Assert.Equal(32, apply.Result.Advanced.RibbonHue);
+            var reopened = Assert.Single(new CustomBrushLibrary(folder).Load());
+            Assert.True(BrushAdvancedSettings.Equivalent(apply.Result.Advanced, reopened.Advanced));
         }
         finally
         {

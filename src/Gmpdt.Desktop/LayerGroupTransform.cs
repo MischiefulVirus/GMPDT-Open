@@ -57,6 +57,8 @@ internal static class LayerGroupTransform
 
         bool alignment = action is >= LayerGroupAction.AlignLeft and <= LayerGroupAction.AlignBottom;
         bool orientation = action is >= LayerGroupAction.FlipHorizontal and <= LayerGroupAction.RotateCounterclockwise;
+        if (layers.Any(layer => layer.Settings.ComicPanels != null))
+            throw new InvalidOperationException("Edit the comic panel geometry separately, or rasterize that layer before transforming it as a group.");
         if (orientation && layers.Any(layer => layer.Settings.Text != null || layer.Settings.Shape != null))
             throw new InvalidOperationException("Rasterize editable text or shapes before flipping or rotating them as a group.");
         if (action == LayerGroupAction.Move && x == 0 && y == 0) return false;

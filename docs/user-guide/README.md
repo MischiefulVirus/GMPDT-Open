@@ -87,7 +87,7 @@ to narrow down a problem.
 | Editable animation | **`.gmpanim`** | Preserves editable cels. GIF and APNG are rendered delivery formats. |
 | Editable comic project | **`.gmpcomic`** | Preserves ordered pages and cover layout metadata. Export pages separately for sharing. |
 | Printer handoff | **Print PNG** or **CMYK PSD** | Print PNG carries a DPI tag. CMYK PSD is flattened and needs an output ICC profile and Little CMS 2. |
-| Keep original 16-bit PNG samples | **File → 16-bit PNG Tool** | Use the separate tool for inspection, flips, and rotations. The normal painting canvas is still 8-bit. |
+| Keep original 16-bit PNG samples | **File → 16-bit PNG Tool** | Use the separate workspace to inspect, paint, adjust, and save layered 16-bit files. The normal canvas is still 8-bit. |
 
 See [package format limits](../AVALONIA-PACKAGING.md) and [layered PSD support](../LAYERED-PSD.md)
 before passing editable work to another app.

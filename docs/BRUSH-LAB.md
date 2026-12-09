@@ -28,10 +28,12 @@ settings keep their original defaults.
   **Subtle Paper**. Adjust the tile scale and strength. **Mask** changes coverage
   and has a minimum depth control; **Multiply** and **Overlay** affect pigment
   color. Optional per-stroke shifts are stable when a stroke is replayed.
-- **Ribbon:** In **Materials**, enable **Repeat first tip as a ribbon** and drag
-  to wrap the first material along the path. Set the repeat length independently
-  of brush width. Ribbon mode keeps pressure, selection, and paper texture; it
-  does not use dab spacing, scatter, angle, flow, stipple, or hue variation.
+- **Ribbon:** In **Materials**, enable **Roller / ribbon stroke** and choose
+  **Repeat first tip**, **Repeat all tips**, or **Draw one tile**. The second
+  and third choices follow **Tip order** (sequential or seeded random). Set
+  the repeat length independently of brush width. Ribbon mode keeps pressure,
+  selection, and paper texture and has separate ribbon hue controls; it ignores
+  dab spacing, scatter, angle, flow, stipple, and wet pigment carry.
 - **Library:** In the brush pane's **…** menu, create named groups, duplicate or
   delete custom brushes, and save favorite sizes. Export and import data-only
   `.gmpbrushes` packs locally. Import adds renamed copies if names collide. Packs

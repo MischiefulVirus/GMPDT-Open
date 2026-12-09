@@ -169,6 +169,14 @@ namespace PaintClone
                         continue;
                     }
                     var settings = OffsetFolderLayerSettings(layer.Settings, dx, dy);
+                    if (settings.ComicPanels is { } borders)
+                    {
+                        var translated = borders with { Panels = borders.Panels
+                            .Select(panel => panel with { X = panel.X + dx, Y = panel.Y + dy }).ToArray() };
+                        if (!translated.IsValid(document.W, document.H))
+                            throw new InvalidOperationException("This offset would cut off an editable comic panel border.");
+                        settings = settings with { ComicPanels = translated };
+                    }
                     var bitmap = Px.Make(document.W, document.H);
                     prepared.Add((layer, bitmap, settings, mask));
                     using var graphics = SD.Graphics.FromImage(bitmap);

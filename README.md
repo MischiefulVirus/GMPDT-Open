@@ -11,6 +11,7 @@ create canvases, edit layers, run effects, inspect pixels, and export artwork.
 - Use procedural filters, glitch effects, dithering, timeline animation, and 53 local MCP commands.
 - Build custom effects with the .NET plugin SDK. See the [editor guide](docs/PAINTCLONE-GUIDE.md) and [feature reference](docs/REFERENCE.md).
 - Start with the [illustrated user guide](docs/user-guide/README.md) for the workspace, layered practice art, Brush Lab, animation, comics, print, and local automation.
+- See the [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md) for verified overlap and remaining gaps.
 
 ## Downloads
 

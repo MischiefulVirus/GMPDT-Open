@@ -21,6 +21,7 @@
     <Compile Include="../../AdvancedDither.cs" Link="Linked/AdvancedDither.cs" />
     <Compile Include="../../BrushPreset.cs" Link="Linked/BrushPreset.cs" />
     <Compile Include="../../BrushTipLibrary.cs" Link="Linked/BrushTipLibrary.cs" />
+    <Compile Include="../../CompactInkRaster.cs" Link="Linked/CompactInkRaster.cs" />
     <Compile Include="../../Core.cs" Link="Linked/Core.cs" />
     <Compile Include="../../CmykPrintProfile.cs" Link="Linked/CmykPrintProfile.cs" />
     <Compile Include="../../EditTimelapseCore.cs" Link="Linked/EditTimelapseCore.cs" />
@@ -46,6 +47,7 @@
     <Compile Include="../../ImageResampling.cs" Link="Linked/ImageResampling.cs" />
     <Compile Include="../../LargeRasterPreview.cs" Link="Linked/LargeRasterPreview.cs" />
     <Compile Include="../../LayerBlending.cs" Link="Linked/LayerBlending.cs" />
+    <Compile Include="../../MotionIllustrationEffects.cs" Link="Linked/MotionIllustrationEffects.cs" />
     <Compile Include="../../ObjectEffects.cs" Link="Linked/ObjectEffects.cs" />
     <Compile Include="../../OraFile.cs" Link="Linked/OraFile.cs" />
     <Compile Include="../../PaletteFiles.cs" Link="Linked/PaletteFiles.cs" />

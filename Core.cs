@@ -145,6 +145,7 @@ namespace PaintClone
         public Bitmap Bmp; public string Name = "Layer"; public bool Visible = true; public float Opacity = 1f;
         public BlendMode Blend = BlendMode.Normal; public Bitmap Frozen; public bool Dirty = true;
         internal LayerSettings Settings = new LayerSettings();
+        internal CompactInkRaster Ink;
         private static long nextEditIdentity;
         internal long EditIdentity = Interlocked.Increment(ref nextEditIdentity);
         // Canvas-sized alpha coverage; values are replaced before editing so history can share them.
@@ -203,7 +204,7 @@ namespace PaintClone
         public Bitmap Freeze() { if (Frozen == null || Dirty) { Frozen = Px.Clone(Bmp); Dirty = false; } return Frozen; }
     }
 
-    public class LState { public Bitmap Img; public string Name; public bool Vis; public float Op; public BlendMode Bl; internal LayerSettings Settings; internal long EditIdentity; internal byte[] RasterMask; internal bool RasterMaskEnabled; }
+    public class LState { public Bitmap Img; public string Name; public bool Vis; public float Op; public BlendMode Bl; internal LayerSettings Settings; internal long EditIdentity; internal byte[] RasterMask; internal bool RasterMaskEnabled; internal CompactInkRaster Ink; }
     public class Snapshot { public long Revision; public string Name; public int W, H, Cur; public List<LState> Ls; public byte[] Mask; internal CmykPrintProfile PrintProfile; }
 
     // ---------------------------------------------------------------- document
@@ -270,7 +271,7 @@ namespace PaintClone
             foreach (var layer in Layers)
             {
                 layer.Dirty = true;
-                if (layer.Settings.Text != null || layer.Settings.Shape != null) layer.Settings = layer.Settings with { Text = null, Shape = null };
+                if (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null) layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null };
             }
             InvalidateComposite();
         }
@@ -518,7 +519,26 @@ namespace PaintClone
         Snapshot Take(string name)
         {
             var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, PrintProfile = PrintProfile, Ls = new List<LState>() };
-            foreach (var l in Layers) s.Ls.Add(new LState { Img = l.Freeze(), Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
+            foreach (var l in Layers)
+            {
+                if (l.Ink != null)
+                {
+                    // Editable text/shape/adjustment explicitly replaces a raster ink layer.
+                    if (l.Settings.Text != null || l.Settings.Shape != null || l.Settings.Adjustment != null || l.Settings.ComicPanels != null)
+                    {
+                        l.Ink = null;
+                        l.Dirty = true;
+                    }
+                    else if (l.Dirty)
+                    {
+                        l.Ink = CompactInkRaster.FromProjection(l.Bmp, l.Ink.Depth, l.Ink.InkRgb, reuse: l.Ink);
+                        if (l.Ink.ProjectOnto(l.Bmp)) InvalidateComposite();
+                        l.Dirty = false;
+                        l.Frozen = null; // The compact snapshot owns coverage, not a 32-bit copy.
+                    }
+                }
+                s.Ls.Add(new LState { Img = l.Ink == null ? l.Freeze() : null, Ink = l.Ink, Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
+            }
             return s;
         }
 
@@ -529,16 +549,26 @@ namespace PaintClone
             if (pixels && Cur < Layers.Count)
             {
                 var layer = Layers[Cur];
-                if (preserveLayerAlpha && layer.Settings.AlphaLock && layer.Frozen != null &&
-                    layer.Frozen.Width == W && layer.Frozen.Height == H)
+                if (preserveLayerAlpha && layer.Settings.AlphaLock)
                 {
-                    var original = Px.Get(layer.Frozen);
-                    var result = Px.Get(layer.Bmp);
-                    for (int i = 0; i < result.Length; i++) result[i] = Px.WithOriginalAlpha(original[i], result[i]);
-                    Px.Set(layer.Bmp, result);
+                    var frozenInk = layer.Ink;
+                    if (frozenInk != null && frozenInk.Fits(layer.Bmp))
+                    {
+                        var result = Px.Get(layer.Bmp);
+                        for (int i = 0; i < result.Length; i++)
+                            result[i] = Px.WithOriginalAlpha(frozenInk.PixelAt(i), result[i]);
+                        Px.Set(layer.Bmp, result);
+                    }
+                    else if (layer.Frozen != null && layer.Frozen.Width == W && layer.Frozen.Height == H)
+                    {
+                        var original = Px.Get(layer.Frozen);
+                        var result = Px.Get(layer.Bmp);
+                        for (int i = 0; i < result.Length; i++) result[i] = Px.WithOriginalAlpha(original[i], result[i]);
+                        Px.Set(layer.Bmp, result);
+                    }
                 }
-                if (!keepText && (layer.Settings.Text != null || layer.Settings.Shape != null))
-                    layer.Settings = layer.Settings with { Text = null, Shape = null };
+                if (!keepText && (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null))
+                    layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null };
                 layer.Dirty = true;
             }
             var discarded = new List<Snapshot>();
@@ -559,7 +589,7 @@ namespace PaintClone
                     foreach (var layer in state.Ls) retained.Add(layer.Img);
                 foreach (var state in discarded)
                     foreach (var layer in state.Ls)
-                        if (retained.Add(layer.Img)) layer.Img.Dispose();
+                        if (layer.Img != null && retained.Add(layer.Img)) layer.Img.Dispose();
             }
             if (!selectionOnly)
             {
@@ -574,6 +604,7 @@ namespace PaintClone
             const long bitmapBudget = 1024L * 1024 * 1024;
             var seen = new HashSet<Bitmap>();
             var masksSeen = new HashSet<byte[]>();
+            var inkSeen = new HashSet<object>();
             var profilesSeen = new HashSet<CmykPrintProfile>();
             long bytes = 0;
             int oldest = Hist.Count - 1;
@@ -582,7 +613,8 @@ namespace PaintClone
                 if (Hist[oldest].PrintProfile is { } profile && profilesSeen.Add(profile)) bytes += profile.Data.Length;
                 foreach (var layer in Hist[oldest].Ls)
                 {
-                    if (seen.Add(layer.Img)) bytes += (long)layer.Img.Width * layer.Img.Height * 4;
+                    if (layer.Img != null && seen.Add(layer.Img)) bytes += (long)layer.Img.Width * layer.Img.Height * 4;
+                    if (layer.Ink is { } ink && inkSeen.Add(ink.StorageIdentity)) bytes += ink.ByteCount;
                     if (layer.RasterMask != null && masksSeen.Add(layer.RasterMask)) bytes += layer.RasterMask.LongLength;
                 }
                 if (bytes > bitmapBudget && Hist.Count - oldest > 2) break;
@@ -602,7 +634,7 @@ namespace PaintClone
                 if (layer.Frozen != null) images.Add(layer.Frozen);
             }
             foreach (var state in Hist)
-                foreach (var layer in state.Ls) images.Add(layer.Img);
+                foreach (var layer in state.Ls) if (layer.Img != null) images.Add(layer.Img);
             foreach (var img in images) img.Dispose();
             comp?.Dispose();
             ol?.Dispose();
@@ -616,7 +648,7 @@ namespace PaintClone
             foreach (var layer in Layers) layer.Bmp.Dispose();
             W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = new List<Layer>();
             foreach (var ls in s.Ls)
-                Layers.Add(new Layer(Px.Clone(ls.Img), ls.Name) { Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(), EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask, RasterMaskEnabled = ls.RasterMaskEnabled });
+                Layers.Add(new Layer(ls.Ink?.Project() ?? Px.Clone(ls.Img), ls.Name) { Ink = ls.Ink, Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(), EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask, RasterMaskEnabled = ls.RasterMaskEnabled });
             Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();
             if (Changed != null) Changed();
         }
@@ -771,7 +803,7 @@ namespace PaintClone
         public void DeleteLayer() { if (Layers.Count < 2) return; Active.Bmp.Dispose(); Layers.RemoveAt(Cur); Cur = Math.Max(0, Cur - 1); Commit("Delete Layer"); }
         public void DuplicateLayer()
         {
-            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false, FloodReferenceFolder = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled };
+            var s = Active; var n = new Layer(Px.Clone(s.Bmp), s.Name + " copy") { Visible = s.Visible, Opacity = s.Opacity, Blend = s.Blend, Settings = s.Settings with { FloodReference = false, FloodReferenceFolder = false }, RasterMask = s.RasterMask, RasterMaskEnabled = s.RasterMaskEnabled, Ink = s.Ink };
             Layers.Insert(Cur + 1, n); Cur++; Commit("Duplicate Layer", keepText: true);
         }
         public void MoveLayer(int dir)
@@ -793,7 +825,7 @@ namespace PaintClone
             top.Bmp.Dispose();
             Layers[Cur - 1] = new Layer(bmp, bottom.Name)
             {
-                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, LayerEffect = null }
+                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, LayerEffect = null }
             };
             Layers.RemoveAt(Cur);
             Cur--;

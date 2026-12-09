@@ -41,6 +41,14 @@ Ask the printer for the exact face size, spine width, bleed, and safe inset befo
 
 The screenshot uses a small mountain-cover study to show the guides. Apply your own printer's dimensions for a production spread.
 
+### Change a panel after creating it
+
+1. In **Layers**, select the **Panel Borders** template layer or **Comic Panel Borders** division layer.
+2. Choose **Studio → Edit Comic Panel Borders…**. Select a panel, then change its **X**, **Y**, **Width**, or **Height**. X and Y start at the page's upper-left corner. The blue preview outline identifies the selected panel.
+3. Use **Add panel** or **Remove panel** to change that layer’s layout. **All borders** changes the shared thickness. Keep the full border inside the page, then click **Apply**. The whole edit is one undo step; it doesn't move the drawing underneath.
+
+The geometry survives save/reopen in GMPDT's `.gmpcomic` and `.ora` files, which also contain an ordinary visible raster fallback. Keep your artwork on separate layers: painting directly on a border layer or rasterizing it removes the editable geometry. Older raster-only borders cannot be reconstructed automatically. These are rectangular outlines, not panel clipping masks.
+
 ## Soft-proof and deliver a print file
 
 1. Work in the normal sRGB canvas. Ask the print provider which CMYK output profile and file type they need. Use **Studio → Document Print Profile… → Choose ICC…** to assign their `.icc` or `.icm`. Save the working artwork to ORA; GMPDT stores the profile with it. Assigning it does not recolor the layers, and you can undo the change or use **Clear Profile**.
@@ -55,14 +63,15 @@ The screenshot uses a small mountain-cover study to show the guides. Apply your 
 
 If soft proof or CMYK PSD reports a dependency error, check for Little CMS 2 (`liblcms2.so.2` on Linux or `lcms2.dll` available to GMPDT on Windows). The app does not bundle the library or printer profiles. An RGB display profile is not a CMYK printer output profile. If the printer requires profiled TIFF, layered CMYK, or 16-bit CMYK, these export commands do not supply it. Ordinary layered PSD interchange supports a subset of 8-bit **RGB**, not layered CMYK.
 
-## Inspect or rotate a 16-bit PNG without reducing precision
+## Edit and export at 16 bits per channel
 
-If the job is just to check sample values or rotate a high-precision PNG, keep it out of the main painting workspace.
+Use **File → 16-bit PNG Tool** for a precision project, separate from the main editor's 8-bit canvas.
 
-1. Choose **File → 16-bit PNG Tool… → Open 16-bit PNG…** and select a still 16-bit-per-channel PNG. Click or scrub the preview for the original **RGBA** values, each in the range **0–65,535**. For a grayscale file, the inspector repeats its gray sample as R, G, and B.
-2. Try **Rotate 90° Clockwise**, then inspect the same landmark at its new position. For example, if a landmark read **32768, 12000, 50000, 65535**, the same sample should still read those numbers. **Mirror Horizontally** and **Mirror Vertically** also move samples without resampling.
-3. Use **Save PNG Copy…** with a new filename. The tool keeps the 16-bit channel layout and supported color, transparency, and physical-resolution metadata. It swaps resolution axes after a quarter turn, writes noninterlaced output, and drops unrelated metadata such as text or EXIF. It will not overwrite an existing file.
+1. Choose **New 16-bit Canvas** for a transparent project, or **Open PNG or Project** for a 16-bit PNG. In **Inspect** mode, click the image to read exact RGBA values between 0 and 65,535.
+2. Set **Paint** mode, type `1234ABCD6789` into **RGB hex**, and draw a line. At full opacity in the middle of the line, the readout shows R 4660, G 43981, B 26505, and A 65535. **Erase** changes the full 16-bit alpha channel.
+3. Add a transparent layer with **New Layer**. Use **Add PNG Layer** for another 16-bit file with matching dimensions and color metadata. Set a blend mode or opacity, then choose **Apply Layer Settings**. The preview shows the stack; the sample readout describes the selected layer.
+4. Use **Save Layered Project** to keep editable layers in a `.gmp16` file, or **Save PNG Copy** to export the visible stack at 16-bit precision. Choose a new filename for either operation.
 
-The preview bitmap is 8-bit and not color-managed; what you see is not a precision test. The readout and saved copy are the 16-bit paths. The main editor's painting, layers, masks, plugins, and effects still use 8-bit raster data. The tool supports grayscale, RGB, grayscale with alpha, and RGBA still PNGs, including interlaced input. APNG is not supported here. The tool limits inputs to 96 MiB encoded, 8,388,608 total pixels, and 32,768 pixels per side.
+Use **Levels** for precision tonal edits on the selected layer. For one-layer images you can also mirror or rotate without resampling. The screen preview is 8-bit and not color-managed. The separate precision tool does not support the main canvas's brush presets, selections, masks, filters, or plugins.
 
 Further references: [Illustration workflows](../ILLUSTRATION-WORKFLOWS.md), [Comic workflow](../COMIC-WORKFLOW.md), [Print profiles](../PRINT-PROFILES.md), [Layered PSD interchange](../LAYERED-PSD.md), and [High-bit-depth PNG](../HIGH-BIT-DEPTH.md).

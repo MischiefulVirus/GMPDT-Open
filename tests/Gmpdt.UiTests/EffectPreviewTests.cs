@@ -53,6 +53,33 @@ public class EffectPreviewTests
     }
 
     [AvaloniaFact]
+    public void RadialChromaticAberrationIsAvailableWithLivePreviewCommitAndUndo()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.View.Document;
+        FillHorizontalGradient(document);
+        int history = document.HI;
+        var baseline = Px.Get(document.Active.Bmp);
+        var item = FindEffectItem(window.FindControl<MenuItem>("EffectsMenu")!, "Radial Chromatic Aberration");
+        Assert.NotNull(item.Icon);
+        var dialog = OpenEffect(session, "EffectsMenu", "Radial Chromatic Aberration");
+        var apply = DialogButton(dialog, "Apply");
+        var status = PreviewStatus(dialog);
+        PumpUntil(window, () => apply.IsEnabled && status.Text == "Preview ready");
+        Assert.Equal(history, document.HI);
+        Assert.True(baseline.SequenceEqual(Px.Get(document.Active.Bmp)));
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpUntil(window, () => !window.OwnedWindows.Contains(dialog) && document.HI == history + 1);
+        Assert.Equal("Radial Chromatic Aberration", document.Hist[document.HI].Name);
+        Assert.False(baseline.SequenceEqual(Px.Get(document.Active.Bmp)));
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history, document.HI);
+        Assert.True(baseline.SequenceEqual(Px.Get(document.Active.Bmp)));
+    }
+
+    [AvaloniaFact]
     public void Parameterized_Effect_Shows_Default_Preview_And_Commits_Only_The_Latest_Result()
     {
         using var session = new Session();

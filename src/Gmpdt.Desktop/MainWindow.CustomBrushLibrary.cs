@@ -145,7 +145,7 @@ namespace PaintClone
                 a.TipHeight != b.TipHeight || a.DefaultHardness != b.DefaultHardness ||
                 a.DefaultSize != b.DefaultSize || a.DefaultSpacing != b.DefaultSpacing ||
                 a.Opacity != b.Opacity || !BrushAdvancedSettings.Equivalent(a.Advanced, b.Advanced) ||
-                a.MaterialOrder != b.MaterialOrder) return false;
+                a.MaterialOrder != b.MaterialOrder || a.ProceduralScript != b.ProceduralScript) return false;
             if (a.Tip is null || b.Tip is null)
             {
                 if (a.Tip is not null || b.Tip is not null) return false;
@@ -202,13 +202,21 @@ namespace PaintClone
                 return false;
             }
 
+            if (!BrushProceduralProgram.TryCompile(input.ProceduralScript, out var procedural, out error)) return false;
+
             BrushMaterial[] materials;
-            try { materials = BrushMaterial.Validate(input.Materials); }
+            BrushAdvancedSettings advanced;
+            try
+            {
+                materials = BrushMaterial.Validate(input.Materials);
+                advanced = input.Advanced?.Normalize();
+            }
             catch (InvalidDataException exception) { error = exception.Message; return false; }
 
             normalized = input with
             {
                 Name = name,
+                ProceduralScript = procedural == null ? null : input.ProceduralScript.Trim(),
                 Grain = Clamp(input.Grain, 0, 1),
                 Scatter = Clamp(input.Scatter, 0, 3),
                 Rotation = Clamp(input.Rotation, -360, 360),
@@ -221,7 +229,7 @@ namespace PaintClone
                 DefaultSize = Clamp(input.DefaultSize, 0, 500),
                 DefaultSpacing = Math.Clamp(input.DefaultSpacing, 0, 400),
                 Opacity = Clamp(input.Opacity, 0, 1),
-                Advanced = input.Advanced?.Normalize(),
+                Advanced = advanced,
                 Materials = materials,
                 MaterialOrder = Enum.IsDefined(input.MaterialOrder) ? input.MaterialOrder : BrushMaterialOrder.Sequential,
             };
@@ -247,6 +255,8 @@ namespace PaintClone
         BrushAdvancedSettings Advanced = null, bool EditAdvanced = false,
         BrushMaterial[] Materials = null, BrushMaterialOrder MaterialOrder = BrushMaterialOrder.Sequential, bool EditMaterials = false)
     {
+        public string ProceduralScript { get; init; }
+        public bool EditProceduralScript { get; init; }
         public static BrushDynamicsValues From(BrushPreset brush, double spacingPercent) => new(
             brush.Name, brush.Grain * 100, brush.Scatter * 100, brush.Rotation, brush.RotationJitter,
             brush.FollowStroke, brush.TextureScale, brush.WetMix * 100, brush.Taper * 100,
@@ -472,6 +482,7 @@ namespace PaintClone
             return source with
             {
                 Name = name,
+                ProceduralScript = values.EditProceduralScript ? values.ProceduralScript : source.ProceduralScript,
                 Grain = ClampPercent(values.GrainPercent, 0, 1),
                 Scatter = ClampPercent(values.ScatterPercent, 0, 3),
                 Rotation = Clamp(values.Rotation, -360, 360),
@@ -592,8 +603,27 @@ namespace PaintClone
             var minWidth = Field(advancedSettings, "Minimum width %", existing.MinimumWidth * 100, 1, 100);
             var minOpacity = Field(advancedSettings, "Minimum opacity %", existing.MinimumOpacity * 100, 0, 100);
             var flow = Field(advancedSettings, "Flow per dab %", existing.Flow * 100, 0, 100);
+            var wetSwitch = Switch(advancedSettings, "Carry wet pigment", existing.WetPigment != null);
+            var wetControls = new StackPanel { Spacing = 8 };
+            advancedSettings.Children.Add(wetControls);
+            var wet = existing.WetPigment ?? new BrushWetPigment();
+            var pickup = Field(wetControls, "Pigment pickup %", wet.Pickup * 100, 0, 100);
+            var refill = Field(wetControls, "Pigment replenishment %", wet.Replenishment * 100, 0, 100);
+            var load = Field(wetControls, "Fresh paint load %", wet.Load * 100, 0, 100);
+            var dilution = Field(wetControls, "Water dilution %", wet.Dilution * 100, 0, 100);
+            ToolTip.SetTip(wetSwitch, "Carry color from the active layer along each stroke. Not used by continuous ribbon tips.");
+            ToolTip.SetTip(pickup, "How strongly the brush takes up existing paint.");
+            ToolTip.SetTip(refill, "How quickly the brush returns to its fresh paint load as you move.");
+            ToolTip.SetTip(load, "How much new paint the brush carries. Set to 0 to use only existing paint.");
+            ToolTip.SetTip(dilution, "Thin the paint to create translucent washes.");
             var endTaper = Field(advancedSettings, "End taper %", existing.EndTaper * 100, 0, 100);
             var endLength = Field(advancedSettings, "End taper length (brush diameters)", existing.EndTaperLength, .25m, 12, 2);
+            var inkPool = Switch(advancedSettings, "Ink pool on pause", existing.InkPool != null);
+            var inkControls = new StackPanel { Spacing = 8, IsVisible = inkPool.IsChecked == true };
+            advancedSettings.Children.Add(inkControls);
+            var inkStrength = Field(inkControls, "Ink pool strength %", (existing.InkPool?.Strength ?? .6f) * 100, 0, 100);
+            var inkDelay = Field(inkControls, "Ink pool delay (ms)", existing.InkPool?.DelayMilliseconds ?? 150, 50, 1200);
+            ToolTip.SetTip(inkPool, "A held pointer widens a dry round stroke. Not used with wet pigment, patterns, overlays, scatter, outline, flow, scripts or guides.");
             var speedWidth = Field(advancedSettings, "Speed → width %", existing.SpeedWidth * 100, -100, 100);
             var speedOpacity = Field(advancedSettings, "Speed → opacity %", existing.SpeedOpacity * 100, -100, 100);
             var speedSpacing = Field(advancedSettings, "Speed → spacing %", existing.SpeedSpacing * 100, -100, 100);
@@ -608,19 +638,33 @@ namespace PaintClone
             var materials = new BrushLabMaterialEditor(window, values.Materials, values.MaterialOrder,
                 doc == null ? null : merged => BrushLabMaterialEditor.Capture(doc, merged));
             var materialSettings = new StackPanel { Spacing = 8, Children = { materials.Content } };
-            var ribbon = Switch(materialSettings, "Repeat first tip as a ribbon", existing.RepeatRibbon);
+            var ribbon = Switch(materialSettings, "Roller / ribbon stroke", existing.RepeatRibbon);
+            var ribbonMode = new ComboBox
+            {
+                Items = { "Repeat first tip", "Repeat all tips", "Draw one tile" },
+                SelectedIndex = (int)existing.RibbonMode,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            AutomationProperties.SetName(ribbonMode, "Ribbon layout");
+            materialSettings.Children.Add(new TextBlock { Text = "Ribbon layout" });
+            materialSettings.Children.Add(ribbonMode);
+            tracked.Add(ribbonMode);
             var ribbonScale = Field(materialSettings, "Ribbon repeat length ×", existing.RibbonRepeatScale, .25m, 4, 2);
+            var ribbonHue = Field(materialSettings, "Ribbon hue shift °", existing.RibbonHue, -180, 180);
+            var ribbonHueVariation = Field(materialSettings, "Ribbon hue variation ±°", existing.RibbonHueVariation, 0, 180);
             materialSettings.Children.Add(new TextBlock
             {
-                Text = "Drag to lay the first image continuously along the stroke. Ribbon ignores dab spacing, scatter, angle, flow, stipple and hue variation.",
+                Text = "Drag to lay material along the stroke. Repeat all and Draw one tile use the Tip order above. Ribbon ignores dab spacing, scatter, angle, flow, stipple and pigment carry.",
                 TextWrapping = TextWrapping.Wrap,
             });
-            var passes = new BrushLabPassEditor(existing.Passes);
+            var passes = new BrushLabPassEditor(window, existing.Passes);
             var texture = new BrushLabTextureEditor(window, existing.PaperTexture);
             var inputCurves = new BrushCurveEditor(existing.InputCurves);
             if (passes.Content is Expander expander) expander.IsExpanded = true;
 
 
+            var proceduralEditor = new BrushProceduralEditor(values.EditProceduralScript ? values.ProceduralScript : brush.ProceduralScript);
+            var scriptTab = new TabItem { Header = "Script", Content = proceduralEditor.Content };
             var tabs = new TabControl
             {
                 Items =
@@ -631,8 +675,14 @@ namespace PaintClone
                     new TabItem { Header = "Stroke passes", Content = new ScrollViewer { Content = passes.Content } },
                     new TabItem { Header = "Paper texture", Content = new ScrollViewer { Content = texture.Content } },
                     new TabItem { Header = "Response curves", Content = inputCurves.Content },
+                    scriptTab,
                 },
             };
+
+            // Provide an unclipped keyboard-accessible route even in a narrow Brush Lab.
+            var openScript = new Button { Content = "Edit brush script…" };
+            openScript.Click += (_, _) => tabs.SelectedItem = scriptTab;
+            baseControls.Children.Insert(0, openScript);
 
             var sample = new BrushLabSurface(440, 118, interactive: false);
             var pad = new BrushLabSurface(440, 176, interactive: true);
@@ -647,6 +697,10 @@ namespace PaintClone
             var clear = new Button { Content = "Clear test pad" };
             clear.Click += (_, _) => pad.Clear();
             feedback.Children.Add(clear);
+            var wetSwatches = new Button { Content = "Add test colors" };
+            ToolTip.SetTip(wetSwatches, "Put two swatches on the test pad for trying pigment pickup.");
+            wetSwatches.Click += (_, _) => pad.AddWetSwatches();
+            feedback.Children.Add(wetSwatches);
 
             var ok = new Button { Content = "OK", MinWidth = 84, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
             var cancel = new Button { Content = "Cancel", MinWidth = 84, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
@@ -679,8 +733,16 @@ namespace PaintClone
                     Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read(),
                     NonOverlappingStipple: stipple.IsChecked == true, HueJitter: (float)(hueJitter.Value ?? 0),
                     PaperTexture: texture.Read(), RepeatRibbon: ribbon.IsChecked == true,
-                    RibbonRepeatScale: (float)(ribbonScale.Value ?? 1), InputCurves: inputCurves.Read()) : null,
-                EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true);
+                    RibbonRepeatScale: (float)(ribbonScale.Value ?? 1), InputCurves: inputCurves.Read())
+                    {
+                        RibbonMode = (BrushRibbonMode)Math.Clamp(ribbonMode.SelectedIndex, 0, 2),
+                        RibbonHue = (float)(ribbonHue.Value ?? 0), RibbonHueVariation = (float)(ribbonHueVariation.Value ?? 0),
+                        WetPigment = wetSwitch.IsChecked == true
+                            ? new BrushWetPigment(Pct(pickup, 62), Pct(refill, 22), Pct(load, 100), Pct(dilution, 20)) : null,
+                        InkPool = inkPool.IsChecked == true ? new BrushInkPool(Pct(inkStrength, 60), (int)(inkDelay.Value ?? 150)) : null,
+                    } : null,
+                EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true)
+                { EditProceduralScript = true, ProceduralScript = proceduralEditor.Script };
 
             bool pending = false, closed = false;
             void Refresh()
@@ -691,6 +753,7 @@ namespace PaintClone
                 double previewHardness = preview.DefaultHardness >= 0 ? preview.DefaultHardness : brushHardness;
                 sample.Configure(preview, penPressureSettings, previewSize, previewHardness);
                 pad.Configure(preview, penPressureSettings, previewSize, previewHardness);
+                wetSwatches.IsVisible = preview.Advanced?.WetPigment != null && wetSwitch.IsEnabled;
             }
             void QueueRefresh()
             {
@@ -708,9 +771,20 @@ namespace PaintClone
             {
                 ribbon.IsEnabled = materials.Read() is { Length: > 0 };
                 bool continuous = ribbon.IsEnabled && enableAdvanced.IsChecked == true && ribbon.IsChecked == true;
-                ribbonScale.IsEnabled = continuous;
+                ribbonMode.IsEnabled = ribbonScale.IsEnabled = ribbonHue.IsEnabled = ribbonHueVariation.IsEnabled = continuous;
                 stipple.IsEnabled = hueJitter.IsEnabled = flow.IsEnabled = !continuous;
+                wetSwitch.IsEnabled = !continuous;
+                wetControls.IsVisible = wetSwitch.IsChecked == true;
+                wetControls.IsEnabled = !continuous;
+                inkControls.IsVisible = inkPool.IsChecked == true;
             }
+            proceduralEditor.Changed += () =>
+            {
+                ok.IsEnabled = proceduralEditor.Error == null;
+                ToolTip.SetTip(ok, proceduralEditor.Error);
+                QueueRefresh();
+            };
+            ok.IsEnabled = proceduralEditor.Error == null;
             materials.Changed += QueueRefresh;
             inputCurves.Changed += () =>
             {
@@ -742,7 +816,7 @@ namespace PaintClone
                 }
 
             var dialog = new BrushDynamicsDialog(window, ok, Read);
-            ok.Click += (_, _) => { dialog.Accept(); window.Close(); };
+            ok.Click += (_, _) => { if (proceduralEditor.Error == null) { dialog.Accept(); window.Close(); } };
             cancel.Click += (_, _) => window.Close();
             window.Closed += (_, _) => { closed = true; sample.Dispose(); pad.Dispose(); };
             Refresh();

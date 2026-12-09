@@ -16,7 +16,7 @@ namespace PaintClone
         private static readonly string[] DrawingRulerModes =
         {
             "Off", "Straight", "Circular", "Elliptical", "Radial", "Mirror",
-            "Kaleidoscope", "Array", "Perspective array",
+            "Kaleidoscope", "Array", "Perspective array", "Tile", "Half-drop",
         };
         private static readonly IPen DrawingRulerPen = new Pen(
             new SolidColorBrush(Color.FromArgb(165, 125, 219, 251)), 1, DashStyle.Dash);
@@ -56,16 +56,20 @@ namespace PaintClone
             var copies = RulerNumber(current.Copies, 2, 12);
             var spacing = RulerNumber((decimal)current.Spacing, 1, 2000);
             var aspect = RulerNumber((decimal)current.Aspect, .10m, 5, "0.00");
+            var tileCount = new ComboBox { Width = 112 };
+            var tileCounts = new[] { 2, 3, 4 };
+            var dropCounts = new[] { 2, 4 };
             var fields = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"),
+                RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto"),
                 ColumnSpacing = 10,
                 RowSpacing = 8,
             };
             (string Label, Control Input)[] rows =
             {
-                ("Mode", mode), ("Angle", angle), ("Copies", copies), ("Spacing", spacing), ("Ellipse ratio", aspect),
+                ("Mode", mode), ("Angle", angle), ("Copies", copies), ("Spacing", spacing),
+                ("Ellipse ratio", aspect), ("Pattern grid", tileCount),
             };
             for (int row = 0; row < rows.Length; row++)
             {
@@ -78,6 +82,23 @@ namespace PaintClone
                 fields.Children.Add(caption);
                 fields.Children.Add(input);
             }
+
+            void UpdatePatternControls(int selection)
+            {
+                bool halfDrop = (RulerKind)mode.SelectedIndex == RulerKind.HalfDrop;
+                bool isPattern = halfDrop || (RulerKind)mode.SelectedIndex == RulerKind.Tile;
+                tileCount.IsEnabled = isPattern;
+                angle.IsEnabled = copies.IsEnabled = spacing.IsEnabled = aspect.IsEnabled = !isPattern;
+                var counts = halfDrop ? dropCounts : tileCounts;
+                tileCount.ItemsSource = Array.ConvertAll(counts, count => $"{count} × {count}");
+                tileCount.SelectedIndex = Math.Max(0, Array.IndexOf(counts, selection));
+            }
+
+            int CurrentTileCount() => tileCount.SelectedItem is string selected && selected.Length > 0
+                ? selected[0] - '0' : current.TileCount;
+
+            UpdatePatternControls(current.TileCount);
+            mode.SelectionChanged += (_, _) => UpdatePatternControls(CurrentTileCount());
 
             var window = new Window
             {
@@ -117,7 +138,7 @@ namespace PaintClone
                     return;
                 window.Close(new DrawingRulerSettings((RulerKind)mode.SelectedIndex,
                     (float)angle.Value.Value, (int)copies.Value.Value, (float)spacing.Value.Value,
-                    (float)aspect.Value.Value, rulerSettings.Anchor));
+                    (float)aspect.Value.Value, rulerSettings.Anchor, CurrentTileCount()));
             };
             cancel.Click += (_, _) => window.Close();
 
@@ -154,6 +175,12 @@ namespace PaintClone
             var center = settings.Center(document.W, document.H);
             var origin = RulerToView(center.X, center.Y);
             using var clipping = context.PushClip(view.ImageRect);
+            if (settings.IsPattern)
+            {
+                RenderPatternGuides(context, settings.PatternCount, settings.Kind == RulerKind.HalfDrop, document.W, document.H);
+                return;
+            }
+
             int rays = settings.Kind switch
             {
                 RulerKind.Radial or RulerKind.PerspectiveArray => 8,
@@ -182,6 +209,24 @@ namespace PaintClone
                 }
             }
             context.DrawEllipse(null, DrawingRulerPen, origin, 5, 5);
+        }
+
+        private void RenderPatternGuides(DrawingContext context, int count, bool halfDrop, int width, int height)
+        {
+            float cellWidth = (float)width / count, cellHeight = (float)height / count;
+            for (int column = 0; column < count; column++)
+            {
+                float x = column * cellWidth;
+                if (column > 0)
+                    context.DrawLine(DrawingRulerPen, RulerToView(x, 0), RulerToView(x, height));
+                double offset = RepeatPatternGeometry.ColumnOffset(column, halfDrop);
+                for (int row = 0; row < count; row++)
+                {
+                    float y = (float)((row + offset) * cellHeight);
+                    if (y > 0 && y < height)
+                        context.DrawLine(DrawingRulerPen, RulerToView(x, y), RulerToView(x + cellWidth, y));
+                }
+            }
         }
 
         private Point RulerToView(float x, float y) => new(view.PanX + x * view.Zoom, view.PanY + y * view.Zoom);

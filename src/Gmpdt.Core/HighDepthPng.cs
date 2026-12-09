@@ -9,7 +9,7 @@ using System.IO.Compression;
 namespace PaintClone;
 
 /// <summary>Independent 16-bit PNG pixels. Never routes image data through the editor's 8-bit raster.</summary>
-internal sealed class HighDepthPng
+internal sealed partial class HighDepthPng
 {
     internal const int MaxPixels = 8_388_608, MaxSide = 32_768;
     private const int MaxFileBytes = 96 * 1024 * 1024;
@@ -224,6 +224,70 @@ internal sealed class HighDepthPng
                     pixels[p + k] = BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(i + 2 * k));
             (prior, row) = (row, prior);
         }
+    }
+
+    internal static HighDepthPng Blank(int width, int height)
+    {
+        if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || (long)width * height > MaxPixels)
+            throw new ArgumentException("The precision canvas dimensions exceed the supported bounds.");
+        return new HighDepthPng(width, height, 6, 4, new ushort[width * height * 4], new());
+    }
+
+    internal HighDepthPng BlankLayer()
+    {
+        var metadata = CloneMetadata();
+        metadata.Remove(0x74524E53);
+        metadata.Remove(0x73424954);
+        return new HighDepthPng(Width, Height, IsGrayscale ? (byte)4 : (byte)6, IsGrayscale ? 2 : 4,
+            new ushort[Width * Height * (IsGrayscale ? 2 : 4)], metadata);
+    }
+
+    internal HighDepthPng Snapshot() => new(Width, Height, colorType, channels,
+        (ushort[])samples.Clone(), CloneMetadata());
+
+    private Dictionary<uint, byte[]> CloneMetadata()
+    {
+        var copy = new Dictionary<uint, byte[]>(colorChunks.Count);
+        foreach (var pair in colorChunks) copy.Add(pair.Key, (byte[])pair.Value.Clone());
+        return copy;
+    }
+
+    /// <summary>Returns an independent image; remaps unpremultiplied stored samples, not the preview.</summary>
+    internal HighDepthPng WithLevels(ushort black, ushort white, double gamma)
+    {
+        if (black >= white || !double.IsFinite(gamma) || gamma < 0.1 || gamma > 10)
+            throw new ArgumentException("Levels require black below white and a gamma from 0.1 to 10.");
+        if (black == 0 && white == ushort.MaxValue && gamma == 1) return Snapshot();
+
+        var lookup = new ushort[ushort.MaxValue + 1];
+        int span = white - black;
+        for (int i = black + 1; i < white; i++)
+            lookup[i] = (ushort)Math.Round(ushort.MaxValue * Math.Pow((double)(i - black) / span, 1 / gamma),
+                MidpointRounding.AwayFromZero);
+        lookup.AsSpan(white).Fill(ushort.MaxValue);
+
+        var metadata = CloneMetadata();
+        // Resolve keyed transparency against the original colors. The tone curve can merge
+        // previously distinct colors, so retaining or remapping the key would misclassify them.
+        bool keyed = metadata.Remove(0x74524E53);
+        metadata.Remove(0x73424954); // sBIT does not describe the new samples.
+        if (metadata.TryGetValue(0x624B4744, out var background)) // bKGD
+            for (int i = 0; i + 1 < background.Length; i += 2)
+                BinaryPrimitives.WriteUInt16BigEndian(background.AsSpan(i), lookup[BinaryPrimitives.ReadUInt16BigEndian(background.AsSpan(i))]);
+
+        int colors = colorType is 0 or 4 ? 1 : 3;
+        int outputChannels = channels + (keyed ? 1 : 0);
+        byte outputType = keyed ? (byte)(colors == 1 ? 4 : 6) : colorType;
+        var result = new ushort[Width * Height * outputChannels];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                int pixel = y * Width + x, src = pixel * channels, dst = pixel * outputChannels;
+                for (int k = 0; k < colors; k++) result[dst + k] = lookup[samples[src + k]];
+                if (outputChannels > colors)
+                    result[dst + colors] = keyed ? Pixel(x, y).A : samples[src + colors];
+            }
+        return new HighDepthPng(Width, Height, outputType, outputChannels, result, metadata);
     }
 
     internal void Mirror(bool horizontal)

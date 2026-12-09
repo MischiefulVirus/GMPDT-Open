@@ -14,6 +14,14 @@
   arrangement. The editor doesn't apply a saved layout automatically at startup.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
+- **View → Repeat Pattern Preview** repeats the current canvas without editing
+  it. Try **Tile** for a regular repeat or **Half-drop** for alternate columns
+  offset down by half a tile. Toggle **Show tile edges** to check where seams
+  fall. The window follows the active tab; it does not add layers or export a
+  repeated image. To paint actual copies, use **View → Drawing ruler → Configure Ruler** and
+  choose **Tile** (2/3/4 grids) or **Half-drop** (2/4 grids). The ruler repeats
+  Paintbrush and Eraser strokes on the active layer. Where a copy falls outside
+  the artwork, it is clipped rather than wrapped to the other edge.
 - **View → Open Reference Image** opens the reference board. Load several local
   images, switch between them, and sample colors directly from a reference.
   These reference images are session-only.

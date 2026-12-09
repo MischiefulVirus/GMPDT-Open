@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -146,24 +147,15 @@ namespace PaintClone
         internal static void CommitComicDivision(Document target, IReadOnlyList<Rect> panels, float border)
         {
             if (panels.Count == 0) return;
-            SD.Bitmap bitmap = Px.Make(target.W, target.H);
-            try
+            var model = new ComicPanelLayout(border, panels.Select(panel => new ComicPanelBounds(panel.X, panel.Y, panel.Width, panel.Height)).ToArray());
+            var bitmap = RenderComicPanels(target.W, target.H, model);
+            int insert = target.Cur + 1;
+            target.Layers.Insert(insert, new Layer(bitmap, "Comic Panel Borders")
             {
-                using (var graphics = SD.Graphics.FromImage(bitmap))
-                using (var pen = new SD.Pen(SD.Color.Black, border))
-                {
-                    graphics.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
-                    foreach (var panel in panels)
-                        graphics.DrawRectangle(pen, (float)panel.X, (float)panel.Y, (float)panel.Width, (float)panel.Height);
-                }
-
-                int insert = target.Cur + 1;
-                target.Layers.Insert(insert, new Layer(bitmap, "Comic Panel Borders"));
-                bitmap = null;
-                target.Cur = insert;
-                target.Commit("Divide Comic Panel");
-            }
-            finally { bitmap?.Dispose(); }
+                Settings = new LayerSettings { ComicPanels = model },
+            });
+            target.Cur = insert;
+            target.Commit("Divide Comic Panel", preserveLayerAlpha: false, keepText: true);
         }
 
         private void DrawComicDivisionPreview(DrawingContext context, Rect image)

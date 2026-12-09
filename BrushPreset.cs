@@ -18,6 +18,13 @@ namespace PaintClone
         bool NonOverlappingStipple = false, float HueJitter = 0f, BrushPaperTexture PaperTexture = null,
         bool RepeatRibbon = false, float RibbonRepeatScale = 1f, BrushInputCurves InputCurves = null)
     {
+        public BrushWetPigment WetPigment { get; init; }
+        public BrushInkPool InkPool { get; init; }
+
+        public BrushRibbonMode RibbonMode { get; init; }
+        public float RibbonHue { get; init; }
+        public float RibbonHueVariation { get; init; }
+
         internal BrushAdvancedSettings Normalize() => this with
         {
             PressureCurve = PressureCurve is float curve ? Limit(curve, .25f, 4, 1) : null,
@@ -32,18 +39,39 @@ namespace PaintClone
             Outline = Limit(Outline, 0, .95f, 0), Passes = BrushPass.Normalize(Passes),
             HueJitter = Limit(HueJitter, 0, 180, 0), PaperTexture = PaperTexture?.Normalize(),
             RibbonRepeatScale = Limit(RibbonRepeatScale, .25f, 4, 1), InputCurves = InputCurves?.Normalize(),
+            RibbonMode = Enum.IsDefined(RibbonMode) ? RibbonMode : BrushRibbonMode.FirstTip,
+            RibbonHue = Limit(RibbonHue, -180, 180, 0), RibbonHueVariation = Limit(RibbonHueVariation, 0, 180, 0),
+            WetPigment = WetPigment?.Normalize(), InkPool = InkPool?.Normalize(),
         };
 
         internal static bool Equivalent(BrushAdvancedSettings a, BrushAdvancedSettings b)
         {
             if (a == null || b == null) return a == b;
             return (a with { Passes = null, PaperTexture = null }) == (b with { Passes = null, PaperTexture = null }) &&
-                (a.Passes ?? Array.Empty<BrushPass>()).SequenceEqual(b.Passes ?? Array.Empty<BrushPass>()) &&
+                BrushPass.Equivalent(a.Passes, b.Passes) &&
                 BrushPaperTexture.Equivalent(a.PaperTexture, b.PaperTexture);
         }
 
         private static float Limit(float value, float min, float max, float fallback) =>
             float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+    }
+
+    /// <summary>Optional growth as a dry round brush dwells at one point.</summary>
+    public sealed record BrushInkPool(float Strength = .6f, int DelayMilliseconds = 150)
+    {
+        internal BrushInkPool Normalize() => new(float.IsFinite(Strength) ? Math.Clamp(Strength, 0, 1) : .6f,
+            Math.Clamp(DelayMilliseconds, 50, 1200));
+    }
+
+    /// <summary>How a stroke carries underlying pigment and reloads the selected paint.</summary>
+    public sealed record BrushWetPigment(float Pickup = .62f, float Replenishment = .22f,
+        float Load = 1f, float Dilution = .2f)
+    {
+        internal BrushWetPigment Normalize() => new(Limit(Pickup, .62f), Limit(Replenishment, .22f),
+            Limit(Load, 1), Limit(Dilution, .2f));
+
+        private static float Limit(float value, float fallback) =>
+            float.IsFinite(value) ? Math.Clamp(value, 0, 1) : fallback;
     }
 
     /// <summary>Five editable, linearly interpolated samples at equally spaced input positions.</summary>
@@ -140,12 +168,23 @@ namespace PaintClone
             float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
     }
 
-    public enum BrushPassBlend { Normal, Multiply, Screen }
+    public enum BrushPassBlend { Normal, Multiply, Screen, Overlay, Darken, Lighten }
+    public enum BrushPassMask { Paint, KeepOverlap, CutOverlap }
 
-    /// <summary>Additional round color pass with a fixed offset in full brush diameters.</summary>
+    /// <summary>Optional paint pass with its own material and a fixed offset in full brush diameters.</summary>
     public sealed record BrushPass(float Width = .5f, float OffsetX = 0, float OffsetY = 0, float Opacity = 1f,
         bool Secondary = true, BrushPassBlend Blend = BrushPassBlend.Normal, bool ClipToBase = false)
     {
+        public BrushMaterial Tip { get; init; }
+        public BrushPassMask Mask { get; init; }
+        /// <summary>Percentage of this pass's diameter per dab. Zero uses the base brush's spacing.</summary>
+        public float SpacingPercent { get; init; }
+        public float Rotation { get; init; }
+        public bool FollowStroke { get; init; }
+        public bool UseOwnTexture { get; init; }
+        public BrushPaperTexture Texture { get; init; }
+        internal bool HasIndependentDabs => SpacingPercent > 0 || Tip != null;
+
         internal static BrushPass[] Normalize(BrushPass[] passes)
         {
             if (passes is not { Length: > 0 }) return null;
@@ -156,7 +195,31 @@ namespace PaintClone
                 Width = Limit(p.Width, .1f, 2, .5f), OffsetX = Limit(p.OffsetX, -2, 2, 0),
                 OffsetY = Limit(p.OffsetY, -2, 2, 0), Opacity = Limit(p.Opacity, 0, 1, 1),
                 Blend = Enum.IsDefined(typeof(BrushPassBlend), p.Blend) ? p.Blend : BrushPassBlend.Normal,
+                Tip = p.Tip == null ? null : BrushMaterial.Validate(new[] { p.Tip })[0],
+                Mask = Enum.IsDefined(p.Mask) ? p.Mask : BrushPassMask.Paint,
+                SpacingPercent = p.SpacingPercent > 0 ? Limit(p.SpacingPercent, 1, 400, 0) : 0,
+                Rotation = Limit(p.Rotation, -360, 360, 0),
+                Texture = p.Texture?.Normalize(),
             }).ToArray();
+        }
+
+        internal static bool Equivalent(BrushPass[] a, BrushPass[] b)
+        {
+            if ((a?.Length ?? 0) != (b?.Length ?? 0)) return false;
+            for (int i = 0; i < (a?.Length ?? 0); i++)
+            {
+                var first = a[i];
+                var other = b[i];
+                if (first == null || other == null) { if (first != other) return false; continue; }
+                if ((first with { Tip = null, Texture = null }) != (other with { Tip = null, Texture = null }) ||
+                    !BrushPaperTexture.Equivalent(first.Texture, other.Texture)) return false;
+                var x = first.Tip;
+                var y = other.Tip;
+                if (x == null || y == null) { if (x != y) return false; continue; }
+                if (x.Width != y.Width || x.Height != y.Height || x.Tint != y.Tint || x.VectorTip != y.VectorTip ||
+                    !x.Rgba.AsSpan().SequenceEqual(y.Rgba)) return false;
+            }
+            return true;
         }
 
         private static float Limit(float value, float min, float max, float fallback) =>
@@ -164,6 +227,7 @@ namespace PaintClone
     }
 
     public enum BrushMaterialOrder { Sequential, SeededRandom }
+    public enum BrushRibbonMode { FirstTip, RepeatAll, DrawOne }
 
     /// <summary>A small row-major RGBA brush tip: original colors or tinted by the primary swatch.</summary>
     public sealed record BrushMaterial(int Width, int Height, byte[] Rgba, bool Tint = false, BrushSvgTip VectorTip = null)
@@ -254,6 +318,10 @@ namespace PaintClone
         BrushAdvancedSettings Advanced = null, BrushMaterial[] Materials = null,
         BrushMaterialOrder MaterialOrder = BrushMaterialOrder.Sequential)
     {
+        // GMPDT numeric brush formulas. Legacy WinForms does not execute procedural presets.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string ProceduralScript { get; init; }
+
         public static readonly BrushPreset[] Builtins =
         {
             new BrushPreset("Round", DefaultHardness: 75),
@@ -298,7 +366,8 @@ namespace PaintClone
                 .WithTip(BrushTipLibrary.Shape.Cross),
             new BrushPreset("Ink Stipple", DefaultSize: 17, DefaultSpacing: 80, RotationJitter: 180)
                 .WithTip(BrushTipLibrary.Shape.DotCluster, .75f, .18f),
-            new BrushPreset("Watercolor", Grain: .40f, WetMix: .55f, Taper: .45f, DualColor: true),
+            new BrushPreset("Watercolor", Grain: .40f, WetMix: .55f, Taper: .45f, DualColor: true,
+                Advanced: new BrushAdvancedSettings { WetPigment = new BrushWetPigment() }),
             new BrushPreset("Oil bristle", Grain: .48f, Scatter: .09f, FollowStroke: true, WetMix: .28f),
             new BrushPreset("Alcohol marker", Grain: .13f, WetMix: .17f, Taper: .25f),
             new BrushPreset("Graphite", Grain: .64f, TextureScale: .7f, Taper: .45f),

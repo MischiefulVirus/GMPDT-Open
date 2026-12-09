@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -76,7 +77,11 @@ public sealed partial class MainWindow
             e.GetCurrentPoint(list).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
             e.Source is not Avalonia.Visual source)
             return;
-        var container = source.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        // A press on the eye is a button gesture, not a row-selection gesture,
+        // including when Ctrl/Shift happens to be held.
+        var ancestors = source.GetSelfAndVisualAncestors();
+        if (ancestors.OfType<ToggleButton>().Any(button => button.Classes.Contains("layerVisibility"))) return;
+        var container = ancestors.OfType<ListBoxItem>().FirstOrDefault();
         if (container?.DataContext is not LayerRow row || list.ItemsSource is not LayerRow[] rows)
             return;
         var state = CurrentLayerSelection();

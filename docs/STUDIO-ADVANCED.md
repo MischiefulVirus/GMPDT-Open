@@ -52,11 +52,10 @@ arrangement. The default workspace is unchanged.
 
 ## Inspect 16-bit files without reducing precision
 
-**File → 16-bit PNG Tool** opens a separate PNG workspace. Inspect original
-16-bit channel values, mirror or rotate the image, then export a new PNG while
-preserving sample depth. The on-screen preview is for inspection and is
-8-bit; the file samples stay 16-bit. This does not enable 16-bit painting,
-compositing, effects, or layered documents in the main editor. See [high-bit-depth PNG](HIGH-BIT-DEPTH.md).
+**File → 16-bit PNG Tool** opens a separate precision workspace. Paint and erase,
+adjust Levels, or composite layers with 16-bit channels. Save a layered `.gmp16`
+project or export a 16-bit PNG. The normal editor, effects, and plugins retain
+their 8-bit raster paths. See [16-bit PNG workspace](HIGH-BIT-DEPTH.md).
 
 The project still lacks the original editor's specialized low-bit-depth ink
 layer storage and a full high-bit-depth paint/compositing pipeline. These are

@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using SD = System.Drawing;
@@ -65,6 +66,7 @@ namespace PaintClone
         private int[] strokeOriginal;
         private Layer strokeLayer;
         private BrushPresetRaster brushRaster;
+        private BrushDwellTimer brushDwell;
         private long brushRateTime;
         private SD.PointF brushRatePoint;
         private float brushRate;
@@ -126,10 +128,13 @@ namespace PaintClone
             view.PointerMoved += OnViewPointerMoved;
             view.PointerReleased += OnViewPointerReleased;
             view.PointerWheelChanged += OnViewWheel;
+            Closed += (_, _) => brushDwell?.Stop();
             InitializeLayerMasks();
+            InitializeCompactInkLayers();
             view.PointerCaptureLost += (_, capture) =>
             {
-                if (penStrokePointer != null && capture.Pointer != penStrokePointer) return;
+                if (penStrokePointer != null && capture.Pointer != penStrokePointer ||
+                    allLayerErasePointer != null && capture.Pointer != allLayerErasePointer) return;
                 CancelAreaPainting(capture.Pointer);
                 ReleaseTextPointerCapture();
                 if (gradient != null) gradient.Pointer = null;
@@ -161,7 +166,11 @@ namespace PaintClone
                 view.Focus();
                 UpdateStatus();
             };
-            Deactivated += (_, _) => CancelAreaPainting();
+            Deactivated += (_, _) =>
+            {
+                if (allLayerErase != null) FinishStroke();
+                CancelAreaPainting();
+            };
             Closing += OnEditorClosing;
             InitializeRecovery();
 
@@ -206,6 +215,7 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
+            if (allLayerErase != null) FinishStroke();
             EndMaskStroke(false);
             CancelDrawingGuidePlacement();
             CancelCanvasDraft();
@@ -321,6 +331,7 @@ namespace PaintClone
         {
             if (tool != ToolValues[index])
             {
+                if (allLayerErase != null) FinishStroke();
                 CancelAreaPainting();
                 FinishRetouch();
                 FinishRecolor();
@@ -344,6 +355,7 @@ namespace PaintClone
             view.CloneSource = tool == PaintTool.CloneStamp ? CloneStampSource : null;
             view.Cursor = tool == PaintTool.Text ? new Cursor(StandardCursorType.Ibeam) : null;
             this.FindControl<ToggleButton>("BrushSmoothing").IsVisible = tool == PaintTool.Brush;
+            this.FindControl<CheckBox>("EraseAllLayers").IsVisible = tool == PaintTool.Eraser;
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
             this.FindControl<StackPanel>("LineOptions").IsVisible = IsShapeTool;
             this.FindControl<ComboBox>("LineMode").IsVisible = tool == PaintTool.Line;
@@ -459,7 +471,7 @@ namespace PaintClone
         // ------------------------------------------------------------ pointer input
         private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (doc == null || penStrokePointer != null) return;
+            if (doc == null || penStrokePointer != null || allLayerErasePointer != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
@@ -542,6 +554,12 @@ namespace PaintClone
                     }
                     break;
                 case PaintTool.Eraser:
+                    if (ThroughLayerErasing)
+                    {
+                        allLayerErasePointer = e.Pointer;
+                        e.PreventGestureRecognition();
+                        e.Pointer.Capture(view);
+                    }
                     BeginStroke(at);
                     break;
                 case PaintTool.Pencil:
@@ -654,6 +672,7 @@ namespace PaintClone
             }
             if (painting)
             {
+                if (allLayerErasePointer != null && e.Pointer != allLayerErasePointer) return;
                 if (penStrokePointer != null)
                 {
                     if (e.Pointer != penStrokePointer) return;
@@ -686,8 +705,9 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
-            if (penStrokePointer != null &&
-                (e.Pointer != penStrokePointer || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased))
+            var strokePointer = penStrokePointer ?? allLayerErasePointer;
+            if (strokePointer != null &&
+                (e.Pointer != strokePointer || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased))
                 return;
             if (ReleaseTextPointer(e) || ReleaseAreaPainting(e) || ReleaseRetouch(e, view.ToImageUnclamped(e.GetPosition(view))) || ReleaseRecolor(e, view.ToImageUnclamped(e.GetPosition(view))))
             {
@@ -734,6 +754,8 @@ namespace PaintClone
                 AddBrushReleasePoint(view.ToImageUnclamped(e.GetPosition(view)));
             else if (painting && eraserPassPoints != null)
                 PaintRulerEraser(view.ToImageUnclamped(e.GetPosition(view)));
+            else if (allLayerErase != null)
+                PaintEraserSegment(lastPaint, view.ToImageUnclamped(e.GetPosition(view)));
             EndInteractions();
         }
 
@@ -778,7 +800,8 @@ namespace PaintClone
         {
             painting = true;
             strokeLayer = doc.Active;
-            strokeOriginal = doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
+            bool eraseAcrossLayers = tool == PaintTool.Eraser && allLayerErasePointer != null;
+            strokeOriginal = !eraseAcrossLayers && doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
             brushFiltered = at;
             if (tool is PaintTool.Brush or PaintTool.Eraser)
@@ -788,7 +811,8 @@ namespace PaintClone
                 BrushPresetRaster MakeRaster() => new(strokeLayer.Bmp, doc.W, doc.H, brushPreset, primary, secondary,
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
                     pressure: penStrokePointer != null ? penPressureSettings : default,
-                    usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1);
+                    usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1,
+                    pigmentSelection: doc.Mask);
                 brushRaster = MakeRaster();
                 brushRateTime = 0;
                 brushRate = 0;
@@ -798,19 +822,29 @@ namespace PaintClone
                     for (int i = 0; i < rulerBrushRasters.Length; i++) rulerBrushRasters[i] = MakeRaster();
                 }
                 AddMappedBrushPoint(at);
+                if (brushRaster.UsesInkDwell && strokeRuler == null)
+                    brushDwell = new BrushDwellTimer(at, brushRaster.InkDwellLimit, elapsed =>
+                    {
+                        if (!painting || brushRaster == null || doc?.Active != strokeLayer || !IsVisible) return;
+                        if (!brushRaster.ApplyInkDwell(elapsed)) return;
+                        doc.Touch();
+                        view.Refresh();
+                    });
                 if (doc.Active == strokeLayer) doc.Touch();
                 view.Refresh();
                 return;
             }
-            strokeGraphics = SD.Graphics.FromImage(strokeLayer.Bmp);
-            strokeGraphics.SmoothingMode = tool == PaintTool.Pencil
-                ? SD.Drawing2D.SmoothingMode.None
-                : HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true
-                    ? SD.Drawing2D.SmoothingMode.AntiAlias
-                    : SD.Drawing2D.SmoothingMode.None;
-            strokeGraphics.CompositingMode = tool == PaintTool.Eraser
-                ? SD.Drawing2D.CompositingMode.SourceCopy
-                : SD.Drawing2D.CompositingMode.SourceOver;
+            bool antialias = HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true;
+            if (eraseAcrossLayers)
+                allLayerErase = new AllLayerEraseStroke(doc, (float)(brushSize / 2), antialias);
+            else
+            {
+                strokeGraphics = SD.Graphics.FromImage(strokeLayer.Bmp);
+                strokeGraphics.SmoothingMode = tool != PaintTool.Pencil && antialias
+                    ? SD.Drawing2D.SmoothingMode.AntiAlias : SD.Drawing2D.SmoothingMode.None;
+                strokeGraphics.CompositingMode = tool == PaintTool.Eraser
+                    ? SD.Drawing2D.CompositingMode.SourceCopy : SD.Drawing2D.CompositingMode.SourceOver;
+            }
             lastPaint = at;
             if (tool == PaintTool.Pencil) PencilDab(at, at);
             else if (strokeRuler != null)
@@ -859,6 +893,7 @@ namespace PaintClone
             brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
                 this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
             AddMappedBrushPoint(brushFiltered);
+            brushDwell?.Observe(at);
         }
 
         private void PaintEraserSegment(SD.PointF from, SD.PointF at)
@@ -979,6 +1014,11 @@ namespace PaintClone
 
         private void Dab(SD.PointF at)
         {
+            if (allLayerErase != null)
+            {
+                allLayerErase.Dab(at);
+                return;
+            }
             if (strokeGraphics == null) return;
             float radius = (float)(brushSize / 2);
             int alpha = (int)Math.Round(255 * opacity);
@@ -1008,6 +1048,8 @@ namespace PaintClone
                 if (rulerBrushRasters != null)
                     foreach (var pass in rulerBrushRasters) pass.Finish();
             }
+            brushDwell?.Stop();
+            brushDwell = null;
             brushRaster = null;
             brushRateTime = 0;
             strokeRuler = null;
@@ -1017,7 +1059,16 @@ namespace PaintClone
             strokeGraphics = null;
             var layer = strokeLayer;
             strokeLayer = null;
-            if (doc != null && layer != null)
+            var throughStroke = allLayerErase;
+            var throughPointer = allLayerErasePointer;
+            allLayerErase = null;
+            allLayerErasePointer = null;
+            if (throughStroke != null)
+            {
+                throughStroke.Finish();
+                if (throughPointer?.Captured == view) throughPointer.Capture(null);
+            }
+            else if (doc != null && layer != null)
             {
                 if (strokeOriginal != null && doc.Mask != null)
                 {
@@ -1222,8 +1273,26 @@ namespace PaintClone
         private void OnLayerVisibleChanged(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (syncing || doc == null) return;
-            doc.Active.Visible = this.FindControl<CheckBox>("LayerVisible").IsChecked == true;
-            doc.Touch();
+            SetLayerVisibility(doc.Active, this.FindControl<CheckBox>("LayerVisible").IsChecked == true);
+        }
+
+        private void OnLayerEyeClicked(object sender, RoutedEventArgs e)
+        {
+            if (syncing || doc == null || sender is not ToggleButton { DataContext: LayerRow row }) return;
+            var layer = doc.Layers.Find(candidate => candidate.EditIdentity == row.Identity);
+            if (layer == null) return;
+            SetLayerVisibility(layer, !layer.Visible);
+            e.Handled = true;
+        }
+
+        private void SetLayerVisibility(Layer layer, bool visible)
+        {
+            if (layer.Visible == visible) return;
+            // Opacity, if still being edited, belongs to its own undo step.
+            CommitLayerOpacity();
+            layer.Visible = visible;
+            // Commit invalidates the composite and refreshes both visibility controls
+            // without dirtying a layer bitmap or changing the active layer.
             doc.Commit("Layer Visibility", pixels: false);
         }
 
@@ -1605,6 +1674,7 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (allLayerErase != null) FinishStroke();
             if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F1 or Key.F6)
             {
                 e.Handled = true;

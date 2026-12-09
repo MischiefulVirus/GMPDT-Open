@@ -127,24 +127,26 @@ namespace PaintClone
             SD.Bitmap borders = null;
             try
             {
-                borders = Px.Make(size.Width, size.Height);
-                using (var g = SD.Graphics.FromImage(borders))
-                using (var pen = new SD.Pen(SD.Color.Black, 5))
-                {
-                    float width = (size.Width - 2 * margin) / (float)columns;
-                    float height = (size.Height - 2 * margin) / (float)rows;
-                    for (int y = 0; y < rows; y++)
-                        for (int x = 0; x < columns; x++)
-                        {
-                            if (width <= 16 || height <= 16) continue;
-                            g.DrawRectangle(pen, margin + x * width + 8, margin + y * height + 8, width - 16, height - 16);
-                        }
-                }
+                var panels = new System.Collections.Generic.List<ComicPanelBounds>(rows * columns);
+                float width = (size.Width - 2 * margin) / (float)columns;
+                float height = (size.Height - 2 * margin) / (float)rows;
+                for (int y = 0; y < rows; y++)
+                    for (int x = 0; x < columns; x++)
+                    {
+                        if (width <= 21 || height <= 21) continue;
+                        panels.Add(new ComicPanelBounds(margin + x * width + 8, margin + y * height + 8, width - 16, height - 16));
+                    }
 
-                page.Layers.Add(new Layer(borders, "Panel Borders"));
+                var model = new ComicPanelLayout(5, panels.ToArray());
+                bool editable = model.IsValid(size.Width, size.Height);
+                borders = editable ? RenderComicPanels(size.Width, size.Height, model) : Px.Make(size.Width, size.Height);
+                page.Layers.Add(new Layer(borders, "Panel Borders")
+                {
+                    Settings = new LayerSettings { ComicPanels = editable ? model : null },
+                });
                 borders = null; // Ownership moved to the document.
                 page.Cur = 1;
-                page.Commit("Create Comic Page");
+                page.Commit("Create Comic Page", preserveLayerAlpha: false, keepText: true);
                 return page;
             }
             catch

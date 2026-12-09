@@ -14,7 +14,33 @@ namespace PaintClone
         LiveAdjustment Adjustment = null,
         TextLayerData Text = null, ShapeLayerData Shape = null, LiveAdjustment LayerEffect = null,
         bool FloodReference = false, bool Draft = false, bool FloodReferenceFolder = false,
-        LayerColorLabel ColorLabel = LayerColorLabel.None);
+        LayerColorLabel ColorLabel = LayerColorLabel.None)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ComicPanelLayout ComicPanels { get; init; }
+    }
+
+    // Centerline rectangles are kept separately from the exported raster pixels.
+    internal sealed record ComicPanelBounds(double X, double Y, double Width, double Height);
+    internal sealed record ComicPanelLayout(double Border, ComicPanelBounds[] Panels)
+    {
+        internal const int MaximumPanels = 144;
+
+        internal bool IsValid(int width, int height)
+        {
+            if (!double.IsFinite(Border) || Border < 1 || Border > 60 ||
+                Panels is not { Length: >= 1 and <= MaximumPanels }) return false;
+            double inset = Border * .5 - .001;
+            foreach (var panel in Panels)
+                if (panel == null || !double.IsFinite(panel.X) || !double.IsFinite(panel.Y) ||
+                    !double.IsFinite(panel.Width) || !double.IsFinite(panel.Height) ||
+                    panel.Width <= Border || panel.Height <= Border ||
+                    panel.X < inset || panel.Y < inset ||
+                    panel.X + panel.Width + inset > width || panel.Y + panel.Height + inset > height)
+                    return false;
+            return true;
+        }
+    }
 
     internal sealed record ShapeLayerData(int Kind, int First, int Second, float Width, int Fill, int Dash,
         bool Antialias, bool Curve, float X, float Y, float W, float H, float[] Geometry);

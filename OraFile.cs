@@ -68,6 +68,12 @@ namespace PaintClone
                         if (originalSrc != null) sb.Append(" pc:unmasked-src=\"" + originalSrc + "\"");
                         else sb.Append(" pc:mask-disabled=\"true\"");
                     }
+                    if (l.Ink is { } ink && ink.Fits(l.Bmp))
+                    {
+                        string inkSrc = "gmpdt/ink/layer" + i + ".ink";
+                        using (var compact = z.CreateEntry(inkSrc).Open()) ink.Write(compact);
+                        sb.Append(" pc:ink=\"" + inkSrc + "\"");
+                    }
                     sb.Append("/>");
                 }
                 sb.Append("</stack></image>");
@@ -148,6 +154,31 @@ namespace PaintClone
             }
         }
 
+        private static void TryRestoreInk(ZipArchive archive, XElement element, Layer layer,
+            int w, int h, int x, int y)
+        {
+            // Other ORA editors can still read the ordinary RGBA projections.
+            if (x != 0 || y != 0 || layer.Settings.Text != null || layer.Settings.Shape != null ||
+                layer.Settings.Adjustment != null || layer.Settings.ComicPanels != null) return;
+            var path = (string)element.Attribute(EditorNamespace + "ink");
+            if (string.IsNullOrEmpty(path)) return;
+            var entry = archive.GetEntry(path);
+            if (entry == null || entry.Length is < 21 || entry.Length > (long)w * h + 20) return;
+            try
+            {
+                using var input = entry.Open();
+                var ink = CompactInkRaster.Read(input, entry.Length, w, h);
+                ink.ProjectOnto(layer.Bmp);
+                layer.Ink = ink;
+                layer.Dirty = false;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+                or System.Runtime.InteropServices.ExternalException)
+            {
+                // Missing/corrupted optional extension leaves the regular layer usable.
+            }
+        }
+
         private static CmykPrintProfile LoadPrintProfile(ZipArchive archive, XElement root)
         {
             var name = (string)root.Attribute(EditorNamespace + "print-profile-name");
@@ -193,6 +224,9 @@ namespace PaintClone
                         {
                             l.Settings = System.Text.Json.JsonSerializer.Deserialize<LayerSettings>(Convert.FromBase64String(settings))
                                 ?? new LayerSettings();
+                            // Keep the flattened layer if optional editable metadata is malformed.
+                            if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
+                                l.Settings = l.Settings with { ComicPanels = null };
                             if (l.Settings.Adjustment is { } adjustment &&
                                 !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
                             if (l.Settings.LayerEffect is { } layerEffect &&
@@ -203,11 +237,12 @@ namespace PaintClone
                     }
                     if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
                         l.Visible = true;
+                    TryRestoreInk(z, el, l, w, h, x, y);
                     d.Layers.Add(l);
                 }
                 if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));
                 d.Cur = d.Layers.Count - 1; d.Timelapse.Read(z);
-                d.Commit("Open Image"); d.MarkSaved(); return d;
+                d.Commit("Open Image", keepText: true); d.MarkSaved(); return d;
             }
         }
     }

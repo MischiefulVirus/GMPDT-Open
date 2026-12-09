@@ -309,6 +309,7 @@ namespace PaintClone
             AddStudioCommand("Create Cover _Spread…", "Create Cover Spread", OnCreateComicCover);
             AddStudioCommand("Export Comic _Print PNG…", "Export Comic Print PNG", OnExportComicPrint);
             AddStudioCommand("_Divide Comic Panel…", "Divide Comic Panel", OnDivideComicPanel);
+            AddStudioCommand("Edit Comic Panel _Borders…", "Edit Comic Panel Borders", OnEditComicPanelBorders);
             AddStudioCommand("_Open Comic Project…", "Open Comic Project", OnOpenComicProject);
             AddStudioCommand("Save _Comic Project…", "Save Comic Project", OnSaveComicProject);
             AddStudioCommand("Export Comic Project _Pages…", "Export Comic Project Pages", OnExportComicProjectPages);

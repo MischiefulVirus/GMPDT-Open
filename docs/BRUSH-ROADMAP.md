@@ -9,13 +9,13 @@ editor optional.
 
 [Brush Lab](BRUSH-LAB.md) implements live test strokes, per-preset pen overrides,
 flow and a few speed responses, selectable end taper, color materials, preset
-groups and packs, outlines, and two optional round overlays. It does not make
-the applications equivalent. Non-overlapping stipple, seeded hue variation, and
-imported paper textures are now in Brush Lab. The first material can also repeat
-as a continuous ribbon. Still open: multiple ribbon materials and stretch modes,
-independent pigment pickup and replenishment, response graphs for additional
-parameters, richer multi-pass materials, device-level tablet verification, and an
-original brush library. The [advanced studio](STUDIO-ADVANCED.md) includes optional
+groups and packs, outlines, and two optional material overlays. It does not
+make the applications equivalent. Non-overlapping stipple, seeded hue variation,
+imported paper textures, repeating and draw-once ribbons, independent pigment
+pickup and replenishment, and alpha masks between the passes are in Brush Lab.
+A one-tile ribbon keeps its aspect-ratio length rather than stretching to any
+stroke. Device-level tablet and application-to-application verification, response
+graphs for additional parameters, and an original brush library remain open. The [advanced studio](STUDIO-ADVANCED.md) includes optional
 pressure/speed response curves for size, opacity and spacing and restricted
 single-path scalable SVG tips.
 

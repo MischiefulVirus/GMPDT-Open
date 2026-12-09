@@ -6,14 +6,16 @@ using System.Drawing;
 namespace PaintClone
 {
     internal readonly record struct DrawingRulerSettings(
-        RulerKind Kind, float Angle, int Copies, float Spacing, float Aspect, PointF? Anchor)
+        RulerKind Kind, float Angle, int Copies, float Spacing, float Aspect, PointF? Anchor, int TileCount = 2)
     {
         internal static DrawingRulerSettings Default => new(RulerKind.Off, 0f, 6, 50f, .65f, null);
+        internal int PatternCount => Kind == RulerKind.HalfDrop ? (TileCount == 4 ? 4 : 2) : Math.Clamp(TileCount, 2, 4);
+        internal bool IsPattern => Kind is RulerKind.Tile or RulerKind.HalfDrop;
         internal PointF Center(int width, int height) => Anchor ?? new PointF(width / 2f, height / 2f);
     }
 
-    // Same projection and independent pass ordering as the WinForms RulerStroke.
-    internal enum RulerKind { Off, Straight, Circular, Elliptical, Radial, Mirror, Kaleidoscope, Array, PerspectiveArray }
+    // Existing projection modes preserve WinForms ordering; pattern modes are Avalonia additions.
+    internal enum RulerKind { Off, Straight, Circular, Elliptical, Radial, Mirror, Kaleidoscope, Array, PerspectiveArray, Tile, HalfDrop }
 
     internal sealed class DrawingRulerStroke
     {
@@ -22,8 +24,14 @@ namespace PaintClone
         private readonly float angle, aspect, gap;
         private readonly int repeat;
         private readonly float radius;
+        private readonly PointF[]? patternOffsets;
         private readonly CanvasGuideProjection? guideProjection;
-        internal int Passes => kind switch { RulerKind.Mirror => 2, RulerKind.Kaleidoscope or RulerKind.Array or RulerKind.PerspectiveArray => repeat, _ => 1 };
+        internal int Passes => patternOffsets?.Length ?? (kind switch
+        {
+            RulerKind.Mirror => 2,
+            RulerKind.Kaleidoscope or RulerKind.Array or RulerKind.PerspectiveArray => repeat,
+            _ => 1,
+        });
 
         internal DrawingRulerStroke(DrawingRulerSettings opts, int width, int height, PointF down, CanvasGuideProjection? projection = null)
         {
@@ -35,6 +43,9 @@ namespace PaintClone
             aspect = kind == RulerKind.Elliptical ? opts.Aspect : 1;
             gap = opts.Spacing;
             repeat = opts.Copies;
+            if (opts.IsPattern && width > 0 && height > 0)
+                patternOffsets = RepeatPatternGeometry.StrokeOffsets(width, height, opts.PatternCount,
+                    kind == RulerKind.HalfDrop, down);
             float x = start.X - center.X, y = (start.Y - center.Y) / aspect;
             radius = MathF.Sqrt(x*x + y*y);
         }
@@ -44,6 +55,11 @@ namespace PaintClone
 
         internal PointF Point(PointF p, int index)
         {
+            if (patternOffsets != null)
+            {
+                var offset = patternOffsets[index];
+                return new PointF(p.X + offset.X, p.Y + offset.Y);
+            }
             float x = p.X - center.X, y = p.Y - center.Y;
             float c = MathF.Cos(angle), s = MathF.Sin(angle);
             switch (kind)

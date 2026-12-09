@@ -6,7 +6,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Threading;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -88,6 +94,191 @@ public sealed class HighDepthPngTests
         Assert.Equal(keep, reopened.Pixel(2, 3));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void LevelsKeepsLowSampleBitsAndResolvesTransparencyBeforeClipping(int type)
+    {
+        using var fixture = Fixture(3, 2, type, false, keyed: type is 0 or 2);
+        var image = HighDepthPng.Read(fixture);
+        var corrected = image.WithLevels(7000, 65000, 1);
+        Assert.Equal((ushort)0, corrected.Pixel(0, 0).R);
+        Assert.Equal((ushort)0, corrected.Pixel(1, 0).R);
+        Assert.Equal(image.Pixel(0, 0).A, corrected.Pixel(0, 0).A);
+        Assert.Equal(image.Pixel(1, 0).A, corrected.Pixel(1, 0).A);
+        if (type is 0 or 2)
+        {
+            Assert.Equal((ushort)0, corrected.Pixel(0, 0).A);
+            Assert.Equal(ushort.MaxValue, corrected.Pixel(1, 0).A);
+        }
+        var changed = corrected.Pixel(2, 1);
+        ushort expected = (ushort)Math.Round(65535d * (Sample(2, 1, 0) - 7000) / 58000);
+        Assert.NotEqual(0, expected % 257);
+        Assert.Equal(expected, changed.R);
+        Assert.Equal(Sample(2, 1, 0), image.Pixel(2, 1).R);
+        using var output = new MemoryStream();
+        corrected.Write(output);
+        byte[] bytes = output.ToArray();
+        Assert.Equal(16, bytes[24]);
+        Assert.Equal(type is 0 or 4 ? 4 : 6, bytes[25]);
+        int bpp = (type is 0 or 4 ? 2 : 4) * 2;
+        int row = 3 * bpp + 1;
+        byte[] inflated = InflateIdat(bytes);
+        for (int i = row + 1 + bpp; i < row * 2; i++)
+            inflated[i] = unchecked((byte)(inflated[i] + inflated[i - bpp]));
+        Assert.Equal(expected, BinaryPrimitives.ReadUInt16BigEndian(inflated.AsSpan(row + 1 + 2 * bpp)));
+        Assert.Equal(changed.A, BinaryPrimitives.ReadUInt16BigEndian(inflated.AsSpan(row + 1 + 3 * bpp - 2)));
+    }
+
+    [AvaloniaFact]
+    public async Task LevelsUsesSixteenBitControlsAndUndoRedo()
+    {
+        using var fixture = Fixture(3, 2, 6, false);
+        var tool = new HighDepthPngWindow();
+        tool.Show();
+        try
+        {
+            tool.SetImage(HighDepthPng.Read(fixture), "Levels.png");
+            tool.InspectPixel(2, 1);
+            string original = tool.InspectedValues;
+            var input = tool.GetLogicalDescendants().OfType<NumericUpDown>()
+                .Single(control => AutomationProperties.GetName(control) == "Input black");
+            input.Value = 200;
+            await tool.ApplyLevels();
+            tool.InspectPixel(2, 1);
+            string adjusted = tool.InspectedValues;
+            Assert.NotEqual(original, adjusted);
+            Click("Undo");
+            tool.InspectPixel(2, 1);
+            Assert.Equal(original, tool.InspectedValues);
+            Click("Redo");
+            tool.InspectPixel(2, 1);
+            Assert.Equal(adjusted, tool.InspectedValues);
+        }
+        finally { tool.Close(); }
+
+        void Click(string label) => tool.GetLogicalDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    [Fact]
+    public void PrecisionStrokePreservesLowerBytesAndCoversContinuousPathWithoutJointBuildup()
+    {
+        using var input = Fixture(15, 12, 6, false);
+        var source = HighDepthPng.Read(input);
+        var color = (R: (ushort)0x1234, G: (ushort)0xabcd, B: (ushort)0x3456);
+        var stroke = new HighDepthPng.PaintStroke(source, color, 32768, 3, erase: false);
+        stroke.DrawSegment(1.5, 5.5, 6.5, 5.5);
+        var joint = stroke.Image.Pixel(6, 5);
+        stroke.DrawSegment(6.5, 5.5, 12.5, 5.5);
+        Assert.True(stroke.Changed);
+        Assert.Equal(joint, stroke.Image.Pixel(6, 5));
+        double a = source.Pixel(6, 5).A / 65535d, ink = 32768 / 65535d;
+        Assert.Equal((ushort)Math.Round(65535 * (ink + a * (1 - ink))), joint.A);
+        Assert.Equal((ushort)Math.Round((color.R * ink + source.Pixel(6, 5).R * a * (1 - ink)) / (ink + a * (1 - ink))), joint.R);
+        Assert.Equal(source.Pixel(14, 1), stroke.Image.Pixel(14, 1));
+
+        using var opaquePng = Fixture(4, 4, 2, false, keyed: true);
+        var keyed = HighDepthPng.Read(opaquePng);
+        var eraser = new HighDepthPng.PaintStroke(keyed, default, 255, 1, erase: true);
+        eraser.DrawSegment(2.5, 2.5, 2.5, 2.5);
+        Assert.Equal(keyed.Pixel(0, 0), eraser.Image.Pixel(0, 0));
+        Assert.Equal((ushort)(65535 - 255), eraser.Image.Pixel(2, 2).A);
+        Assert.Equal(keyed.Pixel(2, 2).R, eraser.Image.Pixel(2, 2).R);
+        using var saved = new MemoryStream();
+        eraser.Image.Write(saved);
+        saved.Position = 0;
+        Assert.Equal(eraser.Image.Pixel(2, 2), HighDepthPng.Read(saved).Pixel(2, 2));
+    }
+
+    [AvaloniaFact]
+    public void PrecisionBrushReallyPaintsOnPointerInput()
+    {
+        using var fixture = Fixture(32, 32, 6, false);
+        var tool = new HighDepthPngWindow();
+        tool.Show();
+        try
+        {
+            tool.SetImage(HighDepthPng.Read(fixture), "Paint.png");
+            var selector = tool.GetLogicalDescendants().OfType<ComboBox>()
+                .Single(control => AutomationProperties.GetName(control) == "16-bit PNG mode");
+            selector.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            using (tool.CaptureRenderedFrame()) { }
+            var preview = tool.GetLogicalDescendants().OfType<Image>()
+                .Single(control => AutomationProperties.GetName(control) == "PNG inspection preview");
+            Point click = preview.TranslatePoint(new Point(10.5, 10.5), tool)!.Value;
+            tool.MouseDown(click, MouseButton.Left, RawInputModifiers.None);
+            tool.MouseUp(click, MouseButton.Left, RawInputModifiers.None);
+            tool.InspectPixel(10, 10);
+            Assert.Equal("(10, 10)    R 4660    G 43981    B 26505    A 65535", tool.InspectedValues);
+        }
+        finally { tool.Close(); }
+    }
+
+    [Fact]
+    public void LayeredArchiveKeepsNeighboringLowBytesAndIndependentOpacity()
+    {
+        var first = HighDepthPng.Blank(12, 10);
+        var other = HighDepthPng.Blank(12, 10);
+        var lower = new HighDepthPng.PaintStroke(first, (0x1234, 0x4567, 0x89ab), 65535, 1, erase: false);
+        var upper = new HighDepthPng.PaintStroke(other, (0x1236, 0x4567, 0x89ab), 65535, 1, erase: false);
+        lower.DrawSegment(5.5, 5.5, 5.5, 5.5);
+        upper.DrawSegment(5.5, 5.5, 5.5, 5.5);
+        var project = new HighDepthProject(lower.Image, "Base").Add(upper.Image, "Wash");
+        project = project.Update(1, project[1] with { Opacity = 32768 });
+        Assert.Equal((ushort)0x1235, project.Composite().Pixel(5, 5).R);
+        using var archive = new MemoryStream();
+        project.Write(archive);
+        archive.Position = 0;
+        var reopened = HighDepthProject.Read(archive);
+        Assert.Equal("Wash", reopened[1].Name);
+        Assert.Equal((ushort)32768, reopened[1].Opacity);
+        Assert.Equal((ushort)0x1234, reopened[0].Image.Pixel(5, 5).R);
+        Assert.Equal((ushort)0x1236, reopened[1].Image.Pixel(5, 5).R);
+        Assert.Equal((ushort)0x1235, reopened.Composite().Pixel(5, 5).R);
+        var hidden = reopened.Update(1, reopened[1] with { Visible = false });
+        Assert.Equal((ushort)0x1234, hidden.Composite().Pixel(5, 5).R);
+        Assert.Equal((ushort)0x1236, hidden[1].Image.Pixel(5, 5).R);
+        Assert.Throws<ArgumentException>(() => hidden.Add(HighDepthPng.Blank(2, 1), "wrong size"));
+
+        var multiply = reopened.Update(1, reopened[1] with { Opacity = 65535, Mode = HighDepthProject.Blend.Multiply });
+        ushort product = (ushort)Math.Round((double)0x1234 * 0x1236 / 65535d);
+        Assert.Equal(product, multiply.Composite().Pixel(5, 5).R);
+        using var multiplyArchive = new MemoryStream();
+        multiply.Write(multiplyArchive);
+        multiplyArchive.Position = 0;
+        Assert.Equal(HighDepthProject.Blend.Multiply, HighDepthProject.Read(multiplyArchive)[1].Mode);
+    }
+
+    [AvaloniaFact]
+    public void PrecisionWorkspaceCanAddReorderAndUndoLayerEdits()
+    {
+        var tool = new HighDepthPngWindow();
+        tool.Show();
+        try
+        {
+            tool.SetImage(HighDepthPng.Blank(8, 8), "Canvas.png");
+            var chooser = tool.GetLogicalDescendants().OfType<ComboBox>()
+                .Single(control => AutomationProperties.GetName(control) == "Precision layer");
+            Click("New Layer");
+            Assert.Equal(1, chooser.SelectedIndex);
+            Assert.Equal(new[] { "1. Canvas", "2. Layer 2" }, chooser.ItemsSource!.Cast<string>());
+            Click("Lower");
+            Assert.Equal(0, chooser.SelectedIndex);
+            Assert.Equal(new[] { "1. Layer 2", "2. Canvas" }, chooser.ItemsSource!.Cast<string>());
+            Click("Undo");
+            Assert.Equal(1, chooser.SelectedIndex);
+            Assert.Equal(new[] { "1. Canvas", "2. Layer 2" }, chooser.ItemsSource!.Cast<string>());
+        }
+        finally { tool.Close(); }
+
+        void Click(string label) => tool.GetLogicalDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
     [Fact]
     public void RejectsEightBitOversizedDimensionsCorruptionAndExcessInflation()
     {
@@ -156,7 +347,7 @@ public sealed class HighDepthPngTests
         (ushort)(35 + (x * 4627 + y * 6143 + channel * 1871) % 65490);
 
     private static MemoryStream Fixture(int width, int height, int colorType, bool interlaced,
-        int bitDepth = 16, int declaredWidth = 0, int declaredHeight = 0, int tail = 0)
+        int bitDepth = 16, int declaredWidth = 0, int declaredHeight = 0, int tail = 0, bool keyed = false)
     {
         var png = new MemoryStream();
         png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
@@ -173,6 +364,13 @@ public sealed class HighDepthPngTests
         BinaryPrimitives.WriteInt32BigEndian(pHYs.AsSpan(4), 4000);
         pHYs[8] = 1;
         WriteChunk(png, "pHYs", pHYs);
+        if (keyed)
+        {
+            var key = new byte[colorType == 0 ? 2 : 6];
+            for (int k = 0; k < key.Length / 2; k++)
+                BinaryPrimitives.WriteUInt16BigEndian(key.AsSpan(k * 2), Sample(0, 0, k));
+            WriteChunk(png, "tRNS", key);
+        }
         using var deflated = new MemoryStream();
         using (var compressed = new ZLibStream(deflated, CompressionLevel.Fastest, leaveOpen: true))
         {

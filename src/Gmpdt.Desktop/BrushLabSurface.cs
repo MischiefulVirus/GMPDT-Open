@@ -23,6 +23,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
     private SD.Bitmap pixels;
     private WriteableBitmap surface;
     private BrushPresetRaster stroke;
+    private BrushDwellTimer dwell;
     private IPointer strokePointer;
     private BrushPreset preset;
     private PenPressureSettings pressure;
@@ -69,6 +70,23 @@ internal sealed class BrushLabSurface : Control, IDisposable
         Refresh();
     }
 
+    internal void AddWetSwatches()
+    {
+        if (pixels == null) return;
+        FinishStroke();
+        PaintWetSwatches();
+        Refresh();
+    }
+
+    private void PaintWetSwatches()
+    {
+        using var graphics = SD.Graphics.FromImage(pixels);
+        using var peach = new SD.SolidBrush(SD.Color.FromArgb(255, 202, 171));
+        using var mauve = new SD.SolidBrush(SD.Color.FromArgb(202, 169, 212));
+        graphics.FillRectangle(peach, pixelWidth * .20f, pixelHeight * .20f, pixelWidth * .12f, pixelHeight * .60f);
+        graphics.FillRectangle(mauve, pixelWidth * .58f, pixelHeight * .20f, pixelWidth * .12f, pixelHeight * .60f);
+    }
+
     internal int[] ReadPixels() => Px.Get(pixels);
 
     private BrushPresetRaster CreateRaster() => new(pixels, pixelWidth, pixelHeight, preset,
@@ -77,6 +95,9 @@ internal sealed class BrushLabSurface : Control, IDisposable
     private void DrawSample()
     {
         Clear();
+        if (preset.Advanced?.WetPigment != null &&
+            !(preset.Advanced.RepeatRibbon && preset.Materials is { Length: > 0 }))
+            PaintWetSwatches();
         var sample = CreateRaster();
         const int steps = 56;
         for (int i = 0; i <= steps; ++i)
@@ -86,6 +107,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
             float y = pixelHeight * (.49f + .195f * MathF.Sin(t * 2 * MathF.PI));
             float p = .2f + .8f * MathF.Sin(t * MathF.PI);
             sample.Add(new SD.PointF(x, y), p, t);
+            if (i == steps / 2 && sample.UsesInkDwell) sample.ApplyInkDwell(sample.InkDwellLimit);
         }
         sample.Finish();
         Refresh();
@@ -129,6 +151,11 @@ internal sealed class BrushLabSurface : Control, IDisposable
         speed = 0;
         lastPressure = GetPressure(e);
         stroke.Add(point, lastPressure, 0);
+        if (stroke.UsesInkDwell)
+            dwell = new BrushDwellTimer(point, stroke.InkDwellLimit, elapsed =>
+            {
+                if (stroke?.ApplyInkDwell(elapsed) == true) Refresh();
+            });
         Refresh();
         e.Handled = true;
     }
@@ -148,6 +175,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
         lastPressure = GetPressure(e);
         filtered = MainWindow.BrushFilterPoint(filtered, point, preset, smoothing: true);
         stroke.Add(filtered, lastPressure, speed);
+        dwell?.Observe(point);
         previous = point;
         previousTimestamp = e.Timestamp;
         Refresh();
@@ -182,6 +210,8 @@ internal sealed class BrushLabSurface : Control, IDisposable
 
     private void FinishStroke()
     {
+        dwell?.Stop();
+        dwell = null;
         var current = stroke;
         var pointer = strokePointer;
         stroke = null;

@@ -8,7 +8,7 @@ namespace PaintClone
 {
     public static partial class Fx
     {
-        public static readonly Effect[] Effects = CoreEffects().Concat(ExtendedEffects()).Concat(StudioEffects()).Concat(GlitchEffects()).Concat(ExperimentalGlitches()).Concat(DenpaEffects()).Append(AdvancedDithering()).ToArray();
+        public static readonly Effect[] Effects = CoreEffects().Concat(ExtendedEffects()).Concat(StudioEffects()).Concat(MotionIllustrationEffects()).Concat(GlitchEffects()).Concat(ExperimentalGlitches()).Concat(DenpaEffects()).Append(AdvancedDithering()).ToArray();
 
         static IEnumerable<Effect> ExtendedEffects()
         {

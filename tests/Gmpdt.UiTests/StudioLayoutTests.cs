@@ -83,7 +83,7 @@ public class StudioLayoutTests
             .Single(item => AutomationProperties.GetName(item) == "Studio");
         Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout", "Timelapse", "Animation Timeline",
             "Local Artwork Gallery", "Create Comic Page", "Create Cover Spread", "Export Comic Print PNG", "Divide Comic Panel",
-            "Open Comic Project", "Save Comic Project", "Export Comic Project Pages", "Export Open Tabs as Comic Pages",
+            "Edit Comic Panel Borders", "Open Comic Project", "Save Comic Project", "Export Comic Project Pages", "Export Open Tabs as Comic Pages",
             "Toggle Manuscript Guides", "Toggle Paper Preview", "Place QR Code", "Export CMYK TIFF", "CMYK Soft Proof", "Document Print Profile", "Export CMYK PSD", "Illustration Workspace", "Arrange Panels" },
             studioMenu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
 
