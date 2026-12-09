@@ -66,8 +66,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y mesa-vulkan-drivers libvulkan1
           icd=$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)
           test -n "$icd"
-          GMPDT_EXPECT_VULKAN=SoftwareVulkan VK_DRIVER_FILES="$icd" dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger trx --results-directory artifacts/vulkan-software-results
-          GMPDT_EXPECT_VULKAN=Unavailable VK_DRIVER_FILES=/nonexistent/gmpdt-vulkan-icd.json dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger trx --results-directory artifacts/vulkan-missing-results
+          GMPDT_EXPECT_VULKAN=SoftwareVulkan VK_DRIVER_FILES="$icd" dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger "trx;LogFileName=vulkan-software.trx" --results-directory artifacts/portable-test-results
+          GMPDT_EXPECT_VULKAN=Unavailable VK_DRIVER_FILES=/nonexistent/gmpdt-vulkan-icd.json dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger "trx;LogFileName=vulkan-missing.trx" --results-directory artifacts/portable-test-results
       - name: Build the redistributable editor and bridge
         if: github.event_name != 'pull_request'
         shell: pwsh
@@ -100,7 +100,6 @@ jobs:
           path: |
             artifacts/test-results/*.trx
             artifacts/portable-test-results/*.trx
-            artifacts/vulkan-*-results/*.trx
           if-no-files-found: warn
           retention-days: 14
       - name: Upload release candidate, not a public release
