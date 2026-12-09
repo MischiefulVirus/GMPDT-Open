@@ -1,0 +1,80 @@
+# Workspace, recovery, and automation
+
+[Back to the guide](README.md)
+
+## Make space for a drawing
+
+- **Studio → Illustration Workspace** opens an optional preset with wider tool
+  and inspector areas and illustration shortcuts.
+- Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
+  **Layers**, and **Colors**, or float a panel into its own window. Closing a
+  floating panel docks the actual panel again, without changing the document.
+- Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
+  Apply it from the same submenu. **Restore Defaults** returns to the original
+  arrangement. The editor doesn't apply a saved layout automatically at startup.
+- **View → Navigator / Second View** follows the active document. That view can
+  zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
+- **View → Open Reference Image** opens the reference board. Load several local
+  images, switch between them, and sample colors directly from a reference.
+  These reference images are session-only.
+- **View → Color Studio** offers a hue and saturation/value picker and recent
+  foreground colors. **Edit → Keyboard Shortcuts** lets you record, reset, or
+  unassign shortcuts for supported commands. Some text-editing and pending
+  canvas operations reserve their keys.
+
+## Recover work without replacing the original
+
+1. Choose **File → Recovery → Auto-save Recovery Copies** if you want periodic
+   local copies. Use **Save Recovery Copy Now** to create one on demand.
+2. If a session was interrupted, choose **Browse Recovery Copies** and open the
+   desired copy. The recovered image opens in its own unsaved tab; the source
+   file path is not inherited.
+3. Inspect the restored image, then use **File → Save As** to name a new working
+   file. Recovery only captures committed revisions and keeps a limited number
+   of copies. It does not preserve pending previews, undo history, selection
+   state, or existing timelapse frames.
+
+See [recovery limits and retention](../RECOVERY.md). Keep normal saves even with
+recovery enabled.
+
+## Connect a local assistant
+
+This is optional. No assistant is needed to paint, process images, or export.
+Only connect clients you trust to edit files locally under your account.
+
+1. Open a **scratch** image in the desktop app and leave the target tab active.
+   Turn on **Automation → Enable local MCP control**. It is off by default.
+2. Point the client's MCP setting to **the bridge executable**, not the editor.
+   Use its absolute path inside the extracted package. Pass the editor PID as
+   `--pid 12345` with your actual process ID.
+
+   | Platform | Bridge inside the package |
+   | --- | --- |
+   | Windows | `mcp/GMPDT.Mcp.exe` |
+   | Linux | `mcp/GMPDT.Mcp` |
+
+3. Start with **get_state** to confirm the active document, then ask for a preview.
+   Try: “On this scratch image, add a transparent layer, make a gradient from
+   teal to indigo, show the committed preview, and ask before writing any files.”
+4. For a saved output, supply an explicit local path you own, and use a new
+   filename. Use ORA to keep layers or PNG for a rendered image.
+5. Turn off local control when you finish. Don't assume closing a client
+   automatically turns it off in the editor.
+
+The assistant preview is the **committed** image, not a live preview with pending
+drag handles. See [MCP setup and command reference](../MCP.md) for PID
+selection, example configuration, and desktop/automation differences.
+Install an effect plug-in only when you trust its code. Developing plug-ins is
+covered separately in the [plug-in SDK guide](../PAINTCLONE-PLUGIN-SDK.md).
+
+## When a tool is missing or input feels wrong
+
+| Symptom | Check |
+| --- | --- |
+| The menu from this guide isn't there | Verify that you're using a current `illustration-tools` build, not the earlier stable release or WinForms version. |
+| The Windows executable closes immediately | Extract the entire ZIP, then check that the x64 .NET 10 Runtime is available. |
+| Linux says it cannot open a display | Launch from a terminal in the graphical session, not a plain remote shell. Try the opt-in native Wayland launcher only from a Wayland session. |
+| Tablet strokes all look the same | Check **Edit → Pen Pressure**, the per-brush override, and the backend. On Linux try the default X11/XWayland launcher first. Brush Lab's test pad can check how a preset responds without relying on physical pen events. |
+| A layer change doesn't show up | Confirm which tab and layer are active. Check visibility, opacity, mask, clipping, selection and Solo Active Layer. |
+| A layer appears while editing but disappears from the PNG | Check the layer's **Draft** flag. Drafts are deliberately excluded from rendered output. |
+| An effect or shape disappears after closing its controls | Use its own **OK**, checkmark, or **Enter** to commit rather than cancel. |
