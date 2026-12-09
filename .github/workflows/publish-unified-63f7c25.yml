@@ -34,14 +34,15 @@ jobs:
           mkdir win-x64 linux-x64 assets
           gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-win-x64-$RELEASE_SHA" --dir win-x64
           gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-linux-x64-$RELEASE_SHA" --dir linux-x64
+          gh api "$base/git/trees/$RELEASE_SHA?recursive=1" > git-tree.json
           python3 - <<'PY'
-          import hashlib, os, tarfile, zipfile
+          import hashlib, json, os, tarfile, zipfile
           from pathlib import Path
           sha=os.environ['RELEASE_SHA']
           assets=Path('assets')
           def digest(path):
               with path.open('rb') as handle: return hashlib.file_digest(handle,'sha256').hexdigest()
-          for rid,ext in [('win-x64','.zip'),('linux-x64','.tar.gz')]:
+          for rid,ext in [('linux-x64','.tar.gz'),('win-x64','.zip')]:
               folder=Path(rid)
               binary='GMPDT-'+rid+ext
               sums='GMPDT-'+rid+'-SHA256SUMS.txt'
@@ -63,14 +64,21 @@ jobs:
                       assert t.getmember('GMPDT/GMPDT').mode & 0o111
                       assert t.getmember('GMPDT/mcp/GMPDT.Mcp').mode & 0o111
               (folder/binary).rename(assets/binary)
-              if (assets/source).exists():
-                  # Git for Windows and Linux can use different ZIP compression
-                  # while representing identical source members and commit.
-                  with zipfile.ZipFile(assets/source) as a, zipfile.ZipFile(folder/source) as b:
-                      assert sorted(a.namelist())==sorted(b.namelist())
-                      for name in a.namelist():
-                          assert a.read(name)==b.read(name), f'Source member differs: {name}'
-              else: (folder/source).rename(assets/source)
+              if rid=='linux-x64':
+                  (folder/source).rename(assets/source)
+          # The Linux source is canonical. Verify every member against Git
+          # rather than sharing Git-for-Windows checkout newline conversions.
+          tree=json.loads(Path('git-tree.json').read_text())
+          assert tree['truncated'] is False
+          blobs={entry['path']:entry['sha'] for entry in tree['tree'] if entry['type']=='blob'}
+          with zipfile.ZipFile(assets/'GMPDT-source.zip') as z:
+              members={n.removeprefix('GMPDT-source/'):n for n in z.namelist() if not n.endswith('/')}
+              assert all(n.startswith('GMPDT-source/') for n in members.values())
+              assert members.keys()==blobs.keys(), 'Source file inventory differs from Git'
+              for path,member in members.items():
+                  data=z.read(member)
+                  header=f'blob {len(data)}'.encode()+bytes([0])
+                  assert hashlib.sha1(header+data).hexdigest()==blobs[path], f'Source blob differs from Git: {path}'
           (assets/'SHA256SUMS.txt').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(assets.iterdir())),encoding='ascii')
           PY
           (cd assets; sha256sum --check SHA256SUMS.txt)
