@@ -13,12 +13,15 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
-        private sealed class PendingShape(Document document, PaintTool tool, SD.PointF start, bool reverse)
+        private sealed class PendingShape(Document document, PaintTool tool, SD.PointF start, bool reverse,
+            bool vector, bool existing)
         {
             public Document Document { get; } = document;
             public Layer Layer { get; } = document.Active;
             public SD.PointF[] Points { get; } = { start, start, start, start };
             public PaintTool Tool { get; } = tool;
+            public bool Vector { get; } = vector;
+            public bool Existing { get; } = existing;
             public bool IsLine => Tool == PaintTool.Line;
             public bool IsFreeform => Tool == PaintTool.FreeformShape;
             public List<SD.PointF> FreeformPoints { get; } = tool == PaintTool.FreeformShape ? new() { start } : null;
@@ -81,7 +84,7 @@ namespace PaintClone
             _ => -1,
         };
         private bool HasCanvasDraft => gradient != null || shapeDraft != null || placement != null ||
-            selectionTransform != null || HasTextDraft;
+            selectionTransform != null || HasTextDraft || HasWarp;
         private static readonly PaintTool[] ShapeTools = new[] { PaintTool.Line, PaintTool.Rectangle,
             PaintTool.RoundedRectangle, PaintTool.Ellipse }.Concat(Enumerable.Range((int)PaintTool.FreeformShape,
                 (int)PaintTool.Heart - (int)PaintTool.FreeformShape + 1).Select(value => (PaintTool)value)).ToArray();
@@ -105,6 +108,7 @@ namespace PaintClone
             FinishPlacement();
             FinishSelectionTransform();
             FinishTextDraft();
+            FinishWarp();
         }
 
         private void CancelCanvasDraft()
@@ -114,6 +118,7 @@ namespace PaintClone
             CancelPlacement();
             CancelSelectionTransform();
             CancelTextDraft();
+            CancelWarp();
         }
 
         private void BeginShape(PointerPressedEventArgs e, SD.PointF at, bool rightButton)
@@ -136,7 +141,7 @@ namespace PaintClone
                 if (shapeDraft.Handle < 0 && !bounds.Contains(at)) FinishShape();
             }
 
-            shapeDraft ??= new PendingShape(doc, tool, at, rightButton);
+            shapeDraft ??= new PendingShape(doc, tool, at, rightButton, VectorLayersEnabled, existing: false);
             shapeDraft.Last = at;
             shapeDraft.Pointer = e.Pointer;
             shapeDraft.ReleaseButton = rightButton ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
@@ -254,17 +259,37 @@ namespace PaintClone
             }
 
             var preview = current.Preview;
+
+            // An editable shape that will land on a dedicated layer must preview above the
+            // active layer, exactly like ShapeCanvasEdit.CompositeOnNewLayer in WinForms.
+            if (current.Vector && !current.Existing)
+            {
+                using var overlay = Px.Make(preview.Size.Width, preview.Size.Height);
+                using (var graphics = SD.Graphics.FromImage(overlay))
+                {
+                    using var mapping = ApplyPreviewTransform(graphics, preview);
+                    DrawShape(graphics, current);
+                }
+                int index = preview.ActiveIndex + 1;
+                preview.Layers.Insert(index, new Layer(overlay, ToolNames[(int)current.Tool]));
+                try
+                {
+                    using var frame = Document.Compose(preview.Layers, preview.Size.Width, preview.Size.Height);
+                    view.SetEditFrame(frame, preview.Bounds);
+                }
+                finally { preview.Layers.RemoveAt(index); }
+                return;
+            }
+
             var active = preview.Layers[preview.ActiveIndex];
-            using var painted = Px.Clone(active.Bmp);
+            // Reopened vector layers replace their pixels; raster shapes paint over the source.
+            using var painted = current.Vector ? Px.Make(preview.Size.Width, preview.Size.Height) : Px.Clone(active.Bmp);
             using (var graphics = SD.Graphics.FromImage(painted))
             {
-                float sx = (float)preview.Size.Width / preview.Bounds.Width;
-                float sy = (float)preview.Size.Height / preview.Bounds.Height;
-                using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -preview.Bounds.X * sx, -preview.Bounds.Y * sy);
-                graphics.Transform = mapping;
+                using var mapping = ApplyPreviewTransform(graphics, preview);
                 DrawShape(graphics, current);
             }
-            if (preview.Mask != null)
+            if (preview.Mask != null && !current.Vector)
             {
                 var before = Px.Get(active.Bmp);
                 var after = Px.Get(painted);
@@ -285,12 +310,26 @@ namespace PaintClone
             }
         }
 
+        private static SD2D.Matrix ApplyPreviewTransform(SD.Graphics graphics, ShapePreview preview)
+        {
+            float sx = (float)preview.Size.Width / preview.Bounds.Width;
+            float sy = (float)preview.Size.Height / preview.Bounds.Height;
+            var mapping = new SD2D.Matrix(sx, 0, 0, sy, -preview.Bounds.X * sx, -preview.Bounds.Y * sy);
+            graphics.Transform = mapping;
+            return mapping;
+        }
+
         private void FinishShape()
         {
             var current = shapeDraft;
             if (current == null) return;
             CancelShape();
             if (doc != current.Document || doc.Active != current.Layer || !current.HasContent) return;
+            if (current.Vector)
+            {
+                CommitVectorShape(current);
+                return;
+            }
             var before = doc.HasSel ? Px.Get(current.Layer.Bmp) : null;
             using (var graphics = SD.Graphics.FromImage(current.Layer.Bmp)) DrawShape(graphics, current);
             if (before != null) doc.ClipRestore(before, new SD.Rectangle(0, 0, doc.W, doc.H));

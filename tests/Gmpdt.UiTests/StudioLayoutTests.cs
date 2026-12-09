@@ -80,7 +80,8 @@ public class StudioLayoutTests
 
         var studioMenu = s.Menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");
-        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout" },
+        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout", "Local Artwork Gallery", "Create Comic Page",
+            "Export Open Tabs as Comic Pages", "Toggle Manuscript Guides" },
             studioMenu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
 
         var showTools = s.Item("Show Tools");

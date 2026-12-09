@@ -252,6 +252,22 @@ namespace PaintClone
             studio.Items.Add(new Separator());
             studio.Items.Add(wideCanvas);
             studio.Items.Add(studioRestoreLayoutMenu);
+            studio.Items.Add(new Separator());
+            var artwork = new MenuItem { Header = "Local Artwork _Gallery…" };
+            AutomationProperties.SetName(artwork, "Local Artwork Gallery");
+            artwork.Click += OnBrowseArtwork;
+            studio.Items.Add(artwork);
+            AddStudioCommand("Create _Comic Page…", "Create Comic Page", OnCreateComicPage);
+            AddStudioCommand("Export Open Tabs as Comic _Pages…", "Export Open Tabs as Comic Pages", OnExportComicPages);
+            AddStudioCommand("Toggle _Manuscript Guides", "Toggle Manuscript Guides", OnToggleManuscriptGuides);
+
+            void AddStudioCommand(string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
+            {
+                var item = new MenuItem { Header = header };
+                AutomationProperties.SetName(item, name);
+                item.Click += handler;
+                studio.Items.Add(item);
+            }
 
             // Place Studio directly before Help, matching the WinForms top-level order.
             int insertIndex = items.Count;

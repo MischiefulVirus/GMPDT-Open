@@ -6,12 +6,12 @@
         Width="1390" Height="880"
         MinWidth="840" MinHeight="620"
         WindowStartupLocation="CenterScreen"
-        Background="#000000" Foreground="#F2F2F2" FontSize="12">
+        Background="{DynamicResource GmpdtThemeWindow}" Foreground="{DynamicResource GmpdtThemeText}" FontSize="12">
   <Window.Styles>
     <Style Selector="TextBlock.workspaceHeader">
       <Setter Property="Height" Value="29" />
       <Setter Property="Padding" Value="9,6,0,0" />
-      <Setter Property="Background" Value="#1D1D1D" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
       <Setter Property="FontWeight" Value="Bold" />
     </Style>
     <Style Selector="Button.workspaceAction">
@@ -25,14 +25,14 @@
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Button.workspaceAction:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#1D1D1D" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeRaised}" />
     </Style>
     <Style Selector="Button.workspaceAction:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#303030" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
     </Style>
     <Style Selector="Border.documentTab.selected">
-      <Setter Property="Background" Value="#303030" />
-      <Setter Property="BorderBrush" Value="#DADADA" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GmpdtThemeAccent}" />
     </Style>
     <Style Selector="ToggleButton.brushOption">
       <Setter Property="Width" Value="29" />
@@ -43,10 +43,10 @@
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="ToggleButton.brushOption:checked /template/ ContentPresenter">
-      <Setter Property="Background" Value="#303030" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
     </Style>
     <Style Selector="ListBox.workspaceList">
-      <Setter Property="Background" Value="#000000" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeWindow}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="0" />
     </Style>
@@ -55,8 +55,8 @@
       <Setter Property="Padding" Value="8,0" />
     </Style>
     <Style Selector="ListBox.workspaceList ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="#303030" />
-      <Setter Property="Foreground" Value="#F2F2F2" />
+      <Setter Property="Background" Value="{DynamicResource GmpdtThemeSelection}" />
+      <Setter Property="Foreground" Value="{DynamicResource GmpdtThemeText}" />
     </Style>
     <Style Selector="ListBox#ToolBox ListBoxItem">
       <Setter Property="Width" Value="36" />
@@ -74,16 +74,16 @@
                  Value="{TemplateBinding Value, Mode=TwoWay}">
             <Track.DecreaseButton>
               <RepeatButton x:Name="PART_DecreaseButton" Height="3" VerticalAlignment="Center"
-                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="#DADADA" />
+                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="{DynamicResource GmpdtThemeAccent}" />
             </Track.DecreaseButton>
             <Track.IncreaseButton>
               <RepeatButton x:Name="PART_IncreaseButton" Height="3" VerticalAlignment="Center"
-                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="#363636" />
+                            HorizontalAlignment="Stretch" Padding="0" CornerRadius="0" Background="{DynamicResource GmpdtThemeBorder}" />
             </Track.IncreaseButton>
             <Track.Thumb>
               <Thumb Width="8" Height="10" VerticalAlignment="Center">
                 <Thumb.Template>
-                  <ControlTemplate><Ellipse Fill="#DADADA" /></ControlTemplate>
+                  <ControlTemplate><Ellipse Fill="{DynamicResource GmpdtThemeAccent}" /></ControlTemplate>
                 </Thumb.Template>
               </Thumb>
             </Track.Thumb>
@@ -93,7 +93,7 @@
     </Style>
   </Window.Styles>
   <DockPanel>
-    <Menu DockPanel.Dock="Top" Background="#000000" Padding="6,2">
+    <Menu DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" Padding="6,2">
       <MenuItem Header="_File">
         <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />
@@ -142,6 +142,7 @@
         <MenuItem x:Name="WorkspacePanelsMenu" Header="Show _Workspace Panels" InputGesture="F6"
                   ToggleType="CheckBox" IsChecked="True" Click="OnToggleWorkspacePanels" />
         <MenuItem Header="Open _Reference Image…" Click="OnOpenReferenceImage" />
+        <MenuItem Header="_Theme…" Click="OnEditEditorTheme" />
         <MenuItem Header="_Drawing ruler">
           <MenuItem Header="_Configure Ruler…" Click="OnConfigureRuler" />
           <MenuItem Header="_Set Ruler Anchor on Canvas" Click="OnSelectRulerAnchor" />
@@ -178,13 +179,25 @@
           <MenuItem Header="_Add Adjustment Layer…" Click="OnAddAdjustmentLayer" />
           <MenuItem Header="_Edit Adjustment Layer…" Click="OnEditAdjustmentLayer" />
           <MenuItem Header="Edit _Text Layer…" Click="OnEditTextLayer" />
+          <MenuItem Header="Edit _Vector Layer…" Click="OnEditVectorLayer" />
           <MenuItem Header="_Set Editable Effect on Layer…" Click="OnSetEditableLayerEffect" />
           <MenuItem Header="_Remove Editable Layer Effect" Click="OnRemoveEditableLayerEffect" />
           <MenuItem Header="Toggle _Clip to Layer Below" Click="OnToggleClipping" />
           <MenuItem Header="Toggle _Alpha Lock" Click="OnToggleAlphaLock" />
+          <MenuItem Header="_Folder from Layer and Layer Below…" Click="OnCreateLayerFolder" />
+          <MenuItem Header="_Offset Folder…" Click="OnOffsetLayerFolder" />
+          <MenuItem Header="_Ungroup Folder" Click="OnUngroupLayerFolder" />
+          <MenuItem Header="Move Folder _Up" Click="OnMoveLayerFolderUp" />
+          <MenuItem Header="Move Folder _Down" Click="OnMoveLayerFolderDown" />
+          <MenuItem Header="Toggle Folder _Visibility" Click="OnToggleFolderVisibility" />
           <MenuItem Header="Rasteri_ze Active Layer" Click="OnRasterizeActiveLayer" />
+          <MenuItem Header="Export _Active Layer as PNG…" Click="OnExportActiveLayer" />
+          <MenuItem Header="Export A_ll Layers as PNG…" Click="OnExportAllLayers" />
+          <MenuItem Header="Add _Screentone Layer…" Click="OnAddScreentoneLayer" />
           <MenuItem Header="_Pick Layer from Canvas" Click="OnPickLayerTool" />
         </MenuItem>
+        <MenuItem Header="_Mesh Warp" Click="OnMeshWarp" />
+        <MenuItem Header="_Perspective Warp" Click="OnPerspectiveWarp" />
       </MenuItem>
       <MenuItem x:Name="AdjustMenu" Header="_Adjustments" />
       <MenuItem x:Name="EffectsMenu" Header="Effe_cts">
@@ -197,32 +210,32 @@
       </MenuItem>
     </Menu>
 
-    <Border DockPanel.Dock="Top" Background="#101010" Height="33" Padding="5,0"
-            BorderBrush="#363636" BorderThickness="0,0,0,1">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" Height="33" Padding="5,0"
+            BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
       <StackPanel x:Name="ActionStrip" Orientation="Horizontal" VerticalAlignment="Center">
         <Button Classes="workspaceAction" Tag="New" Click="OnNew" />
         <Button Classes="workspaceAction" Tag="Open" Click="OnOpen" />
         <Button Classes="workspaceAction" Tag="Save" Click="OnSave" />
-        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
         <Button Classes="workspaceAction" Tag="Cut" Click="OnCut" />
         <Button Classes="workspaceAction" Tag="Copy" Click="OnCopy" />
         <Button Classes="workspaceAction" Tag="Paste" Click="OnPaste" />
-        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
         <Button Classes="workspaceAction" Tag="Crop to Selection" Click="OnCropSelection" />
         <Button Classes="workspaceAction" Tag="Deselect" Click="OnDeselect" />
-        <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+        <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
         <Button x:Name="UndoAction" Classes="workspaceAction" Tag="Undo" Click="OnUndo" />
         <Button x:Name="RedoAction" Classes="workspaceAction" Tag="Redo" Click="OnRedo" />
       </StackPanel>
     </Border>
 
-    <Border DockPanel.Dock="Top" Background="#101010" Height="33" Padding="8,0"
-            BorderBrush="#363636" BorderThickness="0,0,0,1">
-      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" MinHeight="33" Padding="8,2"
+            BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
+      <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center">
         <Image x:Name="CurrentToolIcon" Width="20" Height="20" />
         <TextBlock x:Name="CurrentTool" FontWeight="Bold" VerticalAlignment="Center" />
         <StackPanel x:Name="GradientOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <ComboBox x:Name="GradientMode" Width="108" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     SelectionChanged="OnGradientModeChanged" AutomationProperties.Name="Gradient mode">
             <ComboBoxItem Content="Linear" />
@@ -232,7 +245,7 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="ToleranceOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock Text="Tolerance:" VerticalAlignment="Center" />
           <NumericUpDown x:Name="Tolerance" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
                          Minimum="0" Maximum="100" Value="50" Increment="1" FormatString="0"
@@ -245,7 +258,7 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="SelectionModeOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock Text="Mode:" VerticalAlignment="Center" />
           <ComboBox x:Name="SelectionMode" Width="100" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     AutomationProperties.Name="Selection mode">
@@ -257,7 +270,7 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="SamplingOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <ComboBox x:Name="SamplingMode" Width="110" MinHeight="26" Height="28" Padding="6,2" SelectedIndex="0"
                     AutomationProperties.Name="Sampling">
             <ComboBoxItem Content="Layer sampling" />
@@ -265,7 +278,7 @@
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="BrushOptions" Orientation="Horizontal" Spacing="2">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock x:Name="BrushWidthLabel" Text="Brush size" VerticalAlignment="Center" />
           <NumericUpDown x:Name="BrushSize" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
                          Minimum="0.25" Maximum="500" Value="4" Increment="1" FormatString="0.00"
@@ -276,7 +289,7 @@
             <Grid Width="20" Height="20">
               <Path Data="M2,15 L6,15 L6,11 L10,11 L10,7 L14,7 L14,3 L18,3"
                     Stroke="#C2B1FF" StrokeThickness="1.35" />
-              <Path Data="M2,17 L17,2" Stroke="#DADADA" StrokeThickness="1.6" />
+              <Path Data="M2,17 L17,2" Stroke="{DynamicResource GmpdtThemeAccent}" StrokeThickness="1.6" />
             </Grid>
           </ToggleButton>
           <ToggleButton x:Name="BrushSmoothing" Classes="brushOption" IsChecked="True" Click="OnBrushSmoothingClick"
@@ -323,6 +336,9 @@
             <ComboBoxItem Content="Dash dot" />
             <ComboBoxItem Content="Dash dot dot" />
           </ComboBox>
+          <ToggleButton x:Name="VectorLayerToggle" Height="28" MinHeight="26" Padding="6,2"
+                        Content="Vector layer" ToolTip.Tip="Draw editable vector shape layers"
+                        AutomationProperties.Name="Vector layer" />
         </StackPanel>
         <StackPanel x:Name="CanvasEditActions" IsVisible="False" Orientation="Horizontal" Spacing="2">
           <ComboBox x:Name="PlacementSampling" Width="112" MinHeight="26" Height="28" Padding="6,2"
@@ -343,16 +359,16 @@
           <Button x:Name="CancelEditAction" Classes="workspaceAction" Width="26" Tag="Cancel" IsEnabled="False" Click="OnCancelEdit" />
         </StackPanel>
         <StackPanel x:Name="PaintOpacityOptions" Orientation="Horizontal" Spacing="6">
-          <Separator Width="1" Height="20" Margin="4,0" Background="#363636" />
+          <Separator Width="1" Height="20" Margin="4,0" Background="{DynamicResource GmpdtThemeBorder}" />
           <TextBlock Text="Opacity" VerticalAlignment="Center" />
           <Slider x:Name="OpacitySlider" Classes="workspaceSlider" Width="94" Height="22" Minimum="1" Maximum="100" Value="100" ValueChanged="OnOpacityChanged" VerticalAlignment="Center" />
           <TextBlock x:Name="OpacityLabel" Width="38" Text="100%" VerticalAlignment="Center" />
         </StackPanel>
-      </StackPanel>
+      </WrapPanel>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Background="#000000" Height="27" Padding="8,0,5,0"
-            BorderBrush="#363636" BorderThickness="0,1,0,0">
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeWindow}" Height="27" Padding="8,0,5,0"
+            BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="*,Auto,86,88,54,30,30,94,30">
         <TextBlock x:Name="StatusLeft" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         <TextBlock x:Name="StatusSelection" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0" />
@@ -375,9 +391,9 @@
         <ColumnDefinition Width="5" />
         <ColumnDefinition Width="276" MinWidth="260" MaxWidth="520" />
       </Grid.ColumnDefinitions>
-      <DockPanel Background="#101010" x:Name="ToolsPanel">
+      <DockPanel Background="{DynamicResource GmpdtThemeSurface}" x:Name="ToolsPanel">
         <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Tools" />
-        <ListBox x:Name="ToolBox" Classes="workspaceList" Background="#101010" Padding="7,5,0,0"
+        <ListBox x:Name="ToolBox" Classes="workspaceList" Background="{DynamicResource GmpdtThemeSurface}" Padding="7,5,0,0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  AutomationProperties.Name="Tools" SelectionChanged="OnToolChanged">
           <ListBox.ItemsPanel>
@@ -386,28 +402,28 @@
         </ListBox>
       </DockPanel>
 
-      <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#363636" />
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{DynamicResource GmpdtThemeBorder}" />
 
       <DockPanel Grid.Column="2">
-        <Border DockPanel.Dock="Top" Height="54" Background="#000000"
-                BorderBrush="#363636" BorderThickness="0,0,0,1">
+        <Border DockPanel.Dock="Top" Height="54" Background="{DynamicResource GmpdtThemeWindow}"
+                BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
           <Grid x:Name="DocumentTabStrip" ColumnDefinitions="*,Auto" SizeChanged="OnDocumentTabStripSizeChanged">
             <Panel ClipToBounds="True">
-              <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="#AAAAAA"
+              <TextBlock x:Name="EmptyDocumentStrip" Text="No image open" Foreground="{DynamicResource GmpdtThemeMuted}"
                          Margin="8,0" VerticalAlignment="Center" />
               <StackPanel x:Name="DocumentTabs" Orientation="Horizontal" Margin="8,0" Spacing="6" />
             </Panel>
             <Button x:Name="DocumentOverflow" Grid.Column="1" Classes="workspaceAction" Width="24" Height="42"
                     IsVisible="False" VerticalAlignment="Center" ToolTip.Tip="More documents"
                     AutomationProperties.Name="More documents">
-              <Path Width="14" Height="14" Data="M2,4 L12,4 M3,7 L7,11 L11,7" Stroke="#F2F2F2" StrokeThickness="1.2" />
+              <Path Width="14" Height="14" Data="M2,4 L12,4 M3,7 L7,11 L11,7" Stroke="{DynamicResource GmpdtThemeText}" StrokeThickness="1.2" />
             </Button>
           </Grid>
         </Border>
-        <DockPanel DockPanel.Dock="Left" x:Name="BrushPane" Width="220" Background="#101010"
+        <DockPanel DockPanel.Dock="Left" x:Name="BrushPane" Width="220" Background="{DynamicResource GmpdtThemeSurface}"
                    IsVisible="False" AutomationProperties.Name="Brush browser">
           <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Brushes" />
-          <Border DockPanel.Dock="Top" Background="#000000" BorderBrush="#9A9A9A"
+          <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" BorderBrush="#9A9A9A"
                   BorderThickness="1" Margin="2,0,6,0" Padding="8,3">
             <TextBlock Text="Digital illustration" FontSize="11" />
           </Border>
@@ -418,12 +434,12 @@
                    ScrollViewer.VerticalScrollBarVisibility="Auto"
                    AutomationProperties.Name="Brush presets" SelectionChanged="OnBrushPresetSelectionChanged" />
         </DockPanel>
-        <local:DocumentView x:Name="View" />
+        <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
       </DockPanel>
 
-      <GridSplitter Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="#363636" />
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{DynamicResource GmpdtThemeBorder}" />
 
-      <Grid Grid.Column="4" Background="#101010" x:Name="InspectorPanel">
+      <Grid Grid.Column="4" Background="{DynamicResource GmpdtThemeSurface}" x:Name="InspectorPanel">
         <Grid.RowDefinitions>
           <RowDefinition Height="1.5*" MinHeight="75" MaxHeight="152" />
           <RowDefinition Height="3*" MinHeight="145" />
@@ -436,7 +452,7 @@
         </DockPanel>
         <DockPanel Grid.Row="1">
           <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Layers" />
-          <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="#101010" Margin="5,0">
+          <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeSurface}" Margin="5,0">
             <StackPanel Orientation="Horizontal" Height="33">
               <Button Classes="workspaceAction" Tag="Add New Layer" Click="OnAddLayer" />
               <Button Classes="workspaceAction" Tag="Delete Layer" Click="OnDeleteLayer" />
@@ -460,12 +476,12 @@
               <DataTemplate>
                 <Grid Height="49" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">
                   <Image Width="18" Height="18" Source="{Binding Eye}" Opacity="{Binding EyeOpacity}" />
-                  <Border Grid.Column="1" Height="39" BorderBrush="#363636" BorderThickness="1" Background="#3C3C3C">
+                  <Border Grid.Column="1" Height="39" BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1" Background="#3C3C3C">
                     <Image Source="{Binding Preview}" Stretch="Uniform" />
                   </Border>
                   <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Properties}" Foreground="#AAAAAA" FontSize="11" />
+                    <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11" />
                   </StackPanel>
                 </Grid>
               </DataTemplate>
@@ -491,14 +507,14 @@
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                   <TextBlock Text="Hex" VerticalAlignment="Center" />
                   <TextBox x:Name="PrimaryHex" Grid.Column="1" MaxLength="7" MinHeight="25" Padding="5,3"
-                           Background="#000000" KeyDown="OnPrimaryHexKeyDown" LostFocus="OnPrimaryHexLostFocus"
+                           Background="{DynamicResource GmpdtThemeWindow}" KeyDown="OnPrimaryHexKeyDown" LostFocus="OnPrimaryHexLostFocus"
                            AutomationProperties.Name="Primary hex color" />
                 </Grid>
               </StackPanel>
             </Grid>
             <StackPanel Orientation="Horizontal" Spacing="6" Height="25">
               <Image x:Name="PaletteIcon" Width="20" Height="20" />
-              <TextBlock Text="Default" VerticalAlignment="Center" Foreground="#AAAAAA" />
+              <TextBlock Text="Default" VerticalAlignment="Center" Foreground="{DynamicResource GmpdtThemeMuted}" />
             </StackPanel>
             <UniformGrid x:Name="PaletteGrid" Columns="12" Rows="4" Height="83" />
           </StackPanel>

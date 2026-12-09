@@ -243,7 +243,15 @@ namespace PaintClone
 
         private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview);
 
-        private LayerRow CreateLayerRow(Layer layer) => new(layer.Name, $"{layer.Blend} · {layer.Opacity:P0}",
+        private static string LayerCaption(Layer layer)
+        {
+            var state = layer.Settings;
+            string marks = (state.Clipped ? "↳ " : "") + (state.AlphaLock ? "α " : "") +
+                (state.Text != null ? "T " : state.Adjustment != null ? "ƒ " : "");
+            return (state.FolderName == null ? "" : state.FolderName + " › ") + marks + layer.Name;
+        }
+
+        private LayerRow CreateLayerRow(Layer layer) => new(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}",
             workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
             layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
 

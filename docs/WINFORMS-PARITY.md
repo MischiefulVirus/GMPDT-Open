@@ -44,6 +44,19 @@ take precedence. The ledger below retains its original baseline for comparison.
   rasterizing use the shared engine. Changes apply on confirmation and are undoable; the layer
   effect and adjustment dialogs intentionally do not preview the canvas, matching WinForms.
 
+- **Canvas and layer additions:** Mesh Warp and Perspective Warp use the shared original
+  geometry/rasterization source. Editable vector layers open existing shape metadata, preview
+  without changing committed pixels, and commit as one undo step. Folder operations, raw layer
+  PNG export, and selection-aware screentone are available from Illustration layers.
+- **Studio and theme:** Local Artwork Gallery browses a chosen folder; Comic Page creation,
+  manuscript guides, and ordered comic PNG export are available. Theme changes preview the main
+  window, panels and canvas surround, with Cancel restoring prior colors and Apply persisting.
+  Exact icon recoloring, native picker behavior, and operating system-specific typography still
+  require the side-by-side pass.
+- **Unified builds:** the same Avalonia project is built and tested by Windows/Linux CI. WinForms
+  remains the reference; the cross-platform workflow does not publish a release. See
+  [Avalonia packaging](AVALONIA-PACKAGING.md) for test build limits.
+
 ## Required handoff for each row
 
 Before implementation: record the Windows source and entry points; list the menu/toolbar

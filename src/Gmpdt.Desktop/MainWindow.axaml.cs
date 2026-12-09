@@ -83,8 +83,11 @@ namespace PaintClone
         public MainWindow()
         {
             InitializeComponent();
+            InitializeEditorTheme();
             view = this.FindControl<DocumentView>("View");
             view.RenderRulerGuide = DrawRulerGuide;
+            view.RenderWarpGuide = DrawWarpGuide;
+            view.RenderComicGuides = DrawComicGuides;
             InitializeBrushPane();
             InitializeTextTool();
             var shapePresets = this.FindControl<ComboBox>("ShapePreset");
@@ -120,6 +123,7 @@ namespace PaintClone
                 if (placement != null) RefreshPlacementPreview();
                 else if (selectionTransform != null) RefreshSelectionTransformPreview();
                 else if (HasTextDraft) RefreshTextDraft();
+                else if (HasWarp) RefreshWarpPreview();
                 else CancelCanvasDraft();
             };
 
@@ -430,7 +434,7 @@ namespace PaintClone
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
             {
-                if (placement == null && selectionTransform == null && !HasTextDraft) CancelCanvasDraft();
+                if (placement == null && selectionTransform == null && !HasTextDraft && !HasWarp) CancelCanvasDraft();
                 panning = true;
                 panStart = point;
                 panOriginX = view.PanX;
@@ -599,6 +603,7 @@ namespace PaintClone
                 if (selectionTransform != null) RefreshSelectionTransformPreview();
                 else if (placement != null) RefreshPlacementPreview();
                 else if (HasTextDraft) RefreshTextDraft();
+                else if (HasWarp) RefreshWarpPreview();
                 e.Handled = true;
                 return;
             }
@@ -692,7 +697,7 @@ namespace PaintClone
 
         private void OnViewWheel(object sender, PointerWheelEventArgs e)
         {
-            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null && !HasTextDraft)) return;
+            if (doc == null || (HasCanvasDraft && placement == null && selectionTransform == null && !HasTextDraft && !HasWarp)) return;
             var point = e.GetPosition(view);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -709,6 +714,7 @@ namespace PaintClone
             if (selectionTransform != null) RefreshSelectionTransformPreview();
             else if (placement != null) RefreshPlacementPreview();
             else if (HasTextDraft) RefreshTextDraft();
+            else if (HasWarp) RefreshWarpPreview();
             view.RefreshCursor();
             UpdateStatus();
             e.Handled = true;

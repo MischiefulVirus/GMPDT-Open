@@ -18,7 +18,16 @@ namespace PaintClone
     /// <summary>Zoomable, pannable canvas rendering the document composite.</summary>
     public sealed class DocumentView : Control
     {
-        private static readonly IBrush Backdrop = new SolidColorBrush(Color.Parse("#080808"));
+        public static readonly StyledProperty<IBrush> CanvasBackgroundProperty =
+            AvaloniaProperty.Register<DocumentView, IBrush>(nameof(CanvasBackground),
+                new SolidColorBrush(Color.Parse("#080808")));
+        static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty);
+
+        public IBrush CanvasBackground
+        {
+            get => GetValue(CanvasBackgroundProperty);
+            set => SetValue(CanvasBackgroundProperty, value);
+        }
         private static readonly IBrush CheckerLight = new SolidColorBrush(Color.Parse("#575757"));
         private static readonly IBrush CheckerDark = new SolidColorBrush(Color.Parse("#3C3C3C"));
         private static readonly IPen PixelGrid = new Pen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), 1);
@@ -85,6 +94,8 @@ namespace PaintClone
         internal SD.PointF? CloneSource { get; set; }
         internal Action<DrawingContext> RenderTextGuide { get; set; }
         internal Action<DrawingContext> RenderRulerGuide { get; set; }
+        internal Action<DrawingContext> RenderWarpGuide { get; set; }
+        internal Action<DrawingContext, Rect> RenderComicGuides { get; set; }
         private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
         public event Action FitCompleted;
 
@@ -262,7 +273,7 @@ namespace PaintClone
 
         public override void Render(DrawingContext context)
         {
-            context.FillRectangle(Backdrop, new Rect(Bounds.Size));
+            context.FillRectangle(CanvasBackground, new Rect(Bounds.Size));
             if (Document == null) return;
 
             if (fitPending && Bounds.Width > 4 && Bounds.Height > 4)
@@ -313,7 +324,9 @@ namespace PaintClone
                 DrawAnts(context, geometry);
             }
 
+            RenderComicGuides?.Invoke(context, imageRect);
             RenderRulerGuide?.Invoke(context);
+            RenderWarpGuide?.Invoke(context);
             MainWindow.RenderAreaPaintingPath(this, context);
             if (CloneSource is { } source)
             {
