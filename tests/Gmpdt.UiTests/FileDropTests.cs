@@ -83,11 +83,23 @@ public class FileDropTests
         return transfer;
     }
 
+    private static DataTransfer TransferWithString(string format, string value)
+    {
+        var transfer = new DataTransfer();
+        var item = new DataTransferItem();
+        item.Set(DataFormat.CreateStringPlatformFormat(format), value);
+        transfer.Add(item);
+        return transfer;
+    }
+
     private static Point CanvasCenter(MainWindow window, DocumentView canvas) =>
         canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), window)!.Value;
 
     private static string FileUri(string path) =>
         new UriBuilder { Scheme = Uri.UriSchemeFile, Path = path }.Uri.AbsoluteUri;
+
+    private static string FileUri(string path, string host) =>
+        new UriBuilder { Scheme = Uri.UriSchemeFile, Host = host, Path = path }.Uri.AbsoluteUri;
 
     [Fact]
     public void Drop_Filter_Accepts_Only_Supported_Local_Files()
@@ -184,6 +196,164 @@ public class FileDropTests
             File.Delete(local);
         }
     }
+
+    [Fact]
+    public void Drop_Uri_List_Accepts_Exact_Local_Hostname()
+    {
+        string local = Path.Combine(Path.GetTempPath(), "gmpdt host " + Guid.NewGuid().ToString("N") + ".png");
+        using (var bitmap = Px.Make(4, 4)) DocumentIo.Export(bitmap, local);
+        try
+        {
+            string text = "copy\r\n" + FileUri(local, Environment.MachineName) + "\r\n";
+
+            string[] paths = MainWindow.ParseDropUriList(text);
+
+            Assert.Equal(new[] { local }, paths);
+        }
+        finally
+        {
+            File.Delete(local);
+        }
+    }
+
+    [Fact]
+    public void Drop_Uri_List_Decodes_Percent_Escaped_Path()
+    {
+        string local = Path.Combine(
+            Path.GetTempPath(),
+            "gmpdt percent " + Guid.NewGuid().ToString("N") + " \u00fc with space.png");
+        using (var bitmap = Px.Make(4, 4)) DocumentIo.Export(bitmap, local);
+        try
+        {
+            string uri = FileUri(local);
+            Assert.Contains("%", uri);
+
+            Assert.Equal(new[] { local }, MainWindow.ParseDropUriList(uri));
+        }
+        finally
+        {
+            File.Delete(local);
+        }
+    }
+
+    [Fact]
+    public void Drop_Uri_List_Still_Rejects_Another_Host_When_This_Machine_Is_Local()
+    {
+        string remote = FileUri("/tmp/elsewhere.png", "remote-host.example");
+
+        string[] paths = MainWindow.ParseDropUriList(remote, out string error);
+
+        Assert.Empty(paths);
+        Assert.Equal("Only local files can be dropped here.", error);
+    }
+
+    [Fact]
+    public void Drop_Filter_Reports_Rejection_Reasons()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt reject " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string unsupported = Path.Combine(root, "notes.txt");
+        string missing = Path.Combine(root, "missing.png");
+        try
+        {
+            File.WriteAllText(unsupported, "not an image");
+
+            string[] accepted = MainWindow.FilterDroppedLocalFiles(new[]
+            {
+                unsupported,
+                missing,
+                root,
+                "https://example.com/image.png",
+                "",
+            }, out string[] reasons);
+
+            Assert.Empty(accepted);
+            Assert.Contains("unsupported", reasons);
+            Assert.Contains("not-found", reasons);
+            Assert.Contains("directory", reasons);
+            Assert.Contains("url", reasons);
+            Assert.Contains("empty", reasons);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Uri_List_As_Text_Opens_A_Tab()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        window.DropDestinationOverride = _ => Task.FromResult(MainWindow.FileDropNewImageTab);
+        var canvas = window.FindControl<DocumentView>("View");
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt text uri " + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var bitmap = Px.Make(7, 5)) DocumentIo.Export(bitmap, image);
+            var transfer = TransferWithString("text/uri-list", "copy\r\n" + FileUri(image) + "\r\n");
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => TabCount(window) == 2, "the text-shaped uri-list drop did not open a tab");
+            Assert.Equal(image, State(window).GetProperty("tabs")[1].GetProperty("path").GetString());
+        }
+        finally { File.Delete(image); }
+    }
+
+    [AvaloniaFact]
+    public async Task Gnome_Copied_Files_Bytes_Open_A_Tab()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        window.DropDestinationOverride = _ => Task.FromResult(MainWindow.FileDropNewImageTab);
+        var canvas = window.FindControl<DocumentView>("View");
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt gnome uri " + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var bitmap = Px.Make(7, 5)) DocumentIo.Export(bitmap, image);
+            byte[] bytes = Encoding.UTF8.GetBytes("copy\r\n" + FileUri(image) + "\r\n");
+            var transfer = TransferWithBytes("x-special/gnome-copied-files", bytes);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => TabCount(window) == 2, "the GNOME copied-files drop did not open a tab");
+            Assert.Equal(image, State(window).GetProperty("tabs")[1].GetProperty("path").GetString());
+        }
+        finally { File.Delete(image); }
+    }
+
+    [AvaloniaFact]
+    public async Task Host_Qualified_Uri_List_Drop_Opens_A_Tab()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        window.DropDestinationOverride = _ => Task.FromResult(MainWindow.FileDropNewImageTab);
+        var canvas = window.FindControl<DocumentView>("View");
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt host uri " + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var bitmap = Px.Make(7, 5)) DocumentIo.Export(bitmap, image);
+            byte[] bytes = Encoding.UTF8.GetBytes(FileUri(image, Environment.MachineName) + "\r\n");
+            var transfer = TransferWithBytes("text/uri-list", bytes);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => TabCount(window) == 2, "the host-qualified uri-list drop did not open a tab");
+            Assert.Equal(image, State(window).GetProperty("tabs")[1].GetProperty("path").GetString());
+        }
+        finally { File.Delete(image); }
+    }
+
 
     [AvaloniaFact]
     public void Enabling_Drop_Is_Idempotent_And_Allows_The_Window_And_Canvas()
@@ -470,6 +640,126 @@ public class FileDropTests
         Assert.Equal(0, reads);
         Assert.Equal(1, TabCount(window));
     }
+
+    [AvaloniaFact]
+    public async Task Drop_Trace_Is_Off_By_Default()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        window.DropDestinationOverride = _ => Task.FromResult(MainWindow.FileDropNewImageTab);
+        var canvas = window.FindControl<DocumentView>("View");
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt quiet trace " + Guid.NewGuid().ToString("N") + ".png");
+        var lines = new System.Collections.Generic.List<string>();
+        string previousEnv = Environment.GetEnvironmentVariable("GMPDT_DROP_TRACE");
+        var previousSink = MainWindow.DropTraceSink;
+        try
+        {
+            using (var bitmap = Px.Make(6, 4)) DocumentIo.Export(bitmap, image);
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", null);
+            MainWindow.DropTraceSink = lines.Add;
+            byte[] bytes = Encoding.UTF8.GetBytes(FileUri(image) + "\r\n");
+            var transfer = TransferWithBytes("text/uri-list", bytes);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => TabCount(window) == 2, "the quiet trace drop did not open a tab");
+            Assert.Empty(lines);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", previousEnv);
+            MainWindow.DropTraceSink = previousSink;
+            File.Delete(image);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Drop_Trace_Reports_Formats_And_Counts_Without_Content()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        window.DropDestinationOverride = _ => Task.FromResult(MainWindow.FileDropNewImageTab);
+        var canvas = window.FindControl<DocumentView>("View");
+        string marker = "gmpdt-secret-drop-" + Guid.NewGuid().ToString("N");
+        string image = Path.Combine(Path.GetTempPath(), marker + ".png");
+        var lines = new System.Collections.Generic.List<string>();
+        string previousEnv = Environment.GetEnvironmentVariable("GMPDT_DROP_TRACE");
+        var previousSink = MainWindow.DropTraceSink;
+        try
+        {
+            using (var bitmap = Px.Make(6, 4)) DocumentIo.Export(bitmap, image);
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", "1");
+            MainWindow.DropTraceSink = lines.Add;
+            byte[] bytes = Encoding.UTF8.GetBytes("copy\r\n" + FileUri(image) + "\r\n");
+            var transfer = TransferWithBytes("text/uri-list", bytes);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => TabCount(window) == 2, "the traced drop did not open a tab");
+
+            string trace = string.Join("\n", lines);
+            Assert.Contains("formats=", trace);
+            Assert.DoesNotContain("formats=(unavailable)", trace);
+            Assert.DoesNotContain("formats=(none)", trace);
+            Assert.Contains("candidates=1 accepted=1", trace);
+            Assert.DoesNotContain(marker, trace);
+            Assert.DoesNotContain(Path.GetTempPath(), trace);
+            Assert.False(trace.Contains("file:", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", previousEnv);
+            MainWindow.DropTraceSink = previousSink;
+            File.Delete(image);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Drop_Trace_Reports_Rejection_Reasons_Without_Paths()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt trace reject " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string unsupported = Path.Combine(root, "secret-notes.txt");
+        var lines = new System.Collections.Generic.List<string>();
+        string previousEnv = Environment.GetEnvironmentVariable("GMPDT_DROP_TRACE");
+        var previousSink = MainWindow.DropTraceSink;
+        try
+        {
+            File.WriteAllText(unsupported, "not an image");
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", "1");
+            MainWindow.DropTraceSink = lines.Add;
+            byte[] bytes = Encoding.UTF8.GetBytes(FileUri(unsupported) + "\r\n");
+            var transfer = TransferWithBytes("text/uri-list", bytes);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+            PumpFor(200);
+
+            string trace = string.Join("\n", lines);
+            Assert.Contains("candidates=1 accepted=0", trace);
+            Assert.Contains("rejected=unsupported:1", trace);
+            Assert.DoesNotContain("secret-notes", trace);
+            Assert.DoesNotContain(root, trace);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GMPDT_DROP_TRACE", previousEnv);
+            MainWindow.DropTraceSink = previousSink;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
 
     [AvaloniaFact]
     public async Task Dropped_Files_Without_A_Document_Open_In_New_Tabs_Without_A_Dialog()

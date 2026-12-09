@@ -26,6 +26,63 @@ namespace PaintClone
         internal const string FileDropDestinationLabel = FileDropNewImageTab;
 
         private const long MaxUriListBytes = 1024 * 1024;
+        private const string DropTraceVariable = "GMPDT_DROP_TRACE";
+
+        private static readonly string LocalMachineName = ReadLocalMachineName();
+
+        /// <summary>
+        /// Opt-in transport/validation diagnostics. Set GMPDT_DROP_TRACE=1 before launching to
+        /// print offered format names, returned value kinds, candidate counts and rejection
+        /// reasons to stderr. File names, paths, and URI contents are never emitted.
+        /// </summary>
+        internal static Action<string> DropTraceSink { get; set; }
+
+        private static bool DropTraceEnabled =>
+            string.Equals(Environment.GetEnvironmentVariable(DropTraceVariable), "1", StringComparison.Ordinal);
+
+        private static void DropTrace(string message)
+        {
+            if (!DropTraceEnabled) return;
+            string line = "GMPDT drop trace: " + message;
+            try
+            {
+                var sink = DropTraceSink;
+                if (sink != null) sink(line);
+                else Console.Error.WriteLine(line);
+            }
+            catch (Exception)
+            {
+                // Diagnostics must never change drop behavior.
+            }
+        }
+
+        private static string ReadLocalMachineName()
+        {
+            try { return Environment.MachineName; }
+            catch (Exception) { return null; }
+        }
+
+        private static string FormatIdentifier(DataFormat format) => format.Identifier switch
+        {
+            "File" or "Text" or "Bitmap" or "file" or "text" or "bitmap" or "text/uri-list" or
+            "text/plain" or "x-special/gnome-copied-files" or "application/vnd.portal.filetransfer" or
+            "application/vnd.portal.files" or "image/png" or "image/jpeg" => format.Identifier,
+            _ => "(other format)",
+        };
+
+        private static string DescribeOfferedFormats(IDataTransfer data)
+        {
+            try
+            {
+                var names = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var format in data.Formats) names.Add(FormatIdentifier(format));
+                return names.Count == 0 ? "(none)" : string.Join(",", names);
+            }
+            catch (Exception) { return "(unavailable)"; }
+        }
+
+        private static string DescribeValueType(object value) =>
+            value == null ? "null" : value.GetType().Name;
 
         // Desktop file managers advertise local files through the typed File format, the freedesktop
         // text/uri-list MIME type, or the GNOME copy/cut variant. Some backends expose the same MIME
@@ -170,7 +227,9 @@ namespace PaintClone
         private DropCapture CaptureDrop(IDataTransfer data, SD.PointF position)
         {
             var capture = new DropCapture { Position = position };
-            if (data == null) return capture;
+            if (data == null) { DropTrace("transfer=null"); return capture; }
+
+            if (DropTraceEnabled) DropTrace("formats=" + DescribeOfferedFormats(data));
 
             var paths = new List<string>();
             bool sawFileData = false;
@@ -181,20 +240,27 @@ namespace PaintClone
                 try
                 {
                     var files = data.TryGetFiles();
+                    DropTrace($"typed-file=present type={DescribeValueType(files)} count={(files == null ? 0 : files.Length)}");
                     if (files != null)
                     {
                         foreach (var file in files)
                         {
-                            string path = LocalPathFromStorageItem(file);
+                            string path = LocalPathFromStorageItem(file, out string outcome);
+                            DropTrace($"typed-file item type={DescribeValueType(file)} outcome={outcome}");
                             if (!string.IsNullOrEmpty(path)) paths.Add(path);
                         }
                     }
                 }
                 catch (Exception error)
                 {
+                    DropTrace("typed-file=threw");
                     capture.Failure = "Could not read the dropped file list.";
                     Trace.WriteLine($"Dropped file list could not be read: {error}");
                 }
+            }
+            else
+            {
+                DropTrace("typed-file=absent");
             }
 
             string uriList = TryReadText(data, UriListText, UriListBytes)
@@ -203,14 +269,24 @@ namespace PaintClone
             {
                 sawFileData = true;
                 string[] uriPaths = ParseDropUriList(uriList, out string uriError);
+                DropTrace($"uri-list=parsed candidates={uriPaths.Length}"
+                    + (string.IsNullOrEmpty(uriError) ? "" : " error=" + uriError));
                 paths.AddRange(uriPaths);
                 if (uriPaths.Length == 0 && !string.IsNullOrEmpty(uriError))
                     capture.Failure ??= uriError;
             }
+            else
+            {
+                DropTrace("uri-list=absent");
+            }
 
-            capture.Paths = FilterDroppedLocalFiles(paths);
+            capture.Paths = FilterDroppedLocalFiles(paths, out string[] rejections);
+            DropTrace($"candidates={paths.Count} accepted={capture.Paths.Length}");
+            if (rejections.Length > 0) DropTrace("rejected=" + SummarizeRejections(rejections));
             if (capture.Paths.Length == 0 && sawFileData)
-                capture.Failure ??= "The dropped location is not a supported local image file.";
+                capture.Failure ??= paths.Count == 0
+                    ? "The drag source did not provide a readable local file. Try the native Wayland backend or File → Open."
+                    : "The dropped location is not a supported local image file.";
 
             if (data.Contains(DataFormat.Bitmap))
             {
@@ -235,24 +311,80 @@ namespace PaintClone
             return capture;
         }
 
-        private static string LocalPathFromStorageItem(IStorageItem item)
+        private static string LocalPathFromStorageItem(IStorageItem item) =>
+            LocalPathFromStorageItem(item, out _);
+
+        /// <summary>
+        /// Resolves a dropped storage item to a local path. A non-local file URI (remote share) is
+        /// always rejected. When Path is null, virtual, or cannot be normalized, the storage
+        /// provider's own local-path view is used, but only when it is an absolute local path.
+        /// <paramref name="outcome"/> is a fixed vocabulary word suitable for diagnostics.
+        /// </summary>
+        private static string LocalPathFromStorageItem(IStorageItem item, out string outcome)
         {
-            if (item == null) return null;
+            outcome = "unavailable";
+            if (item == null) { outcome = "null-item"; return null; }
+
+            Uri uri = null;
+            try { uri = item.Path; }
+            catch (Exception) { outcome = "path-threw"; }
+
+            if (uri != null)
+            {
+                if (uri.IsFile)
+                {
+                    // Remote shares and other hosts are never opened, even if a provider offers
+                    // a local mirror, because that would silently import remote data.
+                    if (!IsLocalFileHost(uri))
+                    {
+                        outcome = "remote-host";
+                        return null;
+                    }
+                    try
+                    {
+                        string path = TryNormalizeLocalPath(LocalFileUriPath(uri));
+                        if (!string.IsNullOrEmpty(path)) { outcome = "local"; return path; }
+                        outcome = "path-unreadable";
+                    }
+                    catch (Exception) { outcome = "path-threw"; }
+                }
+                else
+                {
+                    outcome = "non-file-uri";
+                }
+            }
+            else if (outcome == "unavailable")
+            {
+                outcome = "path-null";
+            }
+
             try
             {
-                var uri = item.Path;
-                if (uri != null)
-                {
-                    // Remote downloads and web locations are never opened.
-                    if (!uri.IsFile) return null;
-                    if (uri.Host.Length != 0 && !uri.IsLoopback) return null;
-                }
-                return uri == null ? item.TryGetLocalPath() : LocalFileUriPath(uri);
+                string fallback = TryNormalizeLocalPath(item.TryGetLocalPath());
+                if (!string.IsNullOrEmpty(fallback)) { outcome = "local-fallback"; return fallback; }
             }
-            catch (Exception)
-            {
-                return null;
-            }
+            catch (Exception) { }
+
+            return null;
+        }
+
+        private static string TryNormalizeLocalPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            if (path.Contains("://", StringComparison.Ordinal)) return null;
+            try { return Path.IsPathRooted(path) ? path : null; }
+            catch (Exception) { return null; }
+        }
+
+        // Only an empty host, a loopback address, or this machine's exact hostname denotes a
+        // local file. No DNS lookup and no path guessing happens here.
+        private static bool IsLocalFileHost(Uri uri)
+        {
+            if (uri == null) return false;
+            if (uri.Host.Length == 0 || uri.IsLoopback) return true;
+            string machine = LocalMachineName;
+            return !string.IsNullOrEmpty(machine)
+                && uri.Host.Equals(machine, StringComparison.OrdinalIgnoreCase);
         }
 
         private static string TryReadText(IDataTransfer data, DataFormat<string> stringFormat, DataFormat<byte[]> bytesFormat)
@@ -262,19 +394,25 @@ namespace PaintClone
                 try
                 {
                     object raw = data.TryGetValue(stringFormat);
+                    DropTrace($"read {FormatIdentifier(stringFormat)} type={DescribeValueType(raw)}");
                     if (raw is string value && value.Length > 0) return value;
+                    // Some backends deliver the advertised text format as raw UTF-8 bytes.
+                    if (raw is byte[] bytes && bytes.Length > 0 && bytes.Length <= MaxUriListBytes)
+                        return Encoding.UTF8.GetString(bytes);
                 }
-                catch (Exception) { }
+                catch (Exception) { DropTrace($"read {FormatIdentifier(stringFormat)} threw"); }
             }
             if (data.Contains(bytesFormat))
             {
                 try
                 {
                     object raw = data.TryGetValue(bytesFormat);
+                    DropTrace($"read {FormatIdentifier(bytesFormat)} type={DescribeValueType(raw)}");
                     if (raw is byte[] bytes && bytes.Length > 0 && bytes.Length <= MaxUriListBytes)
                         return Encoding.UTF8.GetString(bytes);
+                    if (raw is string value && value.Length > 0) return value;
                 }
-                catch (Exception) { }
+                catch (Exception) { DropTrace($"read {FormatIdentifier(bytesFormat)} threw"); }
             }
             return null;
         }
@@ -314,7 +452,7 @@ namespace PaintClone
 
         /// <summary>
         /// Parses a freedesktop URI list. Only local file URIs are accepted; network schemes and
-        /// file URIs with a non-loopback host are rejected. The GNOME copy/cut operation line is
+        /// file URIs naming another host are rejected. The GNOME copy/cut operation line is
         /// ignored. Decode failures are surfaced through <paramref name="error"/> instead of being
         /// silently treated as an empty drop.
         /// </summary>
@@ -364,7 +502,7 @@ namespace PaintClone
                     sawRemote = true;
                     continue;
                 }
-                if (uri.Host.Length != 0 && !uri.IsLoopback)
+                if (!IsLocalFileHost(uri))
                 {
                     sawRemote = true;
                     continue;
@@ -389,8 +527,8 @@ namespace PaintClone
             return paths.ToArray();
         }
 
-        // System.Uri treats file://localhost/path as UNC on Linux too. Normalize only local
-        // loopback addresses to the no-host form before extracting the filesystem path.
+        // System.Uri treats file://localhost/path as UNC on Linux too. Normalize a local
+        // file URI to the no-host form before extracting the filesystem path.
         internal static string LocalFileUriPath(Uri uri) =>
             uri.Host.Length == 0 ? uri.LocalPath : new UriBuilder(uri) { Host = "", Port = -1 }.Uri.LocalPath;
 
@@ -405,35 +543,58 @@ namespace PaintClone
         /// directories, URL-like strings and unsupported extensions are all rejected here, so
         /// the drop lane cannot reach any other file intake path.
         /// </summary>
-        internal static string[] FilterDroppedLocalFiles(IEnumerable<string> paths)
+        internal static string[] FilterDroppedLocalFiles(IEnumerable<string> paths) =>
+            FilterDroppedLocalFiles(paths, out _);
+
+        internal static string[] FilterDroppedLocalFiles(IEnumerable<string> paths, out string[] rejectionReasons)
         {
-            if (paths == null) return Array.Empty<string>();
-
             var accepted = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string candidate in paths)
+            var rejected = new List<string>();
+
+            if (paths != null)
             {
-                if (string.IsNullOrWhiteSpace(candidate)) continue;
-                // Storage items normally resolve to local paths, but reject URL-shaped input
-                // defensively so a remote download or web location can never be opened.
-                if (candidate.Contains("://", StringComparison.Ordinal)) continue;
-
-                string path;
-                try
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (string candidate in paths)
                 {
-                    path = Path.GetFullPath(candidate);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
+                    if (string.IsNullOrWhiteSpace(candidate)) { rejected.Add("empty"); continue; }
+                    // Storage items normally resolve to local paths, but reject URL-shaped input
+                    // defensively so a remote download or web location can never be opened.
+                    if (candidate.Contains("://", StringComparison.Ordinal)) { rejected.Add("url"); continue; }
 
-                if (Directory.Exists(path)) continue;
-                if (!File.Exists(path)) continue;
-                if (!DocumentIo.CanOpen(path)) continue;
-                if (seen.Add(path)) accepted.Add(path);
+                    string path;
+                    try
+                    {
+                        path = Path.GetFullPath(candidate);
+                    }
+                    catch (Exception)
+                    {
+                        rejected.Add("invalid-path");
+                        continue;
+                    }
+
+                    if (Directory.Exists(path)) { rejected.Add("directory"); continue; }
+                    if (!File.Exists(path)) { rejected.Add("not-found"); continue; }
+                    if (!DocumentIo.CanOpen(path)) { rejected.Add("unsupported"); continue; }
+                    if (!seen.Add(path)) { rejected.Add("duplicate"); continue; }
+                    accepted.Add(path);
+                }
             }
+
+            rejectionReasons = rejected.ToArray();
             return accepted.ToArray();
+        }
+
+        private static string SummarizeRejections(string[] reasons)
+        {
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (string reason in reasons)
+            {
+                counts.TryGetValue(reason, out int count);
+                counts[reason] = count + 1;
+            }
+            var parts = new List<string>(counts.Count);
+            foreach (var pair in counts) parts.Add(pair.Key + ":" + pair.Value);
+            return string.Join(",", parts);
         }
 
         /// <summary>The WinForms default: OpenRaster keeps its layers in a new tab; everything else becomes a layer.</summary>
