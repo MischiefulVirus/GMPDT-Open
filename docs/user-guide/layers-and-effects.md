@@ -35,7 +35,7 @@ below. Save a separate working copy before editing.
 | See an individual layer without altering the delivered composite | **View → Solo Active Layer**. |
 | Organize related layers | Use **Folder from Layer and Layer Below…** for adjacent layers, or use **Layers → Color Labels**. |
 
-![GMPDT Layers panel showing a hidden alternate layer and independently selected ink layer](images/layer-eyes.png)
+![Click the eye for Alternate cloud without changing the selected Moon halo layer.](images/walkthrough-layers.png)
 
 **Erase through layers:** Select the Eraser and turn on **All layers** in the
 tool options. Stroke across the canvas to erase the visible raster layers

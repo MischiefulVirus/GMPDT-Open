@@ -62,7 +62,7 @@ preview swatches; test on a spare canvas layer to check your chosen colors.
 compare fresh strokes; **OK** saves and selects the custom preset, and
 **Cancel** leaves the current preset and canvas unchanged.
 
-![GMPDT Brush Lab with a live sample, two test-pad strokes, and brush controls](images/brush-lab.png)
+![Brush Lab with arrows to Default size, the Test pad, and OK.](images/walkthrough-brush.png)
 
 For a real pen, **Edit → Pen Pressure** offers **Pressure changes brush
 size**, **Pressure changes brush opacity**, and **Pressure curve**. Size

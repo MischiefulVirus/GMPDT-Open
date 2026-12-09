@@ -14,7 +14,7 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 4. Select each frame and set **Duration (ms)**. Try **120 ms** in the air, **70 ms** at contact, and **90 ms** on the rebound. Click **Play / pause** and adjust until it loops cleanly. Every frame must have the same canvas size; make an intentionally smaller pose on a layer, not by resizing its cel. For long animations, use separate shots: the timeline caps at 240 frames and 4096 px per side, and large timelines can hit the total pixel limit sooner.
 5. Use **Save project…** in the timeline to keep the layered cels, order, and timings in a `.gmpanim` file. Reopen it with **Open project…** in the timeline. Keep the project even if all you need to share is one rendered loop.
 
-![Animation Timeline with five synthetic bouncing-ball frames and per-frame duration](images/animation-timeline.png)
+![Animation Timeline with arrows to New blank frame, the frame list, and Play / pause.](images/walkthrough-animation.png)
 
 **Export APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import GIF…** and **Import APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline.
 
@@ -37,7 +37,7 @@ Ask the printer for the exact face size, spine width, bleed, and safe inset befo
 - The spread is **3766 × 2776 px**: back cover on the left, spine in the middle, front cover on the right. Extend background art to the outer edge and keep text inside the face's safe guides. **Studio → Toggle Manuscript Guides** toggles the overlay without adding marks to the image. Save with **Save Comic Project…**; saving only an ORA keeps the art, not the cover's print geometry.
 - Open **Studio → Export Comic Print PNG…** on that tab. **Full canvas / bleed** keeps all **3766 × 2776 px**; **Trimmed page** removes the outer bleed for **3690 × 2700 px**; **Safe area** crops farther in, so don't send that to a printer requesting bleed. The guides and draft layers are not printed. Changing **Print DPI** updates the PNG density tag, not its pixel count or sample detail. If a printer asks for more detail, pick the correct dimensions before drawing rather than retagging at a higher DPI.
 
-![A GMPDT cover spread showing the left back cover, narrow center spine, right front cover, outer trim, and inner safe guides](images/comic-cover-guides.png)
+![Comic cover spread with arrows to trim, spine, and safe area.](images/walkthrough-cover.png)
 
 The screenshot uses a small mountain-cover study to show the guides. Apply your own printer's dimensions for a production spread.
 
