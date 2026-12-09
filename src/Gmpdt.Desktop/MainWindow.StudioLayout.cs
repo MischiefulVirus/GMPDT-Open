@@ -342,6 +342,7 @@ namespace PaintClone
                     break;
                 }
             }
+            AddCommandMenuIcons(studio);
             items.Insert(insertIndex, studio);
 
             // Populate any previously saved names so they are reachable after a restart,
@@ -470,7 +471,7 @@ namespace PaintClone
             foreach (var profile in profiles.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 string name = profile.Name;
-                var item = new MenuItem { Header = name.Replace("_", "__") };
+                var item = new MenuItem { Header = name.Replace("_", "__"), Icon = OriginalMenuIcon(EditorIcons.Get("Workspace Panels")) };
                 AutomationProperties.SetName(item, name);
                 item.Click += async (_, _) => await ApplyStudioLayoutProfileAsync(name);
                 studioRestoreLayoutMenu.Items.Add(item);

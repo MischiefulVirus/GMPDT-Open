@@ -176,6 +176,7 @@ namespace PaintClone
             Closing += OnEditorClosing;
             InitializeRecovery();
             InitializeUpdateUi();
+            InitializeCommandMenuIcons();
             Opened += (_, _) => NotifyPortableUpdateOutcome();
 
             AddDocument(new Document(800, 600, true));

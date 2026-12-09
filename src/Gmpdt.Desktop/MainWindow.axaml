@@ -119,7 +119,7 @@
     </Style>
   </Window.Styles>
   <DockPanel>
-    <Menu DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" Padding="6,2">
+    <Menu x:Name="EditorMenu" DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" Padding="6,2">
       <MenuItem Header="_File">
         <MenuItem Header="_New…" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open…" InputGesture="Ctrl+O" Click="OnOpen" />

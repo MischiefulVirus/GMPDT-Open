@@ -106,7 +106,23 @@ namespace PaintClone
             ["Feedback Category"] = ("01718187070701/224262662622", "41536375"),
             ["Signal Category"] = ("0282880802/0434447484", "006082"),
             ["Animation Timeline"] = ("01818187070701", "253545/445464/637383"),
-            ["Datamosh Motion Vectors"] = ("0020200200/4060604240/0525270705", "1444687658")
+            ["Datamosh Motion Vectors"] = ("0020200200/4060604240/0525270705", "1444687658"),
+            ["Wide Canvas"] = ("0383870703/1434/6484/1434/2433/2534/6473/6574", ""),
+            ["Restore Default Layout"] = ("0383870703/2327/6367", ""),
+            ["Restore Defaults"] = ("1351512123/145475633111", "0353"),
+            ["Reset Panel Positions"] = ("1383871713/4347", "314151/344454"),
+            ["Create Cover Spread"] = ("0383870703/3337/5357", "0424/6484"),
+            ["Export Comic Print PNG"] = ("22626286262622", "456565/553575/5557"),
+            ["Edit Comic Panel Borders"] = ("0080880800/4048/0444", "5464657557"),
+            ["Open Comic Project"] = ("03737385070703", "08265877482808/4151"),
+            ["Save Comic Project"] = ("10708088080810", "2050522220/2464682824/4448"),
+            ["Export Comic Project Pages"] = ("0030300500/2343472723", "455565/5557/657587"),
+            ["CMYK Soft Proof"] = ("032040608048280803", "2434362624/4464664644"),
+            ["Document Print Profile"] = ("10408088080810/2565/2767", "224262/3535/5555"),
+            ["Export CMYK PSD"] = ("10408088080810", "2444452524/2666864626/5777"),
+            ["Graphics Diagnostics"] = ("0181860601/28286868", "1453345574"),
+            ["Check for Updates"] = ("2060828486622202042620", "4447/375747"),
+            ["Place Vertical Guide"] = ("4048", "11217181/17177787"),
         };
 
         static bool DrawSymbol(string name, Graphics graphics, Pen outline, Pen change)
