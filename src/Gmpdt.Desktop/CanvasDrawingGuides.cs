@@ -16,6 +16,7 @@ internal sealed class CanvasDrawingGuides
     internal const int MaxGuides = 64;
     internal const int MaxVanishingPoints = 3;
     internal List<CanvasGuide> Items { get; } = new();
+    internal BezierSnapGuide? Curve { get; set; }
     internal bool Visible { get; set; } = true;
     internal bool Snap { get; set; } = true;
     internal bool ShowScale { get; set; }
@@ -41,7 +42,7 @@ internal sealed class CanvasDrawingGuides
 
     internal CanvasGuideProjection? Begin(PointF down, double zoom)
     {
-        if (!Snap || !Visible || Items.Count == 0 || !double.IsFinite(zoom) || zoom <= 0) return null;
+        if (!Snap || !Visible || (Items.Count == 0 && Curve == null) || !double.IsFinite(zoom) || zoom <= 0) return null;
 
         CanvasGuide? closest = null;
         var distance = 8 / zoom;
@@ -62,6 +63,14 @@ internal sealed class CanvasDrawingGuides
             closest = guide;
         }
 
+        if (Curve is { IsUsable: true } curve)
+        {
+            var projection = curve.CreateProjection(zoom);
+            double gapSquared = projection.DistanceSquared(down);
+            if (gapSquared <= distance * distance && (!closest.HasValue || gapSquared < distance * distance))
+                return new CanvasGuideProjection(down, null, Array.Empty<PointF>(), 0, projection);
+        }
+
         if (closest.HasValue || vanishingPoints.Count > 0)
             return new CanvasGuideProjection(down, closest, vanishingPoints, (float)(3 / zoom));
         return null;
@@ -71,12 +80,21 @@ internal sealed class CanvasDrawingGuides
 // A stroke stays on the guide chosen at its start so passing near another guide
 // cannot kink the line. Perspective commits to the closest direction only once.
 internal sealed class CanvasGuideProjection(
-    PointF origin, CanvasGuide? line, IReadOnlyList<PointF> vanishingPoints, float directionThreshold)
+    PointF origin, CanvasGuide? line, IReadOnlyList<PointF> vanishingPoints, float directionThreshold,
+    BezierStrokeProjection? curve = null)
 {
     private PointF? direction;
 
+    internal bool TraceCurve(PointF point, Action<PointF> emit)
+    {
+        if (curve == null) return false;
+        curve.Trace(point, emit);
+        return true;
+    }
+
     internal PointF Map(PointF point)
     {
+        if (curve != null) return curve.Map(point);
         if (line is { } guide)
             return guide.Kind == CanvasGuideKind.Horizontal
                 ? new PointF(point.X, guide.Position.Y)

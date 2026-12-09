@@ -4,6 +4,8 @@ using System.Numerics;
 
 namespace PaintClone
 {
+    internal enum LayerColorLabel { None, Red, Orange, Yellow, Green, Cyan, Blue, Purple, Pink, Gray }
+
     internal sealed record LayerSettings(
         bool AlphaLock = false,
         bool Clipped = false,
@@ -11,7 +13,8 @@ namespace PaintClone
         string FolderName = null,
         LiveAdjustment Adjustment = null,
         TextLayerData Text = null, ShapeLayerData Shape = null, LiveAdjustment LayerEffect = null,
-        bool FloodReference = false, bool Draft = false, bool FloodReferenceFolder = false);
+        bool FloodReference = false, bool Draft = false, bool FloodReferenceFolder = false,
+        LayerColorLabel ColorLabel = LayerColorLabel.None);
 
     internal sealed record ShapeLayerData(int Kind, int First, int Second, float Width, int Fill, int Dash,
         bool Antialias, bool Curve, float X, float Y, float W, float H, float[] Geometry);

@@ -874,6 +874,13 @@ namespace PaintClone
 
         private void PaintRulerEraser(SD.PointF raw, bool initial = false)
         {
+            if (strokeRuler.TraceCurve(raw, point =>
+            {
+                if (initial) Dab(point);
+                else PaintEraserSegment(eraserPassPoints[0], point);
+                eraserPassPoints[0] = point;
+                initial = false;
+            })) return;
             var main = strokeRuler.Point(raw, 0);
             for (int i = 0; i < eraserPassPoints.Length; i++)
             {
@@ -902,6 +909,7 @@ namespace PaintClone
                 brushRateTime = now;
                 brushRatePoint = raw;
             }
+            if (strokeRuler?.TraceCurve(raw, point => brushRaster.Add(point, penRawPressure, brushRate)) == true) return;
             var main = strokeRuler?.Point(raw, 0) ?? raw;
             brushRaster.Add(main, penRawPressure, brushRate);
             if (rulerBrushRasters == null) return;

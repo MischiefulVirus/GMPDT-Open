@@ -217,6 +217,7 @@ namespace PaintClone
             this.FindControl<Image>("ColorWheel").Source = SharedColorWheel.Value;
             view.FitCompleted += SyncZoom;
             InitializePalettePanel();
+            InitializeLayerColorLabels();
         }
 
         private void SyncHistory()
@@ -241,7 +242,8 @@ namespace PaintClone
             }
         }
 
-        private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview);
+        private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview,
+            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText);
 
         private static string LayerCaption(Layer layer)
         {
@@ -251,11 +253,16 @@ namespace PaintClone
             return (state.FolderName == null ? "" : state.FolderName + " › ") + marks + layer.Name;
         }
 
-        private LayerRow CreateLayerRow(Layer layer) => new(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
-            (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
-            (layer.Settings.Draft ? " · Draft" : ""),
-            workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
-            layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail));
+        private LayerRow CreateLayerRow(Layer layer)
+        {
+            var label = LayerColorLabelBrush(layer.Settings.ColorLabel);
+            return new LayerRow(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
+                (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
+                (layer.Settings.Draft ? " · Draft" : ""),
+                workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
+                layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail),
+                label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null);
+        }
 
         private static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 49, 39);
 

@@ -13,7 +13,8 @@ namespace PaintClone
         float EndTaper = 0f, float EndTaperLength = 2.5f, float SpeedWidth = 0f, float SpeedOpacity = 0f,
         float SpeedSpacing = 0f, float ScatterSize = 1f, float ScatterSizeJitter = 0f,
         float Outline = 0f, bool SwapOutlineColors = false, BrushPass[] Passes = null,
-        bool NonOverlappingStipple = false, float HueJitter = 0f, BrushPaperTexture PaperTexture = null)
+        bool NonOverlappingStipple = false, float HueJitter = 0f, BrushPaperTexture PaperTexture = null,
+        bool RepeatRibbon = false, float RibbonRepeatScale = 1f)
     {
         internal BrushAdvancedSettings Normalize() => this with
         {
@@ -28,6 +29,7 @@ namespace PaintClone
             ScatterSizeJitter = Limit(ScatterSizeJitter, 0, 1, 0),
             Outline = Limit(Outline, 0, .95f, 0), Passes = BrushPass.Normalize(Passes),
             HueJitter = Limit(HueJitter, 0, 180, 0), PaperTexture = PaperTexture?.Normalize(),
+            RibbonRepeatScale = Limit(RibbonRepeatScale, .25f, 4, 1),
         };
 
         internal static bool Equivalent(BrushAdvancedSettings a, BrushAdvancedSettings b)

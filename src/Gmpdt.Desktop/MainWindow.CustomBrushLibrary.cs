@@ -607,6 +607,14 @@ namespace PaintClone
             var swap = Switch(advancedSettings, "Swap outline and fill colors", existing.SwapOutlineColors);
             var materials = new BrushLabMaterialEditor(window, values.Materials, values.MaterialOrder,
                 doc == null ? null : merged => BrushLabMaterialEditor.Capture(doc, merged));
+            var materialSettings = new StackPanel { Spacing = 8, Children = { materials.Content } };
+            var ribbon = Switch(materialSettings, "Repeat first tip as a ribbon", existing.RepeatRibbon);
+            var ribbonScale = Field(materialSettings, "Ribbon repeat length ×", existing.RibbonRepeatScale, .25m, 4, 2);
+            materialSettings.Children.Add(new TextBlock
+            {
+                Text = "Drag to lay the first image continuously along the stroke. Ribbon ignores dab spacing, scatter, angle, flow, stipple and hue variation.",
+                TextWrapping = TextWrapping.Wrap,
+            });
             var passes = new BrushLabPassEditor(existing.Passes);
             var texture = new BrushLabTextureEditor(window, existing.PaperTexture);
             if (passes.Content is Expander expander) expander.IsExpanded = true;
@@ -618,7 +626,7 @@ namespace PaintClone
                 {
                     new TabItem { Header = "Brush", Content = new ScrollViewer { Content = baseControls } },
                     new TabItem { Header = "Dynamics", Content = new ScrollViewer { Content = advancedPanel } },
-                    new TabItem { Header = "Materials", Content = new ScrollViewer { Content = materials.Content } },
+                    new TabItem { Header = "Materials", Content = new ScrollViewer { Content = materialSettings } },
                     new TabItem { Header = "Stroke passes", Content = new ScrollViewer { Content = passes.Content } },
                     new TabItem { Header = "Paper texture", Content = new ScrollViewer { Content = texture.Content } },
                 },
@@ -668,7 +676,8 @@ namespace PaintClone
                     ScatterSize: Pct(scatterSize, 100), ScatterSizeJitter: Pct(scatterSizeJitter),
                     Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read(),
                     NonOverlappingStipple: stipple.IsChecked == true, HueJitter: (float)(hueJitter.Value ?? 0),
-                    PaperTexture: texture.Read()) : null,
+                    PaperTexture: texture.Read(), RepeatRibbon: ribbon.IsChecked == true,
+                    RibbonRepeatScale: (float)(ribbonScale.Value ?? 1)) : null,
                 EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true);
 
             bool pending = false, closed = false;
@@ -684,6 +693,7 @@ namespace PaintClone
             void QueueRefresh()
             {
                 advancedSettings.IsEnabled = enableAdvanced.IsChecked == true;
+                UpdateRibbonControls();
                 if (pending || closed) return;
                 pending = true;
                 Dispatcher.UIThread.Post(() =>
@@ -692,7 +702,20 @@ namespace PaintClone
                     Refresh();
                 }, DispatcherPriority.Background);
             }
+            void UpdateRibbonControls()
+            {
+                ribbon.IsEnabled = materials.Read() is { Length: > 0 };
+                bool continuous = ribbon.IsEnabled && enableAdvanced.IsChecked == true && ribbon.IsChecked == true;
+                ribbonScale.IsEnabled = continuous;
+                stipple.IsEnabled = hueJitter.IsEnabled = flow.IsEnabled = !continuous;
+            }
             materials.Changed += QueueRefresh;
+            ribbon.IsCheckedChanged += (_, _) =>
+            {
+                if (ribbon.IsChecked == true) enableAdvanced.IsChecked = true;
+                QueueRefresh();
+            };
+            UpdateRibbonControls();
             texture.Changed += () =>
             {
                 if (texture.Read() != null) enableAdvanced.IsChecked = true;

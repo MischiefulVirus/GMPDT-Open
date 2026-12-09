@@ -17,7 +17,9 @@ Layout → Restore Defaults** returns to the normal arrangement. See [Brush Lab 
   pixels, centimetres, or inches with the ruler units setting. The guides themselves
   are scoped to the open tab and are not baked into exports. Save a setup from **Drawing
   Guides → Guide Presets** to reuse it later. Presets keep guide positions relative
-  to canvas width and height and apply only to the current tab.
+  to canvas width and height and apply only to the current tab. For curved inking, open **Bézier
+  Snap Guide**, place four points, and start the brush close to the path. You can
+  edit its handles afterward. Curves are session-only and are not saved in guide presets.
 - With **Paint Bucket**, **Eraser Bucket**, or **Magic Wand**, choose **Use Active as
   Reference** while on the ink layer. Change sampling to **Reference layer**, switch
   to the color layer, and fill there. Increase **Close gaps (px)** just enough to bridge
@@ -30,6 +32,10 @@ Layout → Restore Defaults** returns to the normal arrangement. See [Brush Lab 
   click or follow a drag. Selection and alpha lock still apply.
 
 ## Layer masks and exchange
+
+**Layers → Color Labels** marks one layer or all current members of its folder.
+Labels show on layer thumbnails, are undoable, and persist in ORA without changing
+the artwork. PSD exchange does not preserve the labels.
 
 Choose **Layers → Illustration layers → Layer Mask → Add Mask from Selection or
 White**. While **Edit Mask with Brush** is on, paint black to conceal, white to reveal,

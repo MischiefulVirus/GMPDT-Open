@@ -39,6 +39,9 @@ namespace PaintClone
             radius = MathF.Sqrt(x*x + y*y);
         }
 
+        internal bool TraceCurve(PointF pointer, Action<PointF> emit) =>
+            guideProjection?.TraceCurve(pointer, emit) == true;
+
         internal PointF Point(PointF p, int index)
         {
             float x = p.X - center.X, y = p.Y - center.Y;

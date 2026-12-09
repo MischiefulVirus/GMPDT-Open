@@ -11,7 +11,8 @@ editor optional.
 flow and a few speed responses, selectable end taper, color materials, preset
 groups and packs, outlines, and two optional round overlays. It does not make
 the applications equivalent. Non-overlapping stipple, seeded hue variation, and
-imported paper textures are now in Brush Lab. Still open: full ribbon deformation,
+imported paper textures are now in Brush Lab. The first material can also repeat
+as a continuous ribbon. Still open: multiple ribbon materials and stretch modes,
 independent pigment pickup and replenishment, editable response graphs for more
 parameters, SVG tips, richer multi-pass materials, device-level tablet verification,
 and a curated original brush library.

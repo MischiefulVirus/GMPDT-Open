@@ -76,7 +76,11 @@ public sealed partial class MainWindow
         var clear = Command("_Clear Guides", () =>
         {
             CancelDrawingGuidePlacement();
-            ActiveDrawingGuides?.Items.Clear();
+            if (ActiveDrawingGuides is { } guides)
+            {
+                guides.Items.Clear();
+                guides.Curve = null;
+            }
             view.InvalidateVisual();
         });
 
@@ -91,6 +95,7 @@ public sealed partial class MainWindow
         var units = new MenuItem { Header = "Ruler _Units…" };
         units.Click += async (_, _) => await ConfigureCanvasRuler();
         menu.Items.Add(units);
+        InitializeBezierGuides(menu);
         var presets = new MenuItem { Header = "Guide _Presets…" };
         AutomationProperties.SetName(presets, "Guide Presets");
         presets.Click += async (_, _) => await ShowDrawingGuideProfiles();
@@ -101,7 +106,8 @@ public sealed partial class MainWindow
             placeHorizontal.IsEnabled = placeVertical.IsEnabled = guides is { Items.Count: < CanvasDrawingGuides.MaxGuides } && !HasCanvasDraft;
             placeVanishingPoint.IsEnabled = placeHorizontal.IsEnabled &&
                 guides!.Items.FindAll(item => item.Kind == CanvasGuideKind.VanishingPoint).Count < CanvasDrawingGuides.MaxVanishingPoints;
-            remove.IsEnabled = clear.IsEnabled = guides is { Items.Count: > 0 };
+            remove.IsEnabled = guides is { Items.Count: > 0 };
+            clear.IsEnabled = remove.IsEnabled || guides?.Curve != null;
             show.IsEnabled = snap.IsEnabled = rulers.IsEnabled = units.IsEnabled = presets.IsEnabled = guides != null;
             show.IsChecked = guides?.Visible == true;
             snap.IsChecked = guides?.Snap == true;
@@ -112,21 +118,30 @@ public sealed partial class MainWindow
         view.AddHandler(InputElement.PointerMovedEvent, OnDrawingGuidePointerMoved, RoutingStrategies.Tunnel);
         view.PointerExited += (_, _) =>
         {
+            HandleBezierPointerExit();
             if (!pendingGuidePosition.HasValue) return;
             pendingGuidePosition = null;
             view.InvalidateVisual();
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Escape || pendingDrawingGuide == null) return;
-            CancelDrawingGuidePlacement();
-            e.Handled = true;
+            if (e.Key == Key.Enter && editingBezier != null)
+            {
+                CommitBezierEdit();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && (pendingDrawingGuide != null || bezierInteractionDocument != null))
+            {
+                CancelDrawingGuidePlacement();
+                e.Handled = true;
+            }
         }, RoutingStrategies.Tunnel);
     }
 
     private void ArmDrawingGuide(CanvasGuideKind kind)
     {
         if (doc == null || HasCanvasDraft || ActiveDrawingGuides is not { } guides) return;
+        CancelDrawingGuidePlacement();
         EndInteractions();
         guides.Visible = true;
         pendingDrawingGuide = (kind, doc);
@@ -143,7 +158,8 @@ public sealed partial class MainWindow
 
     private void CancelDrawingGuidePlacement()
     {
-        if (!pendingDrawingGuide.HasValue) return;
+        bool canceledBezier = CancelBezierInteraction();
+        if (!pendingDrawingGuide.HasValue && !canceledBezier) return;
         pendingDrawingGuide = null;
         pendingGuidePosition = null;
         UpdateStatus();
@@ -152,6 +168,7 @@ public sealed partial class MainWindow
 
     private void OnDrawingGuidePointerMoved(object? sender, PointerEventArgs e)
     {
+        if (HandleBezierGuideMove(e)) { e.Handled = true; return; }
         if (pendingDrawingGuide is not { } pending || pending.Document != doc) return;
         var at = e.GetPosition(view);
         SD.PointF? next = pending.Kind == CanvasGuideKind.VanishingPoint
@@ -164,6 +181,7 @@ public sealed partial class MainWindow
 
     private void OnDrawingGuidePointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (HandleBezierGuidePress(e)) { e.Handled = true; return; }
         if (doc == null || ActiveDrawingGuides is not { } guides) return;
         var point = e.GetPosition(view);
         var update = e.GetCurrentPoint(view).Properties.PointerUpdateKind;
@@ -272,9 +290,12 @@ public sealed partial class MainWindow
             {
                 foreach (var guide in guides.Items)
                     RenderPlacedGuide(context, guide, document, false);
+                RenderBezierCurve(context, guides);
                 if (pendingDrawingGuide is { } pending && pending.Document == document && pendingGuidePosition is { } position)
                     RenderPlacedGuide(context, new CanvasGuide(pending.Kind, position), document, true);
             }
+
+            RenderBezierHandles(context);
 
             // Off-canvas points are still visible if they are inside the viewport.
             foreach (var guide in guides.Items)

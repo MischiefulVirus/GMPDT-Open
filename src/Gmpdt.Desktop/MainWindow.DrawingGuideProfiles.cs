@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         var layout = new StackPanel { Margin = new Thickness(16), Spacing = 8,
             Children =
             {
-                new TextBlock { Text = "Store guides and rulers as a reusable layout. Applying a preset replaces this tab’s guides, not its artwork.",
+                new TextBlock { Text = "Store guides and rulers as a reusable layout. Applying a preset replaces this tab’s straight and perspective guides, not its artwork or Bézier guide.",
                     TextWrapping = TextWrapping.Wrap },
                 name, save, list, message,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { apply, remove, close } },
