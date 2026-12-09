@@ -70,8 +70,9 @@ dotnet publish src/Gmpdt.Desktop/Gmpdt.Desktop.csproj -c Release -r linux-x64 --
 dotnet publish Mcp/PaintClone.Mcp.csproj -c Release -r linux-x64 --self-contained false
 ```
 
-Point an MCP client at the published `GMPDT.Mcp` executable (stdio transport). On Linux the editor’s
-automation endpoint is always available; there is no enable toggle.
+Start the editor with `--enable-mcp` or use **Automation → Enable local MCP control**.
+Point the client at the published `GMPDT.Mcp` executable with `--pid <editor-pid>`
+(stdio transport). See [the MCP guide](MCP.md#avalonia-windows-and-linux).
 
 ## What was verified
 
@@ -306,8 +307,9 @@ current Brushes milestone was not part of that run.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
   `open_image`, `select_tab`, `close_tab`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
   `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,
-  `list_effects`. Other tool names return an explicit “Unknown editor command” error. Plugin,
-  palette, text/shape/warp/QR/newsprint and timelapse automation tools are not wired to the Linux UI.
+  `list_effects`, `place_image`, `set_placement`, `draw_text`, `update_text`, `finish_edit`,
+  `cancel_edit`, and `transform_selection`. Other canonical tools still return an explicit
+  “Unknown editor command” error, even when they have a corresponding Avalonia menu action.
 - **No plugin manager UI.** The plugin host and SDK compile and remain part of the engine; there is
   no Linux UI for installing/toggling plugins, and plugin discovery was not exercised in this port.
 - **Formats.** Skia handles PNG/JPEG/BMP/GIF; Magick.NET adds TIFF and others. TIFF and less common

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
 
@@ -12,12 +14,30 @@ namespace PaintClone
     /// <summary>Subset of the MCP automation command set that maps onto the Avalonia editor.</summary>
     public sealed partial class MainWindow
     {
+        internal void SetLocalMcpEnabled(bool enabled)
+        {
+            if (enabled)
+                automation ??= new AutomationServer(this);
+            else
+            {
+                automation?.Dispose();
+                automation = null;
+            }
+            this.FindControl<MenuItem>("EnableLocalMcp").IsChecked = enabled;
+        }
+
+        private void OnEnableLocalMcp(object sender, RoutedEventArgs e) =>
+            SetLocalMcpEnabled(((MenuItem)sender).IsChecked);
+
         public object ExecuteAutomation(string command, JsonElement args)
         {
             if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("Arguments must be an object.");
             if (command == "get_state") return AutomationState();
             if (command == "list_effects") return AutomationEffects();
             if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
+            if (HasCanvasDraft && command is not ("get_preview" or "sample_pixel" or "finish_edit" or
+                "cancel_edit" or "set_placement" or "update_text" or "close_tab"))
+                throw new InvalidOperationException("Finish or cancel the pending canvas edit first.");
             if (command == "new_image")
             {
                 var created = new Document(Integer(args, "width", 1, 20000), Integer(args, "height", 1, 20000),
@@ -46,12 +66,14 @@ namespace PaintClone
                         EndInteractions();
                         CommitLayerOpacity();
                     }
-                    if ((tab.Document.Dirty || gradient?.Document == tab.Document || shapeDraft?.Document == tab.Document) && !Boolean(args, "discard", false))
+                    if ((tab.Document.Dirty || (tab == activeTab && HasCanvasDraft)) && !Boolean(args, "discard", false))
                         throw new InvalidOperationException("Save the tab first or pass discard=true.");
                     RemoveDocument(tab);
                 }
                 return new { ok = true };
             }
+
+            if (TryExecuteAutomationDraft(command, args, out var draftResult)) return draftResult;
 
             switch (command)
             {
@@ -134,11 +156,7 @@ namespace PaintClone
         private object AutomationState() => new
         {
             activeTool = ToolValues[(int)tool].ToString(),
-            pendingEdit = shapeDraft == null ? null : new
-            {
-                name = ToolNames[(int)shapeDraft.Tool], x = shapeDraft.Bounds.X, y = shapeDraft.Bounds.Y,
-                width = shapeDraft.Bounds.Width, height = shapeDraft.Bounds.Height,
-            },
+            pendingEdit = AutomationPendingEditState(),
             gradientPending = gradient != null,
             tabs = documents.Select((tab, index) => new
             {

@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../Mcp/PaintClone.Mcp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Gmpdt.Desktop/Gmpdt.Desktop.csproj" />
   </ItemGroup>
 

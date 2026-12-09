@@ -16,6 +16,12 @@ take precedence. The ledger below retains its original baseline for comparison.
 
 ## Verified updates since the original inventory
 
+- **MCP:** the production bridge is tested against an explicitly opted-in disposable Avalonia
+  editor. Coverage includes the handshake and manifest, unreachable PID, disabled endpoint,
+  layer painting, pixel and PNG previews, undo/redo, ORA round trip, and staged selection and
+  text. The 53 advertised schemas are not a parity result: 26 commands route today, full
+  option/response comparison is still open, and the native input and compositor audit remains separate.
+
 | Surface | Evidence on Avalonia | Still open |
 |---|---|---|
 | View and workspace | Ctrl+B fits; Ctrl+0 returns to actual size; Ctrl+` toggles a canvas-only grid visible from 800%; F6 toggles Tools and inspector without changing the document. Checked via headless keyboard and rendered pixels. | Native keyboard layouts, theme, rulers. |

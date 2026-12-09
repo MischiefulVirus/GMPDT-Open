@@ -1,6 +1,30 @@
 # GMPDT MCP integration
 
-GMPDT.Mcp is a local stdio JSON-RPC 2.0 bridge. It forwards requests through a Windows named pipe to a running editor. The editor must be enabled through **Automation → Enable local MCP control** or started with `--enable-mcp`. The bridge can connect automatically when exactly one enabled editor is running from its own directory. Add `--pid <editor-pid>` for a particular window or separate build folders. Exit the client or turn off local MCP control when done.
+GMPDT.Mcp is a local stdio JSON-RPC 2.0 bridge. It forwards requests to a running editor through a current-user-only Windows named pipe or Unix domain socket. The editor must be enabled through **Automation → Enable local MCP control** or started with `--enable-mcp`. The bridge can connect automatically when exactly one enabled editor is running from its own directory. Add `--pid <editor-pid>` for a particular window or separate build folders. Exit the client or turn off local MCP control when done.
+
+
+## Avalonia (Windows and Linux)
+
+Start the editor with `--enable-mcp` or check **Automation → Enable local MCP control**. It is
+off by default, and switching it off stops accepting calls. Pass the editor's PID explicitly to
+the same stdio bridge on either OS. For example, once the editor is open:
+
+```bash
+dotnet build Mcp/PaintClone.Mcp.csproj -c Release
+dotnet Mcp/bin/Release/net10.0/GMPDT.Mcp.dll --pid <editor-pid> call get_state
+```
+
+The bridge publishes the canonical 53-tool schema; **26 commands are routed by the Avalonia editor**
+and some still have option or response differences. Do not infer availability from `tools/list`
+alone. See [the port's implemented subset](LINUX-PORT.md#known-limitations) and
+[parity ledger](WINFORMS-PARITY.md). In particular, `get_preview` renders the **committed** composite;
+use `get_state` for pending edit state. MCP tests do not exercise native clipboard, drag and drop,
+file picker or window focus behavior.
+
+`dotnet test tests/Gmpdt.UiTests/Gmpdt.UiTests.csproj -c Release --filter FullyQualifiedName~McpBridgeParityTests`
+launches the production MCP executable against a disposable headless editor, by explicit PID, with
+no discovery of the user's editor. It exercises protocol and schema listing, opt-in and PID isolation,
+and representative editing, undo, preview, and temporary file round trips.
 
 ## Qoder IDE and CLI
 

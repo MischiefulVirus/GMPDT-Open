@@ -273,12 +273,12 @@ namespace PaintClone
                 studio.Items.Add(item);
             }
 
-            // Place Studio directly before Help, matching the WinForms top-level order.
+            // Place Studio directly before Automation, matching the WinForms top-level order.
             int insertIndex = items.Count;
             for (int index = 0; index < items.Count; index++)
             {
                 if (items[index] is MenuItem item && item.Header is string header &&
-                    header.Replace("_", string.Empty) == "Help")
+                    header.Replace("_", string.Empty) == "Automation")
                 {
                     insertIndex = index;
                     break;

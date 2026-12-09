@@ -18,11 +18,13 @@ namespace PaintClone
 
         private readonly MainWindow window;
         private readonly CancellationTokenSource stop = new();
+        private readonly Task worker;
+        private int disposed;
 
         public AutomationServer(MainWindow window)
         {
             this.window = window;
-            _ = Task.Run(Run);
+            worker = Task.Run(Run);
         }
 
         private async Task Run()
@@ -49,7 +51,11 @@ namespace PaintClone
                         var args = message.RootElement.GetProperty("arguments");
                         if (args.ValueKind != JsonValueKind.Object)
                             throw new ArgumentException("Arguments must be an object.");
-                        var value = await Dispatcher.UIThread.InvokeAsync(() => window.ExecuteAutomation(name, args));
+                        var value = await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            stop.Token.ThrowIfCancellationRequested();
+                            return window.ExecuteAutomation(name, args);
+                        });
                         result = new { ok = true, value };
                     }
                     catch (OperationCanceledException) when (!stop.IsCancellationRequested) { continue; }
@@ -70,8 +76,13 @@ namespace PaintClone
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
             stop.Cancel();
-            stop.Dispose();
+            _ = worker.ContinueWith(completed =>
+            {
+                _ = completed.Exception;
+                stop.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 }

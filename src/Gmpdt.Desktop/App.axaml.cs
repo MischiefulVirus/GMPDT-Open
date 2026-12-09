@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Linq;
 using Avalonia.Platform.Storage;
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Avalonia;
@@ -19,6 +21,8 @@ namespace PaintClone
                 PluginHost.Refresh();
                 var window = new MainWindow();
                 desktop.MainWindow = window;
+                if (desktop.Args?.Contains("--enable-mcp", StringComparer.OrdinalIgnoreCase) == true)
+                    window.SetLocalMcpEnabled(true);
                 window.PluginPathLauncher = async path =>
                 {
                     if (Directory.Exists(path))

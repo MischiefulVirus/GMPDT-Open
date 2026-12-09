@@ -64,7 +64,7 @@ public class StudioLayoutTests
     }
 
     [AvaloniaFact]
-    public void Studio_Menu_Sits_Between_Effects_And_Help_With_Accessible_Check_Items()
+    public void Studio_Menu_Sits_Between_Effects_And_Automation_With_Accessible_Check_Items()
     {
         using var s = new Session();
 
@@ -76,7 +76,8 @@ public class StudioLayoutTests
         int help = order.IndexOf("Help");
         Assert.True(effects >= 0, "Effects menu should still be present");
         Assert.Equal(effects + 1, studio);
-        Assert.Equal(studio + 1, help);
+        Assert.Equal(studio + 1, order.IndexOf("Automation"));
+        Assert.Equal(studio + 2, help);
 
         var studioMenu = s.Menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");

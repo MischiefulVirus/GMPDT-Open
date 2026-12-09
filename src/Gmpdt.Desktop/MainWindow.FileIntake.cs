@@ -19,9 +19,8 @@ namespace PaintClone
         /// and each supported file is opened sequentially into its own tab.
         /// </summary>
         /// <remarks>
-        /// The Linux port has no equivalent of WinForms <c>PluginHost</c>: <c>--no-plugins</c>
-        /// and <c>--enable-mcp</c> are accepted no-ops (the Avalonia automation server is always
-        /// running), while <c>--plugins-dir</c> and <c>--enable-plugin</c> values are consumed so
+        /// <c>--enable-mcp</c> is handled by desktop startup; plugin switches are still
+        /// ignored by file intake. <c>--plugins-dir</c> and <c>--enable-plugin</c> values are consumed so
         /// plugin identifiers and plugin folders can never be mistaken for documents. Unlike
         /// WinForms, startup failures are traced instead of shown one modal at a time, and
         /// folders/unsupported paths are skipped rather than handed to the plugin loader.

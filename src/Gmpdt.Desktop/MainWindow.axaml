@@ -205,6 +205,10 @@
                   Click="OnRepeatLastEffect" />
         <Separator />
       </MenuItem>
+      <MenuItem Header="A_utomation">
+        <MenuItem x:Name="EnableLocalMcp" Header="Enable local MCP control"
+                  ToggleType="CheckBox" Click="OnEnableLocalMcp" />
+      </MenuItem>
       <MenuItem Header="_Help">
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>

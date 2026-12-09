@@ -47,7 +47,7 @@ namespace PaintClone
         };
 
         private readonly DocumentView view;
-        private readonly AutomationServer automation;
+        private AutomationServer automation;
         private Document doc;
         private PaintTool tool = PaintTool.Brush;
         private SColor primary = SColor.Black;
@@ -152,7 +152,6 @@ namespace PaintClone
             Closing += OnEditorClosing;
 
             AddDocument(new Document(800, 600, true));
-            automation = new AutomationServer(this);
         }
 
         // ------------------------------------------------------------ setup
