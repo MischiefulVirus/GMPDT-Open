@@ -66,6 +66,9 @@ anything for PSD exchange. See the [PSD interchange guide](LAYERED-PSD.md) for e
   later. **Export Comic Project Pages** renders the chosen order to numbered PNGs.
   See the [comic workflow](COMIC-WORKFLOW.md) for the organizer and panel controls.
 
+For cover spreads, bleed/trim output, CMYK PSD, layer group operations, and the
+16-bit PNG inspector, see [Advanced illustration studio](STUDIO-ADVANCED.md).
+
 ## Print preview
 
 **Studio → CMYK Soft Proof** compares an sRGB snapshot with a proof using a CMYK

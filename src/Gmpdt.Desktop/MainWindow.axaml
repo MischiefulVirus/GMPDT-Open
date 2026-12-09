@@ -490,7 +490,7 @@
             </Grid>
           </StackPanel>
           <ListBox x:Name="LayerList" Classes="workspaceList" AutomationProperties.Name="Layers"
-                   SelectionChanged="OnLayerSelectionChanged">
+                   SelectionMode="Multiple,AlwaysSelected" SelectionChanged="OnLayerSelectionChanged">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid Height="49" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">

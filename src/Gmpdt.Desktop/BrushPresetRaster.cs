@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Imaging = System.Drawing.Imaging;
@@ -82,7 +83,9 @@ namespace PaintClone
         private readonly BrushPreset preset;
         private readonly BrushAdvancedSettings advanced;
         private readonly BrushPass[] passes;
-        private readonly bool speedEnabled, usesFlow, usesOutline;
+        private readonly bool speedEnabled, usesFlow, usesOutline, usesRawPressure;
+        private readonly BrushInputCurves curves;
+        private readonly BrushMaterial[] renderMaterials;
         private readonly float flow, minimumWidth, minimumOpacity;
         private List<(SD.PointF Point, float Pressure, float Speed)> taperSamples;
         private float replayEnd = -1;
@@ -126,11 +129,19 @@ namespace PaintClone
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
             advanced = preset.Advanced?.Normalize();
+            curves = advanced?.InputCurves;
+            usesRawPressure = usePresetPressure && curves?.HasPressure == true;
+            renderMaterials = preset.Materials;
+            if (renderMaterials?.Any(material => material.VectorTip != null) == true)
+            {
+                int tipSize = (int)Math.Clamp(Math.Ceiling(diameter * 2), BrushMaterial.MaxSize, 512);
+                renderMaterials = renderMaterials.Select(material => SvgBrushTipImport.RenderForStroke(material, tipSize)).ToArray();
+            }
             if (recolor == null && automation?.Erase != true)
             {
                 passes = advanced?.Passes;
                 if (advanced?.PaperTexture is { Strength: > 0 } texture) paper = texture;
-                if (advanced?.RepeatRibbon == true && preset.Materials is { Length: > 0 } materials)
+                if (advanced?.RepeatRibbon == true && renderMaterials is { Length: > 0 } materials)
                     ribbonMaterial = materials[0];
             }
             this.pressure = usePresetPressure && advanced != null
@@ -143,7 +154,7 @@ namespace PaintClone
             usesFlow = flow < 1 && recolor == null;
             usesOutline = advanced is { Outline: > 0 } && preset.Tip == null && !(preset.Materials is { Length: > 0 }) &&
                 recolor == null && automation?.Erase != true;
-            speedEnabled = advanced != null && (advanced.SpeedWidth != 0 || advanced.SpeedSpacing != 0 || advanced.SpeedOpacity != 0);
+            speedEnabled = advanced != null && (advanced.SpeedWidth != 0 || advanced.SpeedSpacing != 0 || advanced.SpeedOpacity != 0 || curves?.HasSpeed == true);
             if (allowEndTaper && advanced is { EndTaper: > 0 })
                 taperSamples = new List<(SD.PointF Point, float Pressure, float Speed)>();
             this.width = Math.Min(width, target.Width);
@@ -200,13 +211,13 @@ namespace PaintClone
             }
             if (ribbonMaterial != null)
             {
-                AddRibbonSample(point, pressure.Enabled ? pressure.Map(rawPressure) : 1f,
+                AddRibbonSample(point, MapInputPressure(rawPressure),
                     float.IsFinite(speed) ? Math.Clamp(speed, 0f, 1f) : 0);
                 return;
             }
-            if (pressure.Enabled || speedEnabled || replayEnd >= 0)
+            if (pressure.Enabled || usesRawPressure || speedEnabled || replayEnd >= 0)
             {
-                AddDynamicSample(point, pressure.Enabled ? pressure.Map(rawPressure) : 1f,
+                AddDynamicSample(point, MapInputPressure(rawPressure),
                     float.IsFinite(speed) ? Math.Clamp(speed, 0f, 1f) : 0);
                 return;
             }
@@ -318,7 +329,7 @@ namespace PaintClone
             float dx = point.X - last.X, dy = point.Y - last.Y;
             float distance = MathF.Sqrt(dx * dx + dy * dy);
             bool sweep = !preset.RequiresDabs && spacing <= Math.Max(.8f, radius * .04f) &&
-                (!speedEnabled || advanced.SpeedSpacing == 0);
+                (!speedEnabled || advanced.SpeedSpacing == 0) && !usesRawPressure && curves?.HasSpeed != true;
             if (!started)
             {
                 Stamp(point, 0, 0, sample, speed);
@@ -352,15 +363,29 @@ namespace PaintClone
             last = point; lastPressure = sample; lastSpeed = speed; started = true;
         }
 
+        private float MapInputPressure(float value) => usesRawPressure
+            ? (float.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1f) : pressure.Enabled ? pressure.Map(value) : 1f;
+
+        private float PressureFactor(BrushResponseCurve curve, float value, bool enabled, float floor)
+        {
+            if (usesRawPressure && curve != null) return floor + (1 - floor) * curve.Evaluate(value);
+            return enabled ? floor + (1 - floor) * (usesRawPressure ? pressure.Map(value) : value) : 1f;
+        }
+
         private float SizeAt(float value, float speed) =>
-            (pressure.Size ? minimumWidth + (1 - minimumWidth) * value : 1f)
-            * (speedEnabled ? SpeedScale(advanced.SpeedWidth, speed) : 1);
+            PressureFactor(curves?.PressureSize, value, pressure.Size, minimumWidth)
+                * (speedEnabled ? SpeedScale(advanced.SpeedWidth, speed, curves?.SpeedSize) : 1);
+
         private float OpacityAt(float value, float speed) => Math.Min(1,
-            (pressure.Opacity ? minimumOpacity + (1 - minimumOpacity) * value : 1f)
-            * (speedEnabled ? SpeedScale(advanced.SpeedOpacity, speed) : 1));
+            PressureFactor(curves?.PressureOpacity, value, pressure.Opacity, minimumOpacity)
+            * (speedEnabled ? SpeedScale(advanced.SpeedOpacity, speed, curves?.SpeedOpacity) : 1));
+
         private float SpacingAt(float value, float speed) => Math.Max(preset.RequiresDabs ? .7f : .1f,
-            spacing * SizeAt(value, speed) * (speedEnabled ? SpeedScale(advanced.SpeedSpacing, speed) : 1));
-        private static float SpeedScale(float influence, float speed) => Math.Max(.1f, 1 + influence * speed);
+            spacing * SizeAt(value, speed) * (speedEnabled ? SpeedScale(advanced.SpeedSpacing, speed, curves?.SpeedSpacing) : 1)
+                * (usesRawPressure && curves.PressureSpacing != null ? Math.Max(.1f, curves.PressureSpacing.Evaluate(value)) : 1));
+
+        private static float SpeedScale(float influence, float speed, BrushResponseCurve curve) =>
+            Math.Max(.1f, curve != null ? curve.Evaluate(speed) : 1 + influence * speed);
 
         private float RadiusAt(float distance)
         {
@@ -390,7 +415,7 @@ namespace PaintClone
             float rotation = (preset.Rotation + (2 * random.NextSingle() - 1) * preset.RotationJitter) * MathF.PI / 180;
             if (preset.FollowStroke) rotation += heading;
             BrushMaterial material = null;
-            if (preset.Materials is { Length: > 0 } materials)
+            if (renderMaterials is { Length: > 0 } materials)
                 material = materials[preset.MaterialOrder == BrushMaterialOrder.SeededRandom
                     ? random.Next(materials.Length) : materialCursor % materials.Length];
             float localRadius = RadiusAt(distance) * size * particleScale;

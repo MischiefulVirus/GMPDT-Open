@@ -59,6 +59,8 @@ namespace PaintClone
 
         public static void Save(Document document, string path)
         {
+            if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
             {
                 Ora.Save(document, path);

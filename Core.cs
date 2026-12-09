@@ -204,7 +204,7 @@ namespace PaintClone
     }
 
     public class LState { public Bitmap Img; public string Name; public bool Vis; public float Op; public BlendMode Bl; internal LayerSettings Settings; internal long EditIdentity; internal byte[] RasterMask; internal bool RasterMaskEnabled; }
-    public class Snapshot { public long Revision; public string Name; public int W, H, Cur; public List<LState> Ls; public byte[] Mask; }
+    public class Snapshot { public long Revision; public string Name; public int W, H, Cur; public List<LState> Ls; public byte[] Mask; internal CmykPrintProfile PrintProfile; }
 
     // ---------------------------------------------------------------- document
     public class Document : IDisposable
@@ -217,6 +217,7 @@ namespace PaintClone
         public List<Snapshot> Hist = new List<Snapshot>();
         public int HI = -1;
         internal EditTimelapse Timelapse { get; } = new();
+        internal CmykPrintProfile PrintProfile { get; set; }
         internal long DisplayRevision { get; private set; }
         internal void InvalidateComposite() { compDirty = true; compRegion = null; DisplayRevision++; }
         long nextRevision, savedRevision = -1;
@@ -516,7 +517,7 @@ namespace PaintClone
         // ---- history
         Snapshot Take(string name)
         {
-            var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, Ls = new List<LState>() };
+            var s = new Snapshot { Name = name, W = W, H = H, Cur = Cur, Mask = Mask, PrintProfile = PrintProfile, Ls = new List<LState>() };
             foreach (var l in Layers) s.Ls.Add(new LState { Img = l.Freeze(), Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
             return s;
         }
@@ -573,10 +574,12 @@ namespace PaintClone
             const long bitmapBudget = 1024L * 1024 * 1024;
             var seen = new HashSet<Bitmap>();
             var masksSeen = new HashSet<byte[]>();
+            var profilesSeen = new HashSet<CmykPrintProfile>();
             long bytes = 0;
             int oldest = Hist.Count - 1;
             for (; oldest >= 0 && Hist.Count - oldest <= 60; oldest--)
             {
+                if (Hist[oldest].PrintProfile is { } profile && profilesSeen.Add(profile)) bytes += profile.Data.Length;
                 foreach (var layer in Hist[oldest].Ls)
                 {
                     if (seen.Add(layer.Img)) bytes += (long)layer.Img.Width * layer.Img.Height * 4;
@@ -611,7 +614,7 @@ namespace PaintClone
         void Restore(Snapshot s)
         {
             foreach (var layer in Layers) layer.Bmp.Dispose();
-            W = s.W; H = s.H; Mask = s.Mask; Layers = new List<Layer>();
+            W = s.W; H = s.H; Mask = s.Mask; PrintProfile = s.PrintProfile; Layers = new List<Layer>();
             foreach (var ls in s.Ls)
                 Layers.Add(new Layer(Px.Clone(ls.Img), ls.Name) { Visible = ls.Vis, Opacity = ls.Op, Blend = ls.Bl, Frozen = ls.Img, Dirty = false, Settings = ls.Settings ?? new LayerSettings(), EditIdentity = ls.EditIdentity, RasterMask = ls.RasterMask, RasterMaskEnabled = ls.RasterMaskEnabled });
             Cur = Math.Max(0, Math.Min(s.Cur, Layers.Count - 1)); InvalidateComposite();

@@ -90,6 +90,7 @@ namespace PaintClone
             ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
                 studioInspectorPanel, true, studioInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
 
+            InitializeWorkspaceDocking();
             BuildStudioMenu();
             studioInitialized = true;
             SyncStudioMenuState();
@@ -122,8 +123,8 @@ namespace PaintClone
 
             if (!visible) studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
             studioInspectorVisible = visible;
-            ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
-                studioInspectorPanel, visible, studioInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+            if (!visible) RedockAllStudioPanels();
+            ApplyDockedInspectorVisibility();
             SyncStudioMenuState();
         }
 
@@ -146,6 +147,7 @@ namespace PaintClone
             if (!EnsureStudioLayout()) return;
 
             SetIllustrationQuickToolsVisible(false);
+            ResetWorkspaceDocking();
             studioToolsWidth = DefaultToolsWidth;
             studioInspectorWidth = DefaultInspectorWidth;
             studioToolsVisible = true;
@@ -163,6 +165,7 @@ namespace PaintClone
         {
             if (!EnsureStudioLayout()) return;
             SetIllustrationQuickToolsVisible(true);
+            ResetWorkspaceDocking();
             studioToolsWidth = 132;
             studioInspectorWidth = 340;
             studioToolsVisible = studioInspectorVisible = true;
@@ -303,6 +306,8 @@ namespace PaintClone
             foreach (var motion in CreateStudioMotionMenuItems()) studio.Items.Add(motion);
             studio.Items.Add(artwork);
             AddStudioCommand("Create _Comic Page…", "Create Comic Page", OnCreateComicPage);
+            AddStudioCommand("Create Cover _Spread…", "Create Cover Spread", OnCreateComicCover);
+            AddStudioCommand("Export Comic _Print PNG…", "Export Comic Print PNG", OnExportComicPrint);
             AddStudioCommand("_Divide Comic Panel…", "Divide Comic Panel", OnDivideComicPanel);
             AddStudioCommand("_Open Comic Project…", "Open Comic Project", OnOpenComicProject);
             AddStudioCommand("Save _Comic Project…", "Save Comic Project", OnSaveComicProject);
@@ -313,7 +318,9 @@ namespace PaintClone
             AddStudioCommand("Place _QR Code…", "Place QR Code", OnPlaceQrCode);
             AddStudioCommand("Export _CMYK TIFF…", "Export CMYK TIFF", OnExportCmyk);
             AddStudioCommand("CMYK _Soft Proof…", "CMYK Soft Proof", OnShowSoftProof);
+            AddCmykProfileCommands(studio);
             studio.Items.Add(CreateItem("_Illustration Workspace", "Illustration Workspace", ApplyIllustrationWorkspace));
+            studio.Items.Add(BuildWorkspaceDockingMenu());
 
             void AddStudioCommand(string header, string name, EventHandler<Avalonia.Interactivity.RoutedEventArgs> handler)
             {
@@ -376,7 +383,7 @@ namespace PaintClone
                 : studioInspectorWidth;
 
             store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
-                toolsWidth, inspectorWidth));
+                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask()));
             return true;
         }
 
@@ -389,6 +396,9 @@ namespace PaintClone
             var profile = store.Find(name);
             if (profile == null) return false;
 
+            RedockAllStudioPanels();
+            SetStudioSidesSwapped(profile.DockSwapped);
+            SetWorkspacePanelOrder(profile.InspectorOrder);
             studioToolsVisible = profile.ToolsVisible;
             studioInspectorVisible = profile.InspectorVisible;
             studioToolsWidth = profile.ToolsWidth;
@@ -397,9 +407,8 @@ namespace PaintClone
             ApplySide(studioToolsColumn, studioToolsSplitterColumn, studioToolsSplitter,
                 studioToolsPanel, studioToolsVisible, studioToolsWidth,
                 DefaultToolsMinWidth, DefaultToolsMaxWidth);
-            ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter,
-                studioInspectorPanel, studioInspectorVisible, studioInspectorWidth,
-                DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+            ApplyDockedInspectorVisibility();
+            if (studioInspectorVisible && IsVisible) RestoreFloatingWorkspacePanels(profile.FloatingPanels);
             SyncStudioMenuState();
             return true;
         }

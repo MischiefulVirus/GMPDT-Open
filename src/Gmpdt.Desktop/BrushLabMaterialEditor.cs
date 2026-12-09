@@ -94,8 +94,8 @@ internal sealed class BrushLabMaterialEditor
                 {
                     Title = "Choose material images",
                     AllowMultiple = true,
-                    FileTypeFilter = new[] { new FilePickerFileType("PNG, BMP, or GIF")
-                        { Patterns = new[] { "*.png", "*.bmp", "*.gif" } } },
+                    FileTypeFilter = new[] { new FilePickerFileType("PNG, BMP, GIF, or path-only SVG")
+                        { Patterns = new[] { "*.png", "*.bmp", "*.gif", "*.svg" } } },
                 });
                 if (!owner.IsVisible) return;
                 foreach (var file in files)
@@ -105,8 +105,13 @@ internal sealed class BrushLabMaterialEditor
                         if (materials.Count >= BrushMaterial.MaxCount) continue;
                         string path = file.TryGetLocalPath();
                         if (path == null) throw new InvalidDataException("Choose an image stored on this computer.");
-                        if (!CustomBrushImport.TryReadImageSize(path, out var error)) throw new InvalidDataException(error);
-                        materials.Add(BrushMaterial.FromImage(path));
+                        if (Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase))
+                            materials.Add(SvgBrushTipImport.Load(path));
+                        else
+                        {
+                            if (!CustomBrushImport.TryReadImageSize(path, out var error)) throw new InvalidDataException(error);
+                            materials.Add(BrushMaterial.FromImage(path));
+                        }
                     }
                 }
             }
@@ -207,7 +212,8 @@ internal sealed class BrushLabMaterialEditor
         for (int i = 0; i < materials.Count; ++i)
         {
             var material = materials[i];
-            list.Items.Add($"{i + 1}. {material.Width} × {material.Height} {(material.Tint ? "tinted" : "full color")}");
+            string vector = material.VectorTip != null ? "SVG · " : "";
+            list.Items.Add($"{i + 1}. {vector}{material.Width} × {material.Height} {(material.Tint ? "tinted" : "full color")}");
         }
         list.SelectedIndex = index;
         Synchronize();

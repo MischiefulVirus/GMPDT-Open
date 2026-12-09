@@ -260,6 +260,11 @@ namespace PaintClone
         {
             DrawComicDivisionPreview(context, image);
             if (!ManuscriptGuidesEnabled || doc == null || image.Width <= 0 || image.Height <= 0) return;
+            if (ComicPressLayout.Find(doc) is { IsCover: true } cover)
+            {
+                DrawCoverPressGuides(context, image, cover);
+                return;
+            }
             double cut = Math.Min(image.Width, image.Height) * .025;
             double safe = cut * 2.5;
             context.DrawRectangle(null, ComicTrimPen,

@@ -80,6 +80,7 @@ public sealed partial class MainWindow
             {
                 guides.Items.Clear();
                 guides.Curve = null;
+                guides.Box = null;
             }
             view.InvalidateVisual();
         });
@@ -96,6 +97,7 @@ public sealed partial class MainWindow
         units.Click += async (_, _) => await ConfigureCanvasRuler();
         menu.Items.Add(units);
         InitializeBezierGuides(menu);
+        InitializePerspectiveBoxGuides(menu);
         var presets = new MenuItem { Header = "Guide _Presets…" };
         AutomationProperties.SetName(presets, "Guide Presets");
         presets.Click += async (_, _) => await ShowDrawingGuideProfiles();
@@ -107,7 +109,7 @@ public sealed partial class MainWindow
             placeVanishingPoint.IsEnabled = placeHorizontal.IsEnabled &&
                 guides!.Items.FindAll(item => item.Kind == CanvasGuideKind.VanishingPoint).Count < CanvasDrawingGuides.MaxVanishingPoints;
             remove.IsEnabled = guides is { Items.Count: > 0 };
-            clear.IsEnabled = remove.IsEnabled || guides?.Curve != null;
+            clear.IsEnabled = remove.IsEnabled || guides?.Curve != null || guides?.Box != null;
             show.IsEnabled = snap.IsEnabled = rulers.IsEnabled = units.IsEnabled = presets.IsEnabled = guides != null;
             show.IsChecked = guides?.Visible == true;
             snap.IsChecked = guides?.Snap == true;
@@ -130,7 +132,7 @@ public sealed partial class MainWindow
                 CommitBezierEdit();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape && (pendingDrawingGuide != null || bezierInteractionDocument != null))
+            else if (e.Key == Key.Escape && (pendingDrawingGuide != null || bezierInteractionDocument != null || perspectiveBoxMoveDocument != null))
             {
                 CancelDrawingGuidePlacement();
                 e.Handled = true;
@@ -159,7 +161,8 @@ public sealed partial class MainWindow
     private void CancelDrawingGuidePlacement()
     {
         bool canceledBezier = CancelBezierInteraction();
-        if (!pendingDrawingGuide.HasValue && !canceledBezier) return;
+        bool canceledBox = CancelPerspectiveBoxMove();
+        if (!pendingDrawingGuide.HasValue && !canceledBezier && !canceledBox) return;
         pendingDrawingGuide = null;
         pendingGuidePosition = null;
         UpdateStatus();
@@ -168,7 +171,7 @@ public sealed partial class MainWindow
 
     private void OnDrawingGuidePointerMoved(object? sender, PointerEventArgs e)
     {
-        if (HandleBezierGuideMove(e)) { e.Handled = true; return; }
+        if (HandlePerspectiveBoxMove(e) || HandleBezierGuideMove(e)) { e.Handled = true; return; }
         if (pendingDrawingGuide is not { } pending || pending.Document != doc) return;
         var at = e.GetPosition(view);
         SD.PointF? next = pending.Kind == CanvasGuideKind.VanishingPoint
@@ -181,7 +184,7 @@ public sealed partial class MainWindow
 
     private void OnDrawingGuidePointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (HandleBezierGuidePress(e)) { e.Handled = true; return; }
+        if (HandlePerspectiveBoxPress(e) || HandleBezierGuidePress(e)) { e.Handled = true; return; }
         if (doc == null || ActiveDrawingGuides is not { } guides) return;
         var point = e.GetPosition(view);
         var update = e.GetCurrentPoint(view).Properties.PointerUpdateKind;
@@ -308,6 +311,8 @@ public sealed partial class MainWindow
                 placement.Document == document && pendingGuidePosition is { } next)
                 context.DrawEllipse(null, GuidePreviewPen, RulerToView(next.X, next.Y), 5, 5);
         }
+
+        RenderPerspectiveBoxGuide(context, document, guides);
 
         if (!guides.ShowScale || view.Bounds.Width <= ScaleThickness || view.Bounds.Height <= ScaleThickness) return;
         var top = new Rect(ScaleThickness, 0, view.Bounds.Width - ScaleThickness, ScaleThickness);

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
@@ -10,7 +9,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Platform.Storage;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
 
@@ -26,27 +24,20 @@ public sealed partial class MainWindow
         softProofOpen = true;
         try
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Choose a CMYK printer ICC profile",
-                AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("ICC color profile")
-                    { Patterns = new[] { "*.icc", "*.icm", "*.ICC", "*.ICM" } } },
-            });
-            if (windowClosed || files.Count == 0 || doc == null) return;
-            string path = files[0].TryGetLocalPath();
-            if (path == null) { await Dialogs.Info(this, "CMYK soft proof", "Choose a local ICC or ICM file."); return; }
+            var target = doc;
+            var profile = target.PrintProfile ?? await PickCmykPrintProfileAsync();
+            if (windowClosed || target != doc || profile == null) return;
 
-            using var canvas = doc.CopyExportComposite();
+            using var canvas = target.CopyExportComposite();
             double scale = Math.Min(1, 800d / Math.Max(canvas.Width, canvas.Height));
             int width = Math.Max(1, (int)Math.Round(canvas.Width * scale));
             int height = Math.Max(1, (int)Math.Round(canvas.Height * scale));
             byte[] source = SnapshotProofRgb(canvas, width, height);
             var simulated = await Task.Run(() =>
             {
-                byte[] profile = CmykSoftProof.ReadProfile(path);
-                return (Ink: CmykSoftProof.Convert(source, profile, false),
-                    Paper: CmykSoftProof.Convert(source, profile, true));
+                byte[] bytes = profile.Data.ToArray();
+                return (Ink: CmykSoftProof.Convert(source, bytes, false),
+                    Paper: CmykSoftProof.Convert(source, bytes, true));
             });
             if (windowClosed) return;
 
@@ -72,7 +63,7 @@ public sealed partial class MainWindow
             close.Click += (_, _) => dialog.Close();
             var panel = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
             var options = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12) };
-            options.Children.Add(new TextBlock { Text = Path.GetFileName(path), TextWrapping = TextWrapping.Wrap });
+            options.Children.Add(new TextBlock { Text = profile.Name, TextWrapping = TextWrapping.Wrap });
             options.Children.Add(new TextBlock { Text =
                 "Snapshot on white. Uses sRGB display values; does not apply a monitor profile or change the canvas or export.",
                 TextWrapping = TextWrapping.Wrap });
@@ -85,7 +76,7 @@ public sealed partial class MainWindow
             dialog.Content = panel;
             await dialog.ShowDialog(this);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or InvalidDataException)
+        catch (Exception error) when (PrintProfileError(error))
         {
             if (!windowClosed) await Dialogs.Info(this, "Could not soft proof", error.Message);
         }

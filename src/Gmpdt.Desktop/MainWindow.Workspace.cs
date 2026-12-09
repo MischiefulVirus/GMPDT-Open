@@ -218,6 +218,7 @@ namespace PaintClone
             view.FitCompleted += SyncZoom;
             InitializePalettePanel();
             InitializeLayerColorLabels();
+            InitializeLayerGroupMenu();
         }
 
         private void SyncHistory()
@@ -243,7 +244,7 @@ namespace PaintClone
         }
 
         private sealed record LayerRow(string Name, string Properties, IImage Eye, double EyeOpacity, Bitmap Preview,
-            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText);
+            IBrush ColorLabel, bool HasColorLabel, string ColorLabelText, long Identity);
 
         private static string LayerCaption(Layer layer)
         {
@@ -261,7 +262,7 @@ namespace PaintClone
                 (layer.Settings.Draft ? " · Draft" : ""),
                 workspaceIcons["Visible"], layer.Visible ? 1 : 0.35,
                 layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail),
-                label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null);
+                label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null, layer.EditIdentity);
         }
 
         private static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 49, 39);

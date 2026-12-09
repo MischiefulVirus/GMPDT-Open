@@ -19,13 +19,13 @@ internal static class ComicProject
     private const int MaximumPageLayers = 128;
     private const long MaximumProjectLayerPixels = 96_000_000;
 
-    private sealed record Page(string Name, int Width, int Height, int Layers);
+    private sealed record Page(string Name, int Width, int Height, int Layers, ComicPressLayout PressLayout = null);
     private sealed record Manifest(int Version, Page[] Pages);
 
     internal static void Save(string path, IReadOnlyList<Document> pages)
     {
         ArgumentNullException.ThrowIfNull(pages);
-        var manifest = new Manifest(1, pages.Select(p => new Page(p.Name, p.W, p.H, p.Layers.Count)).ToArray());
+        var manifest = new Manifest(1, pages.Select(p => new Page(p.Name, p.W, p.H, p.Layers.Count, ComicPressLayout.Find(p))).ToArray());
         Validate(manifest);
         var destination = Path.GetFullPath(path);
         string temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".gmpdt-comic-{Guid.NewGuid():N}.tmp");
@@ -90,6 +90,7 @@ internal static class ComicProject
                     expectedLayers: page.Layers);
                 pages.Add(document);
                 document.Name = page.Name;
+                if (page.PressLayout is { } print) ComicPressLayout.Set(document, print);
             }
             return pages;
         }
@@ -111,6 +112,8 @@ internal static class ComicProject
                 page.Width is < 1 or > MaximumPageSide || page.Height is < 1 or > MaximumPageSide ||
                 page.Layers is < 1 or > MaximumPageLayers)
                 throw new InvalidDataException("Comic page metadata is invalid.");
+            if (page.PressLayout is { } print && (!print.IsValid() || print.Width != page.Width || print.Height != page.Height))
+                throw new InvalidDataException("The comic print layout does not match the page.");
             long layerPixels = (long)page.Width * page.Height * page.Layers;
             totalLayerPixels += layerPixels;
             if (layerPixels > MaximumPageLayerPixels || totalLayerPixels > MaximumProjectLayerPixels)

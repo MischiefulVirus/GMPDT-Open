@@ -152,7 +152,7 @@ internal sealed class RecoveryStore
         if (source.HI < 0) throw new InvalidOperationException("The document has no committed edits.");
         Snapshot snapshot = source.Hist[source.HI];
         ValidateBudget(snapshot.W, snapshot.H, snapshot.Ls.Count);
-        var copy = new Document(snapshot.W, snapshot.H) { Name = source.Name, Cur = snapshot.Cur };
+        var copy = new Document(snapshot.W, snapshot.H) { Name = source.Name, Cur = snapshot.Cur, PrintProfile = snapshot.PrintProfile };
         try
         {
             foreach (var layer in snapshot.Ls)

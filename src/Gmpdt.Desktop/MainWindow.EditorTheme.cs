@@ -33,6 +33,7 @@ namespace PaintClone
         {
             CurrentEditorTheme = palette;
             SetThemeResources(this, palette);
+            ThemeFloatingStudioPanels(palette);
             if (dialog != null) SetThemeResources(dialog, palette);
         }
 

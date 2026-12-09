@@ -144,7 +144,7 @@ namespace PaintClone
                 a.Stabilization != b.Stabilization || a.TipWidth != b.TipWidth ||
                 a.TipHeight != b.TipHeight || a.DefaultHardness != b.DefaultHardness ||
                 a.DefaultSize != b.DefaultSize || a.DefaultSpacing != b.DefaultSpacing ||
-                a.Opacity != b.Opacity || !Equals(a.Advanced, b.Advanced) ||
+                a.Opacity != b.Opacity || !BrushAdvancedSettings.Equivalent(a.Advanced, b.Advanced) ||
                 a.MaterialOrder != b.MaterialOrder) return false;
             if (a.Tip is null || b.Tip is null)
             {
@@ -154,7 +154,7 @@ namespace PaintClone
             if (a.Materials is null || b.Materials is null) return a.Materials is null && b.Materials is null;
             return a.Materials.Length == b.Materials.Length && a.Materials.Zip(b.Materials).All(pair =>
                 pair.First.Width == pair.Second.Width && pair.First.Height == pair.Second.Height &&
-                pair.First.Tint == pair.Second.Tint && pair.First.Rgba.SequenceEqual(pair.Second.Rgba));
+                pair.First.Tint == pair.Second.Tint && pair.First.VectorTip == pair.Second.VectorTip && pair.First.Rgba.SequenceEqual(pair.Second.Rgba));
         }
 
         /// <summary>
@@ -617,6 +617,7 @@ namespace PaintClone
             });
             var passes = new BrushLabPassEditor(existing.Passes);
             var texture = new BrushLabTextureEditor(window, existing.PaperTexture);
+            var inputCurves = new BrushCurveEditor(existing.InputCurves);
             if (passes.Content is Expander expander) expander.IsExpanded = true;
 
 
@@ -629,6 +630,7 @@ namespace PaintClone
                     new TabItem { Header = "Materials", Content = new ScrollViewer { Content = materialSettings } },
                     new TabItem { Header = "Stroke passes", Content = new ScrollViewer { Content = passes.Content } },
                     new TabItem { Header = "Paper texture", Content = new ScrollViewer { Content = texture.Content } },
+                    new TabItem { Header = "Response curves", Content = inputCurves.Content },
                 },
             };
 
@@ -677,7 +679,7 @@ namespace PaintClone
                     Outline: Pct(outline), SwapOutlineColors: swap.IsChecked == true, Passes: passes.Read(),
                     NonOverlappingStipple: stipple.IsChecked == true, HueJitter: (float)(hueJitter.Value ?? 0),
                     PaperTexture: texture.Read(), RepeatRibbon: ribbon.IsChecked == true,
-                    RibbonRepeatScale: (float)(ribbonScale.Value ?? 1)) : null,
+                    RibbonRepeatScale: (float)(ribbonScale.Value ?? 1), InputCurves: inputCurves.Read()) : null,
                 EditAdvanced: true, Materials: materials.Read(), MaterialOrder: materials.Order, EditMaterials: true);
 
             bool pending = false, closed = false;
@@ -710,6 +712,11 @@ namespace PaintClone
                 stipple.IsEnabled = hueJitter.IsEnabled = flow.IsEnabled = !continuous;
             }
             materials.Changed += QueueRefresh;
+            inputCurves.Changed += () =>
+            {
+                if (inputCurves.Read() != null) enableAdvanced.IsChecked = true;
+                QueueRefresh();
+            };
             ribbon.IsCheckedChanged += (_, _) =>
             {
                 if (ribbon.IsChecked == true) enableAdvanced.IsChecked = true;

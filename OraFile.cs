@@ -14,6 +14,7 @@ namespace PaintClone
 {
     static class Ora
     {
+        private const string PrintProfileEntry = "gmpdt/color/print-output.icc";
         static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
         static readonly string[] Ops = { "svg:src-over", "svg:multiply", "svg:plus", "svg:color-burn", "svg:color-dodge", "svg:overlay", "svg:difference", "svg:src-over", "svg:lighten", "svg:darken", "svg:screen", "svg:src-over", "svg:src-over", "svg:src-over" };
         static void Put(ZipArchive z, string name, Bitmap b)
@@ -27,7 +28,14 @@ namespace PaintClone
             {
                 using (var w = new StreamWriter(z.CreateEntry("mimetype", CompressionLevel.NoCompression).Open(), new UTF8Encoding(false))) w.Write("image/openraster");
                 var sb = new StringBuilder();
-                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"0.0.3\" w=\"" + d.W + "\" h=\"" + d.H + "\"><stack>");
+                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"0.0.3\" w=\"" + d.W + "\" h=\"" + d.H + "\"");
+                if (d.PrintProfile is { } profile)
+                {
+                    sb.Append(" pc:print-profile-name=\"" + SecurityElement.Escape(profile.Name) + "\"");
+                    using var profileStream = z.CreateEntry(PrintProfileEntry).Open();
+                    profileStream.Write(profile.Data);
+                }
+                sb.Append("><stack>");
                 for (int i = d.Layers.Count - 1; i >= 0; i--)
                 {
                     var l = d.Layers[i]; string src = "data/layer" + i + ".png";
@@ -140,12 +148,33 @@ namespace PaintClone
             }
         }
 
+        private static CmykPrintProfile LoadPrintProfile(ZipArchive archive, XElement root)
+        {
+            var name = (string)root.Attribute(EditorNamespace + "print-profile-name");
+            if (name == null) return null;
+            var entry = archive.GetEntry(PrintProfileEntry);
+            if (entry == null || entry.Length is < 132 or > CmykPrintProfile.MaxBytes) return null;
+            try
+            {
+                var data = new byte[(int)entry.Length];
+                using var input = entry.Open();
+                input.ReadExactly(data);
+                if (input.ReadByte() != -1) return null;
+                return new CmykPrintProfile(name, data);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
+            {
+                // A corrupt optional profile must not prevent opening the layered artwork.
+                return null;
+            }
+        }
+
         public static Document Load(string path)
         {
             using (var z = ZipFile.OpenRead(path))
             {
                 XDocument xd; using (var s = z.GetEntry("stack.xml").Open()) xd = XDocument.Load(s);
-                int w = (int)xd.Root.Attribute("w"), h = (int)xd.Root.Attribute("h"); var d = new Document(w, h);
+                int w = (int)xd.Root.Attribute("w"), h = (int)xd.Root.Attribute("h"); var d = new Document(w, h) { PrintProfile = LoadPrintProfile(z, xd.Root) };
                 foreach (var el in xd.Root.Descendants("layer").Reverse())
                 {
                     int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;

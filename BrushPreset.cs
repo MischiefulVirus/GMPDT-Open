@@ -4,6 +4,8 @@ using System.Linq;
 using System.Drawing;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace PaintClone
 {
@@ -14,7 +16,7 @@ namespace PaintClone
         float SpeedSpacing = 0f, float ScatterSize = 1f, float ScatterSizeJitter = 0f,
         float Outline = 0f, bool SwapOutlineColors = false, BrushPass[] Passes = null,
         bool NonOverlappingStipple = false, float HueJitter = 0f, BrushPaperTexture PaperTexture = null,
-        bool RepeatRibbon = false, float RibbonRepeatScale = 1f)
+        bool RepeatRibbon = false, float RibbonRepeatScale = 1f, BrushInputCurves InputCurves = null)
     {
         internal BrushAdvancedSettings Normalize() => this with
         {
@@ -29,7 +31,7 @@ namespace PaintClone
             ScatterSizeJitter = Limit(ScatterSizeJitter, 0, 1, 0),
             Outline = Limit(Outline, 0, .95f, 0), Passes = BrushPass.Normalize(Passes),
             HueJitter = Limit(HueJitter, 0, 180, 0), PaperTexture = PaperTexture?.Normalize(),
-            RibbonRepeatScale = Limit(RibbonRepeatScale, .25f, 4, 1),
+            RibbonRepeatScale = Limit(RibbonRepeatScale, .25f, 4, 1), InputCurves = InputCurves?.Normalize(),
         };
 
         internal static bool Equivalent(BrushAdvancedSettings a, BrushAdvancedSettings b)
@@ -42,6 +44,70 @@ namespace PaintClone
 
         private static float Limit(float value, float min, float max, float fallback) =>
             float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+    }
+
+    /// <summary>Five editable, linearly interpolated samples at equally spaced input positions.</summary>
+    public sealed record BrushResponseCurve(float Start, float Quarter, float Middle, float ThreeQuarters, float End)
+    {
+        internal float At(int index) => index switch { 0 => Start, 1 => Quarter, 2 => Middle, 3 => ThreeQuarters, _ => End };
+
+        internal float Evaluate(float input)
+        {
+            float segment = Math.Clamp(float.IsFinite(input) ? input : 0, 0, 1) * 4;
+            int index = Math.Min((int)segment, 3);
+            float left = At(index);
+            return left + (At(index + 1) - left) * (segment - index);
+        }
+
+        internal BrushResponseCurve Normalize(float max) =>
+            new(ClampFinite(Start, max), ClampFinite(Quarter, max), ClampFinite(Middle, max),
+                ClampFinite(ThreeQuarters, max), ClampFinite(End, max));
+
+        private static float ClampFinite(float value, float maximum) => float.IsFinite(value) ? Math.Clamp(value, 0, maximum) : 1;
+    }
+
+    public sealed record BrushInputCurves(BrushResponseCurve PressureSize = null, BrushResponseCurve PressureOpacity = null,
+        BrushResponseCurve PressureSpacing = null, BrushResponseCurve SpeedSize = null, BrushResponseCurve SpeedOpacity = null,
+        BrushResponseCurve SpeedSpacing = null)
+    {
+        internal bool HasPressure => PressureSize != null || PressureOpacity != null || PressureSpacing != null;
+        internal bool HasSpeed => SpeedSize != null || SpeedOpacity != null || SpeedSpacing != null;
+        internal BrushInputCurves Normalize() => !HasPressure && !HasSpeed ? null : new(
+            PressureSize?.Normalize(1), PressureOpacity?.Normalize(1), PressureSpacing?.Normalize(2),
+            SpeedSize?.Normalize(2), SpeedOpacity?.Normalize(2), SpeedSpacing?.Normalize(2));
+    }
+
+    /// <summary>Sanitized SVG geometry only; it never retains or executes an XML document.</summary>
+    public sealed record BrushSvgTip(string Path, float X, float Y, float Width, float Height, uint Fill, bool EvenOdd = false)
+    {
+        internal const int MaxPathCharacters = 16000;
+        private static readonly Regex Token = new(@"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?", RegexOptions.CultureInvariant);
+
+        internal void Validate()
+        {
+            if (Path is not { Length: > 0 and <= MaxPathCharacters } ||
+                !Bounded(X) || !Bounded(Y) || !Bounded(Width) || !Bounded(Height) ||
+                Width < .01f || Height < .01f) throw new InvalidDataException("Invalid SVG tip coordinates.");
+            int offset = 0, count = 0;
+            foreach (Match match in Token.Matches(Path))
+            {
+                CheckSeparators(Path.AsSpan(offset, match.Index - offset));
+                var value = Path.AsSpan(match.Index, match.Length);
+                if (++count > 2048 || (count == 1 && !value.Equals("M", StringComparison.Ordinal) && !value.Equals("m", StringComparison.Ordinal)) ||
+                    (!char.IsAsciiLetter(value[0]) && (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) || !Bounded(number))))
+                    throw new InvalidDataException("Invalid or excessively complex SVG tip path.");
+                offset = match.Index + match.Length;
+            }
+            CheckSeparators(Path.AsSpan(offset));
+            if (count < 4) throw new InvalidDataException("The SVG tip needs a path.");
+        }
+
+        private static bool Bounded(float value) => float.IsFinite(value) && MathF.Abs(value) <= 100000;
+        private static void CheckSeparators(ReadOnlySpan<char> text)
+        {
+            foreach (char c in text)
+                if (c is not (' ' or '\t' or '\n' or '\r' or ',')) throw new InvalidDataException("Invalid SVG path data.");
+        }
     }
 
     public enum BrushTextureBlend { Mask, Multiply, Overlay }
@@ -67,7 +133,7 @@ namespace PaintClone
             if ((a with { Tile = null }) != (b with { Tile = null })) return false;
             if (a.Tile == null || b.Tile == null) return a.Tile == b.Tile;
             return a.Tile.Width == b.Tile.Width && a.Tile.Height == b.Tile.Height &&
-                a.Tile.Tint == b.Tile.Tint && a.Tile.Rgba.AsSpan().SequenceEqual(b.Tile.Rgba);
+                a.Tile.Tint == b.Tile.Tint && a.Tile.VectorTip == b.Tile.VectorTip && a.Tile.Rgba.AsSpan().SequenceEqual(b.Tile.Rgba);
         }
 
         private static float Limit(float value, float min, float max, float fallback) =>
@@ -100,7 +166,7 @@ namespace PaintClone
     public enum BrushMaterialOrder { Sequential, SeededRandom }
 
     /// <summary>A small row-major RGBA brush tip: original colors or tinted by the primary swatch.</summary>
-    public sealed record BrushMaterial(int Width, int Height, byte[] Rgba, bool Tint = false)
+    public sealed record BrushMaterial(int Width, int Height, byte[] Rgba, bool Tint = false, BrushSvgTip VectorTip = null)
     {
         public const int MaxSize = 128;
         public const int MaxCount = 8;
@@ -111,9 +177,12 @@ namespace PaintClone
             if (materials.Length > MaxCount)
                 throw new InvalidDataException($"A brush can contain at most {MaxCount} materials.");
             foreach (var material in materials)
+            {
                 if (material == null || material.Width is < 1 or > MaxSize || material.Height is < 1 or > MaxSize ||
                     material.Rgba?.Length != material.Width * material.Height * 4)
                     throw new InvalidDataException($"Brush materials must contain exact RGBA pixels and fit within {MaxSize} × {MaxSize}.");
+                material.VectorTip?.Validate();
+            }
             return materials;
         }
 

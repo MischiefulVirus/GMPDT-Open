@@ -17,6 +17,7 @@ internal sealed class CanvasDrawingGuides
     internal const int MaxVanishingPoints = 3;
     internal List<CanvasGuide> Items { get; } = new();
     internal BezierSnapGuide? Curve { get; set; }
+    internal PerspectiveBoxGuide? Box { get; set; }
     internal bool Visible { get; set; } = true;
     internal bool Snap { get; set; } = true;
     internal bool ShowScale { get; set; }
@@ -42,7 +43,7 @@ internal sealed class CanvasDrawingGuides
 
     internal CanvasGuideProjection? Begin(PointF down, double zoom)
     {
-        if (!Snap || !Visible || (Items.Count == 0 && Curve == null) || !double.IsFinite(zoom) || zoom <= 0) return null;
+        if (!Snap || !Visible || (Items.Count == 0 && Curve == null && Box == null) || !double.IsFinite(zoom) || zoom <= 0) return null;
 
         CanvasGuide? closest = null;
         var distance = 8 / zoom;
@@ -71,8 +72,10 @@ internal sealed class CanvasDrawingGuides
                 return new CanvasGuideProjection(down, null, Array.Empty<PointF>(), 0, projection);
         }
 
-        if (closest.HasValue || vanishingPoints.Count > 0)
-            return new CanvasGuideProjection(down, closest, vanishingPoints, (float)(3 / zoom));
+        var box = !closest.HasValue ? Box?.Project() : null;
+        if (box?.IsNear(down, distance) != true) box = null;
+        if (closest.HasValue || vanishingPoints.Count > 0 || box != null)
+            return new CanvasGuideProjection(down, closest, vanishingPoints, (float)(3 / zoom), axes: box?.Axes);
         return null;
     }
 }
@@ -81,7 +84,7 @@ internal sealed class CanvasDrawingGuides
 // cannot kink the line. Perspective commits to the closest direction only once.
 internal sealed class CanvasGuideProjection(
     PointF origin, CanvasGuide? line, IReadOnlyList<PointF> vanishingPoints, float directionThreshold,
-    BezierStrokeProjection? curve = null)
+    BezierStrokeProjection? curve = null, IReadOnlyList<PerspectiveBoxAxis>? axes = null)
 {
     private PointF? direction;
 
@@ -106,6 +109,18 @@ internal sealed class CanvasGuideProjection(
             if (dx * dx + dy * dy < directionThreshold * directionThreshold) return origin;
 
             float best = -1;
+            if (axes != null)
+            {
+                foreach (var axis in axes)
+                {
+                    var candidate = axis.DirectionAt(origin);
+                    if (candidate == System.Numerics.Vector2.Zero) continue;
+                    float score = MathF.Abs(dx * candidate.X + dy * candidate.Y);
+                    if (score <= best) continue;
+                    best = score;
+                    direction = new PointF(candidate.X, candidate.Y);
+                }
+            }
             foreach (var vanishingPoint in vanishingPoints)
             {
                 float vx = vanishingPoint.X - origin.X, vy = vanishingPoint.Y - origin.Y;

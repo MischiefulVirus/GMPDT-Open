@@ -22,6 +22,7 @@
     <Compile Include="../../BrushPreset.cs" Link="Linked/BrushPreset.cs" />
     <Compile Include="../../BrushTipLibrary.cs" Link="Linked/BrushTipLibrary.cs" />
     <Compile Include="../../Core.cs" Link="Linked/Core.cs" />
+    <Compile Include="../../CmykPrintProfile.cs" Link="Linked/CmykPrintProfile.cs" />
     <Compile Include="../../EditTimelapseCore.cs" Link="Linked/EditTimelapseCore.cs" />
     <Compile Include="../../DenpaComputationalEffects.cs" Link="Linked/DenpaComputationalEffects.cs" />
     <Compile Include="../../DenpaEffects.cs" Link="Linked/DenpaEffects.cs" />

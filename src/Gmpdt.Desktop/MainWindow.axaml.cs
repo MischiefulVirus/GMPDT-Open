@@ -105,6 +105,7 @@ namespace PaintClone
                 shapePresets.Items.Add(new ComboBoxItem { Content = name });
 
             InitializeWorkspace();
+            InitializeHighDepthPngTool();
             this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
@@ -244,8 +245,9 @@ namespace PaintClone
         {
             syncing = true;
             var list = this.FindControl<ListBox>("LayerList");
-            list.ItemsSource = doc?.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
-            list.SelectedIndex = doc == null ? -1 : doc.Layers.Count - 1 - doc.Cur;
+            var rows = doc?.Layers.AsEnumerable().Reverse().Select(CreateLayerRow).ToArray();
+            list.ItemsSource = rows;
+            SelectLayerRows(list, rows);
             syncing = false;
         }
 
@@ -1187,19 +1189,8 @@ namespace PaintClone
         // ------------------------------------------------------------ layer panel
         private void OnLayerSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (syncing || doc == null) return;
-            int index = this.FindControl<ListBox>("LayerList").SelectedIndex;
-            if (index < 0) return;
-            EndMaskStroke(false);
-            CancelAreaPainting();
-            FinishRetouch();
-            FinishRecolor();
-            FinishCloneStamp();
-            CancelCanvasDraft();
-            doc.Cur = Math.Clamp(doc.Layers.Count - 1 - index, 0, doc.Layers.Count - 1);
-            SyncLayerControls();
-            view.Refresh();
-            UpdateStatus();
+            if (syncing || doc == null || sender is not ListBox list || list.SelectedIndex < 0) return;
+            ApplyLayerRowSelection(list, e);
         }
 
         private void OnLayerOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1488,14 +1479,16 @@ namespace PaintClone
             if (document == null) return false;
             string path = document.FilePath;
             bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
-            if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path)))
+            bool requireOra = document.PrintProfile != null;
+            if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
+                || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
-                    FileTypeChoices = layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
+                    FileTypeChoices = requireOra ? SaveTypes().Take(1).ToArray() : layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
                 });
                 if (file == null) return false;
                 path = file.TryGetLocalPath();
@@ -1504,6 +1497,11 @@ namespace PaintClone
             }
             var tab = documents.Find(item => item.Document == document);
             if (tab == null) return false;
+            if (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase))
+            {
+                await Dialogs.Info(this, "Save Print Document", "Use OpenRaster (.ora) to keep the document print profile. Use Studio → Export CMYK PSD for a printer-ready copy.");
+                return false;
+            }
             if (layeredOnly && !DocumentIo.IsLayeredFormat(path))
             {
                 await Dialogs.Info(this, "Save Layered Image", "Use .ora or an 8-bit RGB .psd to keep layers and masks, or choose Export to write a flattened copy.");

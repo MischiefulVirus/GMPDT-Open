@@ -13,13 +13,17 @@ namespace PaintClone
     public sealed class StudioProfile
     {
         public StudioProfile(string name, bool toolsVisible, bool inspectorVisible,
-            double toolsWidth, double inspectorWidth)
+            double toolsWidth, double inspectorWidth, bool dockSwapped = false,
+            string inspectorOrder = null, int floatingPanels = 0)
         {
             Name = name;
             ToolsVisible = toolsVisible;
             InspectorVisible = inspectorVisible;
             ToolsWidth = toolsWidth;
             InspectorWidth = inspectorWidth;
+            DockSwapped = dockSwapped;
+            InspectorOrder = NormalizeInspectorOrder(inspectorOrder);
+            FloatingPanels = floatingPanels is >= 0 and <= 7 ? floatingPanels : 0;
         }
 
         public string Name { get; }
@@ -27,6 +31,16 @@ namespace PaintClone
         public bool InspectorVisible { get; }
         public double ToolsWidth { get; }
         public double InspectorWidth { get; }
+        public bool DockSwapped { get; }
+        public string InspectorOrder { get; }
+        public int FloatingPanels { get; }
+
+        internal static string NormalizeInspectorOrder(string order)
+        {
+            // H=History, L=Layers, C=Colors. Only complete permutations are valid.
+            if (order is "HLC" or "HCL" or "LHC" or "LCH" or "CHL" or "CLH") return order;
+            return "HLC";
+        }
     }
 
     /// <summary>
@@ -109,7 +123,8 @@ namespace PaintClone
                     string name = NormalizeName(dto.Name);
                     if (name == null || !seen.Add(name)) continue;
                     profiles.Add(new StudioProfile(name, dto.ToolsVisible, dto.InspectorVisible,
-                        ClampTools(dto.ToolsWidth), ClampInspector(dto.InspectorWidth)));
+                        ClampTools(dto.ToolsWidth), ClampInspector(dto.InspectorWidth),
+                        dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels));
                     if (profiles.Count >= MaxProfiles) break;
                 }
                 return profiles;
@@ -145,7 +160,8 @@ namespace PaintClone
                 if (!string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
                     profiles.Add(existing);
             profiles.Add(new StudioProfile(name, profile.ToolsVisible, profile.InspectorVisible,
-                ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth)));
+                ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth),
+                profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels));
             if (profiles.Count > MaxProfiles)
                 profiles.RemoveRange(0, profiles.Count - MaxProfiles);
 
@@ -176,6 +192,9 @@ namespace PaintClone
                     InspectorVisible = profile.InspectorVisible,
                     ToolsWidth = profile.ToolsWidth,
                     InspectorWidth = profile.InspectorWidth,
+                    DockSwapped = profile.DockSwapped,
+                    InspectorOrder = profile.InspectorOrder,
+                    FloatingPanels = profile.FloatingPanels,
                 });
 
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(file, SerializerOptions);
@@ -228,6 +247,9 @@ namespace PaintClone
             public bool InspectorVisible { get; set; }
             public double ToolsWidth { get; set; }
             public double InspectorWidth { get; set; }
+            public bool DockSwapped { get; set; }
+            public string InspectorOrder { get; set; }
+            public int FloatingPanels { get; set; }
         }
     }
 }
