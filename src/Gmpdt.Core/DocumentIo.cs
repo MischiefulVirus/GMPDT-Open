@@ -33,10 +33,14 @@ namespace PaintClone
         {
             var extension = Path.GetExtension(path);
             if (string.Equals(extension, ".gmp16", StringComparison.OrdinalIgnoreCase)) return true;
-            if (!string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) &&
+            bool psd = string.Equals(extension, ".psd", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(extension, ".psb", StringComparison.OrdinalIgnoreCase);
+            if (!psd && !string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(extension, ".apng", StringComparison.OrdinalIgnoreCase)) return false;
             using var stream = File.OpenRead(path);
-            return HighDepthPng.LooksLikeSixteenBitPng(stream);
+            // Recognize the precision PSD header even if the strict reader will refuse
+            // its layers, channels, compression, or embedded color profile.
+            return psd ? HighDepthPng.LooksLikeSixteenBitPsd(stream) : HighDepthPng.LooksLikeSixteenBitPng(stream);
         }
 
         public static Document Open(string path)

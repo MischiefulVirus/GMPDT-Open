@@ -1008,6 +1008,11 @@ namespace PaintClone
                         ShowDropStatus("The web image download timed out.");
                     return null;
                 }
+                catch (WebImageImport.PrecisionPsdRequiresLocalFileException error)
+                {
+                    if (!windowClosed && !cancellation.IsCancellationRequested) ShowDropStatus(error.Message);
+                    return null;
+                }
                 catch (Exception error)
                 {
                     // Never include the URL or destination path in diagnostics.

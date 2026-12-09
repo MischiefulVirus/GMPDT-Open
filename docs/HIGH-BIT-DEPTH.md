@@ -65,6 +65,24 @@ old projects; masked and linear-light projects use a newer format that older
 builds do not open. Leave **Edit Mask** before mirroring or rotating. The operation
 transforms every layer and mask together and can be undone in one step.
 
+### Bring in PSD samples or convert an embedded profile
+
+**File → Open** can also read a local, flattened **16-bit RGB PSD** with
+three channels and raw (uncompressed) image data. It opens as one opaque
+precision layer. Save a new **.gmp16** project or export a **16-bit PNG**;
+the source PSD is never overwritten. Layered, compressed, profile-tagged,
+and non-RGB PSDs are outside this import path. Web drag-and-drop does not
+place a 16-bit PSD as an ordinary bitmap: download it and use File → Open.
+
+On a precision document made from PNGs with a supported embedded RGB ICC
+profile, **Convert ICC to sRGB…** explicitly converts stored 16-bit RGB
+values across the project, including hidden layers. Alpha and layer masks
+stay unchanged. Blends can look different after conversion. Cancel leaves
+the document untouched; a successful conversion can be undone. This uses
+Little CMS, not a rename of the color tag. It does not color-manage the
+display, convert HDR, or support CMYK and arbitrary LUT profiles. Native
+availability must be verified on the platform you use.
+
 ### Make a selection and adjust exact samples
 
 Choose **Select rectangle**, drag on the preview, and optionally set a
@@ -76,7 +94,10 @@ For angled or irregular edges, choose **Select polygon**, click at least three
 corners, and press Enter or **Finish Polygon**. Hold the same modifiers on
 the first point to combine shapes. Esc cancels the unfinished shape without
 clearing an existing selection. Polygon edges use partial pixel coverage;
-the adjustable Feather control is for rectangles.
+the adjustable Feather control is for rectangles. **Magic wand** samples the
+active layer's stored RGBA, not the displayed blend. Pick **Contiguous** or
+**All matching** and set a tolerance from 0 to 65,535 before clicking a pixel.
+Shift, Alt, and Shift+Alt combine with the existing selection.
 
 **Adjust 16-bit…** offers Invert, Saturation, and Exposure. These work at
 16-bit depth and honor an active selection. They leave alpha unchanged.
@@ -85,7 +106,9 @@ blending. It samples the original 16-bit data for the screen; **Apply** uses
 every selected source pixel, while **Cancel** leaves the layer and Undo
 history unchanged.
 Levels and Gaussian Blur also honor selections. Blur samples from the full
-neighborhood, but only writes where the selection allows it.
+neighborhood, but only writes where the selection allows it. **Preview Levels…**
+and **Preview Gaussian Blur…** show a movable, unscaled crop from the active layer before
+masks and blends. Apply still uses the entire selected area, not just that crop.
 
 ### Fill or smudge a precise area
 
@@ -100,6 +123,41 @@ Choose **Smudge** and drag from existing paint into a neighboring area.
 controls how strongly it mixes into the destination. Width, hardness, texture,
 and selection all apply. Clicking without dragging does not paint. Smudge
 works on the active pixel layer, not its mask, and does not use pen pressure.
+
+#### Try it: fill Prismatic Valley
+
+[Download the finished layered example](user-guide/examples/prismatic-valley.gmp16)
+to inspect it in GMPDT. Use **Download raw file** if GitHub opens a file page
+instead. The two layers are editable; the dashed selection itself is not saved.
+
+1. To start from unfilled artwork, run the
+   [original artwork generator](user-guide/examples/make-prismatic-valley.py)
+   with Python 3 (no additional packages). It writes the starter project in
+   your current directory. Run this from a scratch directory or pass a new
+   output filename if a starter already exists.
+
+   ```sh
+   python3 /path/to/make-prismatic-valley.py
+   ```
+
+2. Choose **File → Open**, select `prismatic-valley-before.gmp16`, and select
+   layer **2. Valley color fields**. The **16-bit** tab badge identifies the
+   precision workspace. Choose **Fit** if the canvas isn't fully visible.
+3. Choose **Select polygon**. Click four points, roughly at **32% across,
+   43% down**; **66%, 44%**; **54%, 78%**; and **36%, 71%**, measured from the
+   artwork's top-left corner. Press **Enter** or click **Finish Polygon**.
+   Look for **Selection active** and the dashed boundary.
+4. Choose **Bucket fill**. Enter `F7A1BA123D09` in **RGB hex**, set
+   **Tolerance** to `0` and **Fill alpha** to `65535`, and leave **Replace**
+   selected. Click the teal area inside the selection, about **46% across,
+   61% down**. Only the connected matching teal changes to gold; matching
+   pixels outside the polygon and neighboring shades stay unchanged.
+5. Choose **Inspect** and click solid gold to verify **R 63393, G 47634,
+   B 15625, A 65535**. Save the example under a new name with
+   **Save Layered Project** to preserve both layers, or use **Save PNG Copy**
+   for a rendered 16-bit image.
+
+![GMPDT's native 16-bit tab shows a gold bucket-filled parcel bounded by a dashed polygon over teal mountains and a moonlit violet sky.](user-guide/images/precision-polygon-bucket.png)
 
 ### Paint a soft or textured stroke at 16-bit precision
 

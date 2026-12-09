@@ -53,6 +53,81 @@ public class EffectPreviewTests
     }
 
     [AvaloniaFact]
+    public void SeaUrchinComicMenuPreviewsCancelsAppliesAndUndoesOnTransparentLayer()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.View.Document;
+        document.AddLayer();
+        document.MarkSaved();
+        Dispatcher.UIThread.RunJobs();
+
+        const string effectName = "Sea-Urchin Emphasis Lines";
+        var effects = window.FindControl<MenuItem>("EffectsMenu")!;
+        var comic = Assert.Single(effects.Items.OfType<MenuItem>(), item => Equals(item.Header, "Comic"));
+        var menuItem = Assert.Single(comic.Items.OfType<MenuItem>(), item => Equals(item.Header, effectName));
+        Assert.IsType<Image>(menuItem.Icon);
+        Assert.False(Px.Get(EditorIcons.ForEffect(effectName)).SequenceEqual(
+            Px.Get(EditorIcons.ForEffect("Spiral Speed Lines"))));
+        var effect = Assert.Single(Fx.Effects, item => item.Name == effectName);
+        Assert.True(effect.DrawsOnEmptyLayer);
+        int history = document.HI;
+        var baseline = Px.Get(document.Active.Bmp);
+        Assert.All(baseline, pixel => Assert.Equal(0, pixel));
+
+        var dialog = OpenEffect(session, "EffectsMenu", effectName);
+        var apply = DialogButton(dialog, "Apply");
+        var sliders = dialog.GetVisualDescendants().OfType<Slider>().ToArray();
+        Assert.Equal(9, sliders.Length);
+        PumpUntil(window, () => apply.IsEnabled);
+        sliders[5].Value = 31;
+        sliders[8].Value = 4112;
+        Assert.False(apply.IsEnabled);
+        PumpUntil(window, () => apply.IsEnabled && PreviewStatus(dialog).Text == "Preview ready");
+
+        // Choose an opaque interior sample of an actual ray, not an arbitrary screen
+        // coordinate: the stroke geometry includes seeded jitter and AA edges.
+        var oracle = SeaUrchinEmphasisLines.RenderOverlay(document.W, document.H,
+            SeaUrchinEmphasisLines.Options.Default with { WidthPixels = 31, Seed = 4112 },
+            TestContext.Current.CancellationToken);
+        int sample = Enumerable.Range(0, oracle.Length).First(index =>
+            index / document.W is > 30 and < 90 && index % document.W is > 100 and < 700 &&
+            oracle[index] >>> 24 >= 242 && oracle[index + 2 * document.W + 2] >>> 24 >= 242 &&
+            oracle[index - 2 * document.W - 2] >>> 24 >= 242);
+        float x = sample % document.W + .5f, y = sample / document.W + .5f;
+        int previewPixel = CapturePixel(window, session.View, x, y);
+        Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+        Assert.Equal(history, document.HI);
+        Assert.False(document.Dirty);
+        DialogButton(dialog, "Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpUntil(window, () => !window.OwnedWindows.Contains(dialog));
+        Assert.NotEqual(previewPixel, CapturePixel(window, session.View, x, y));
+        Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+        Assert.Equal(history, document.HI);
+
+        dialog = OpenEffect(session, "EffectsMenu", effectName);
+        apply = DialogButton(dialog, "Apply");
+        sliders = dialog.GetVisualDescendants().OfType<Slider>().ToArray();
+        sliders[5].Value = 31;
+        sliders[8].Value = 4112;
+        PumpUntil(window, () => apply.IsEnabled && PreviewStatus(dialog).Text == "Preview ready");
+        Assert.Equal(previewPixel, CapturePixel(window, session.View, x, y));
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpUntil(window, () => !window.OwnedWindows.Contains(dialog) && document.HI == history + 1);
+        Assert.Equal(effectName, document.Hist[document.HI].Name);
+        var committed = Px.Get(document.Active.Bmp);
+        Assert.Contains(committed, pixel => pixel >>> 24 >= 242);
+        Assert.Equal(oracle.Select(pixel => pixel >>> 24), committed.Select(pixel => pixel >>> 24));
+        Assert.Equal(0, committed[(document.H / 2) * document.W + document.W / 2]);
+        Assert.True(document.Dirty);
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(history, document.HI);
+        Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+    }
+
+    [AvaloniaFact]
     public void RadialChromaticAberrationIsAvailableWithLivePreviewCommitAndUndo()
     {
         using var session = new Session();

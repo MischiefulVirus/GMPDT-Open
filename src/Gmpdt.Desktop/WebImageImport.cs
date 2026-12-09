@@ -158,11 +158,22 @@ namespace PaintClone
             throw new InvalidDataException("The image server redirected too many times.");
         }
 
+        internal sealed class PrecisionPsdRequiresLocalFileException : NotSupportedException
+        {
+            internal PrecisionPsdRequiresLocalFileException()
+                : base("Download this 16-bit PSD, then use File → Open to open the local file in a precision tab.") { }
+        }
+
         private static SD.Bitmap Decode(byte[] bytes, string extension)
         {
             // Read dimensions without allocating full pixels. Never let ImageMagick sniff
             // arbitrary downloaded bytes as document, script, or URL formats.
             using var stream = new MemoryStream(bytes, writable: false);
+            // This path only supports bitmap placement. Inspect the body (not its
+            // extension) and fail closed rather than decode a precision PSD to 8 bit.
+            if (HighDepthPng.LooksLikeSixteenBitPsd(stream))
+                throw new PrecisionPsdRequiresLocalFileException();
+            stream.Position = 0;
             using var codec = SKCodec.Create(stream);
             if (codec != null)
             {

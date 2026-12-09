@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #nullable enable
 using System;
-using System.Collections.Generic;
-using System.Numerics;
 using System.Threading;
 
 namespace PaintClone;
@@ -20,8 +18,7 @@ internal sealed partial class HighDepthPng
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if ((uint)seedX >= (uint)Width) throw new ArgumentOutOfRangeException(nameof(seedX));
-        if ((uint)seedY >= (uint)Height) throw new ArgumentOutOfRangeException(nameof(seedY));
+        CheckColorSeed(seedX, seedY);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (selection != null && (selection.Width != Width || selection.Height != Height))
             throw new ArgumentException("The precision selection must match the layer dimensions.", nameof(selection));
@@ -41,34 +38,11 @@ internal sealed partial class HighDepthPng
         byte outputType = addAlpha ? (byte)(gray ? 4 : 6) : colorType;
         PrecisionTileRaster.Editor? edits = null;
 
-        // At most one stack entry per non-empty 32-pixel pending word. There
-        // are no per-pixel nodes, recursive calls, or allocations by bounding box.
-        int words = (checked(Width * Height) + 31) / 32;
-        var discovered = new uint[words];
-        var pending = new uint[words];
-        var work = new Stack<int>();
-        Schedule(seedY * Width + seedX);
-        int checkedPixels = 0;
-        while (work.Count != 0)
-        {
-            if ((checkedPixels++ & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            int word = work.Peek();
-            int bit = BitOperations.TrailingZeroCount(pending[word]);
-            pending[word] &= ~(1u << bit);
-            if (pending[word] == 0) work.Pop();
-            int index = word * 32 + bit;
-            int y = index / Width, x = index - y * Width;
-
-            ushort strength = selection?.GetCoverage(x, y) ?? ushort.MaxValue;
-            if (strength == 0) continue;
-            var original = Pixel(x, y); // always the source, never an edited pixel
-            if (Math.Abs(original.R - seed.R) > tolerance || Math.Abs(original.G - seed.G) > tolerance ||
-                Math.Abs(original.B - seed.B) > tolerance || Math.Abs(original.A - seed.A) > tolerance)
-                continue;
-
-            var after = FillPixel(original, color, strength, mode);
-            if (after != original)
+        VisitMatchingRegion(seedX, seedY, seed, tolerance, true, selection,
+            (x, y, original, strength) =>
             {
+                var after = FillPixel(original, color, strength, mode);
+                if (after == original) return;
                 edits ??= addAlpha ? CopyWithExplicitAlpha() : samples.Edit();
                 edits.Set(x, y, 0, after.R);
                 if (!gray)
@@ -77,29 +51,12 @@ internal sealed partial class HighDepthPng
                     edits.Set(x, y, 2, after.B);
                 }
                 if (outputChannels > colorChannels) edits.Set(x, y, outputChannels - 1, after.A);
-            }
-
-            if (x > 0) Schedule(index - 1);
-            if (x + 1 < Width) Schedule(index + 1);
-            if (y > 0) Schedule(index - Width);
-            if (y + 1 < Height) Schedule(index + Width);
-        }
-        cancellationToken.ThrowIfCancellationRequested();
+            }, cancellationToken);
         if (edits == null) return this;
         var metadata = CloneMetadata();
         if (addAlpha) metadata.Remove(0x74524E53); // exact stored alpha now replaces the key
         metadata.Remove(0x73424954); // old sBIT may not describe new arbitrary 16-bit samples
         return new HighDepthPng(Width, Height, outputType, outputChannels, edits.Freeze(), metadata);
-
-        void Schedule(int index)
-        {
-            int word = index >> 5;
-            uint mask = 1u << (index & 31);
-            if ((discovered[word] & mask) != 0) return;
-            discovered[word] |= mask;
-            if (pending[word] == 0) work.Push(word);
-            pending[word] |= mask;
-        }
 
         PrecisionTileRaster.Editor CopyWithExplicitAlpha()
         {

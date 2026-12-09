@@ -16,6 +16,7 @@ The old WinForms build is separate.
 | Paint with a tablet, build a brush, or ink against a guide | [Brushes and inking](brushes-and-inking.md) |
 | Make an animation, draw a comic, or prepare a cover for print | [Animation, comics, and print](animation-comics-print.md) |
 | Rearrange panels, recover work, or connect a local assistant | [Workspace, recovery, and automation](workspace-and-automation.md) |
+| Fill a polygon without reducing bit depth | [Try it: fill Prismatic Valley](../HIGH-BIT-DEPTH.md#try-it-fill-prismatic-valley) |
 
 ## Get started
 
@@ -87,7 +88,7 @@ to narrow down a problem.
 | Editable animation | **`.gmpanim`** | Preserves editable cels. GIF and APNG are rendered delivery formats. |
 | Editable comic project | **`.gmpcomic`** | Preserves ordered pages and cover layout metadata. Export pages separately for sharing. |
 | Printer handoff | **Print PNG** or **CMYK PSD** | Print PNG carries a DPI tag. CMYK PSD is flattened and needs an output ICC profile and Little CMS 2. |
-| Keep original 16-bit PNG samples | **File → 16-bit PNG Tool** | Use the separate workspace to inspect, paint, adjust, and save layered 16-bit files. The normal canvas is still 8-bit. |
+| Keep original 16-bit PNG samples | **File → Open** | PNGs at 16 bits per channel and layered `.gmp16` projects open in a precision tab. The normal canvas is still 8-bit. |
 
 See [package format limits](../AVALONIA-PACKAGING.md) and [layered PSD support](../LAYERED-PSD.md)
 before passing editable work to another app.

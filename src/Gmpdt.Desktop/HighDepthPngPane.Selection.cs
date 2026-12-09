@@ -192,12 +192,13 @@ internal sealed partial class HighDepthPngPane
         }
         if (selectionTools == null) return;
         bool ready = !closed && !busy && !HasActiveStroke && !HasPrecisionSelectionGesture && Png != null;
-        selectionTools.IsVisible = Png != null && (IsPrecisionSelectionMode || activeSelection != null);
+        selectionTools.IsVisible = Png != null && (IsPrecisionSelectionMode || PrecisionWandModeActive || activeSelection != null);
         selectionFeather!.IsEnabled = ready && IsPrecisionSelectionMode;
         clearPrecisionSelection!.IsEnabled = invertPrecisionSelection!.IsEnabled = ready && activeSelection != null;
         selectionLabel!.Text = HasPrecisionSelectionGesture ? "Selecting…"
             : activeSelection is { IsEmpty: true } ? "Empty selection"
             : activeSelection != null ? "Selection active"
+            : PrecisionWandModeActive ? "Click a sample color"
             : "Drag a rectangle";
     }
 

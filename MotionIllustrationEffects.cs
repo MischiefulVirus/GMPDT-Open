@@ -42,6 +42,26 @@ namespace PaintClone
                 Run = (s, w, h, p) => SpiralMotionLines(s, w, h, (int)p[0], p[1] * Math.PI / 180,
                     p[2] / 100, p[3], p[4] / 100, p[5] / 100, p[6] / 100, (int)p[7])
             };
+#if GMPDT_UNIFIED
+            yield return new Effect
+            {
+                Name = "Sea-Urchin Emphasis Lines", Cat = "Comic", DrawsOnEmptyLayer = true,
+                // The procedural full-frame work is bounded and cancellable in the effect
+                // dialog, but should not run inside the non-cancellable layer compositor.
+                SupportsLiveLayers = false,
+                Description = "Add tapered straight comic strokes around a movable clear subject area. "
+                    + "Use an empty layer for independent editing. Maximum 16 megapixels.",
+                Ps = new[] { X(), Y(), P("Open center %", 0, 100, 42, false),
+                    P("Tip taper %", 0, 100, 88, false), P("Line count", SeaUrchinEmphasisLines.MinimumDensity,
+                        SeaUrchinEmphasisLines.MaximumDensity, 72),
+                    P("Width (px)", .5, 96, 5.5, false), P("Length variation %", 0, 100, 55, false),
+                    P("Opacity %", 0, 100, 95, false), Ink("Ink", 0x141414, 1), P("Seed", 0, 999999, 903) },
+                Run = (source, width, height, p) => SeaUrchinEmphasisLines.RenderOver(source, width, height,
+                    new SeaUrchinEmphasisLines.Options(p[0] / 100, p[1] / 100, p[2] / 100, p[3] / 100,
+                        (int)p[4], p[5], p[6] / 100, p[7] / 100, (int)p[8], (int)p[9]),
+                    RenderCancellation)
+            };
+#endif
         }
 
         private static double MotionEdgeRadius(int w, int h, double cx, double cy)

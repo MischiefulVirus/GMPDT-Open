@@ -25,6 +25,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private static readonly FilePickerFileType PngType = new("PNG image")
         { Patterns = new[] { "*.png", "*.PNG" }, MimeTypes = new[] { "image/png" } };
 
+    private static readonly FilePickerFileType PsdInputType = new("Flattened 16-bit RGB PSD (raw)")
+        { Patterns = new[] { "*.psd", "*.PSD" }, MimeTypes = new[] { "image/vnd.adobe.photoshop" } };
+
     private static readonly FilePickerFileType ProjectType = new("GMPDT 16-bit layered project")
         { Patterns = new[] { "*.gmp16", "*.GMP16" } };
 
@@ -69,7 +72,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         getBrushPressure = pressureSettings ?? (() => (owner as MainWindow)?.CurrentPenPressureSettings ?? PenPressureSettings.Default);
         Focusable = true;
         newCanvas = new Button { Content = "New 16-bit Canvas…" };
-        open = new Button { Content = "Open PNG or Project…" };
+        open = new Button { Content = "Open Precision Image / Project…" };
         saveProject = new Button { Content = "Save Layered Project…" };
         layerChooser = new ComboBox { MinWidth = 140, MaxWidth = 215 };
         AutomationProperties.SetName(layerChooser, "Precision layer");
@@ -113,7 +116,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         gamma = Number("Midtone gamma", 0.1m, 10, 1, 0.05m, "0.00");
         mode = new ComboBox
         {
-            ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode, PolygonSelectionMode, GradientMode, BucketFillMode, SmudgeMode },
+            ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode, PolygonSelectionMode, PrecisionWandMode, GradientMode, BucketFillMode, SmudgeMode },
             SelectedIndex = 0,
         };
         AutomationProperties.SetName(mode, "16-bit PNG mode");
@@ -153,6 +156,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
         var commands = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
         foreach (Button button in new[] { newCanvas, open, save, saveProject, horizontal, vertical, rotate, undo, redo }) commands.Children.Add(button);
+        AttachPrecisionIccConversion(commands);
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Spacing = 6 };
         top.Children.Add(new TextBlock
         {
@@ -166,6 +170,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             Labeled("Black", black), Labeled("White", white), Labeled("Gamma", gamma), applyLevels, Labeled("Blur radius", blurRadius), applyBlur })
             levels.Children.Add(control);
         AttachPrecisionPointAdjustments(levels);
+        AttachPrecisionFilterPreviews(levels);
         top.Children.Add(levels);
         var paint = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { mode, Labeled("RGB hex", ink),
@@ -176,6 +181,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         top.Children.Add(CreatePaintStyleControls());
         top.Children.Add(CreatePrecisionSelectionControls());
         top.Children.Add(CreatePrecisionPolygonControls());
+        top.Children.Add(CreatePrecisionWandControls());
         top.Children.Add(CreatePrecisionBucketControls());
         top.Children.Add(CreateGradientControls());
         var layers = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -284,6 +290,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     internal void FinishActiveStroke()
     {
+        CancelPrecisionWandSearch();
         CancelPrecisionGradientGesture();
         CancelPrecisionPolygonDraft();
         CancelPrecisionSelectionGesture();
@@ -294,6 +301,8 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (closed) return;
         closed = true;
+        AbandonPrecisionWandSearch();
+        CancelPrecisionIccConversion(invalidate: true);
         CancelPrecisionGradientGesture();
         CancelPrecisionPolygonDraft();
         CancelPrecisionSelectionGesture();
@@ -319,8 +328,10 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     internal void SetProject(HighDepthProject source, string name)
     {
+        AbandonPrecisionWandSearch();
         ResetPrecisionSelection();
         ObjectDisposedException.ThrowIf(closed, this);
+        CancelPrecisionIccConversion(invalidate: true);
         project = savedProject = source;
         ResetPrecisionViewport();
         activeLayer = source.Count - 1;
@@ -402,7 +413,8 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         if (busy || HasActiveStroke || HasPrecisionSelectionGesture || Png is not { } image ||
             !e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
         if (TryBeginPrecisionGradient(e, image)) return;
-        if (await TryBeginPrecisionPolygonAsync(e, image) || await TryBeginPrecisionBucketFillAsync(e, image)) return;
+        if (await TryBeginPrecisionPolygonAsync(e, image) || await TryBeginPrecisionWandAsync(e, image) ||
+            await TryBeginPrecisionBucketFillAsync(e, image)) return;
         if (!EditingMask && TryBeginPrecisionSelection(e, image)) { SetBusy(busy); return; }
         if (HasPrecisionSelectionGesture || !TryCanvasPoint(e, image, out Point point)) return;
         if (!EditingMask && mode.SelectedIndex <= 0)
@@ -594,10 +606,17 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     internal static HighDepthProject ReadProjectPath(string path)
     {
+        if (path.EndsWith(".psb", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("16-bit PSB is not supported. Use a flattened, raw 16-bit RGB PSD v1 or a 16-bit PNG.");
+        if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
+        {
+            using var input = File.OpenRead(path);
+            return new HighDepthProject(HighDepthPng.ReadFlattenedRgb16Psd(input), LayerName(path));
+        }
         if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
             return new HighDepthProject(HighDepthPng.Load(path), LayerName(path));
-        using var input = File.OpenRead(path);
-        return HighDepthProject.Read(input);
+        using var projectInput = File.OpenRead(path);
+        return HighDepthProject.Read(projectInput);
     }
 
     internal async Task CreateCanvasAsync()
@@ -627,11 +646,11 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         try
         {
             var options = new FilePickerOpenOptions { Title = "Open a precision image or project", AllowMultiple = false,
-                FileTypeFilter = new[] { PngType, ProjectType } };
+                FileTypeFilter = new[] { PngType, PsdInputType, ProjectType } };
             var files = await owner.StorageProvider.OpenFilePickerAsync(options);
             if (files.Count == 0 || closed) return;
             using var file = files[0];
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a PNG saved on this computer.");
+            string path = file.TryGetLocalPath() ?? throw new IOException("Choose an image or project saved on this computer.");
             var loaded = await Task.Run(() => ReadProjectPath(path));
             if (closed) return;
             SetProject(loaded, Path.GetFileName(path));
@@ -850,12 +869,14 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         busy = value;
         newCanvas.IsEnabled = open.IsEnabled = !closed && !IsBusy;
         bool ready = open.IsEnabled && Png != null;
+        RefreshPrecisionIccConversion(ready);
         var layer = project?[activeLayer];
         bool hasMask = layer?.Mask != null;
         bool pixelControls = ready && !EditingMask;
         save.IsEnabled = saveProject.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
         applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = pixelControls;
         precisionPointAdjustments.IsEnabled = pixelControls;
+        RefreshPrecisionFilterPreviews(pixelControls);
         horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = pixelControls;
         addMask.IsEnabled = ready && !hasMask;
         removeMask.IsEnabled = enableMask.IsEnabled = ready && hasMask;
@@ -876,6 +897,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         redo.IsEnabled = ready && redoHistory.Count > 0;
         RefreshPrecisionSelectionTools();
         RefreshPrecisionPolygonControls();
+        RefreshPrecisionWandControls();
         RefreshPrecisionBucketControls();
         RefreshPrecisionViewportTools();
         if (gradientControls is { } gradient)

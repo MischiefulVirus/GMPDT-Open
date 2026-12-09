@@ -145,6 +145,30 @@ public class WebImageImportTests
             WebImageImport.DownloadCoreAsync(client, new Uri("https://example.net/photo.png"), TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Precision_Psd_Remains_Fail_Closed_Even_With_A_Png_Url_And_Mime_Type()
+    {
+        byte[] header = new byte[26];
+        "8BPS"u8.CopyTo(header);
+        header[5] = 1; // PSD v1
+        header[13] = 3;
+        header[17] = header[21] = 1; // height, width
+        header[23] = 16;
+        header[25] = 3; // RGB
+        var responseHandler = new Observer((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(header) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            return response;
+        });
+        using var client = new HttpClient(responseHandler);
+        var error = await Assert.ThrowsAsync<WebImageImport.PrecisionPsdRequiresLocalFileException>(() =>
+            WebImageImport.DownloadCoreAsync(client, new Uri("https://example.net/mislabeled.png"), TestContext.Current.CancellationToken));
+        Assert.Contains("Download this 16-bit PSD", error.Message);
+        Assert.Contains("precision tab", error.Message);
+        Assert.Equal(1, responseHandler.Calls);
+    }
+
     private sealed class Observer(Func<HttpRequestMessage, int, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public int Calls { get; private set; }

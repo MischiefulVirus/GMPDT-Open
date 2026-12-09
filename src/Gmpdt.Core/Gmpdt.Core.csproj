@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);GMPDT_UNIFIED</DefineConstants>
     <AssemblyName>PaintClone.Core</AssemblyName>
     <RootNamespace>PaintClone</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

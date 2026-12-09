@@ -10,7 +10,7 @@ using System.Text.Json.Serialization;
 
 namespace PaintClone;
 
-internal sealed class HighDepthProject
+internal sealed partial class HighDepthProject
 {
     public enum Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten }
     internal sealed record Layer(string Name, HighDepthPng Image, bool Visible = true,
