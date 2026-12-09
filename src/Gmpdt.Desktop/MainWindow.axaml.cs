@@ -278,12 +278,14 @@ namespace PaintClone
 
         private void UpdateTitle()
         {
+            if (ActivePrecisionPane != null) { RefreshPrecisionChrome(); return; }
             Title = doc == null ? "GMPDT" : $"{doc.Name}{(doc.Dirty ? "*" : "")} - GMPDT";
             RefreshDocumentTab(activeTab);
         }
 
         private void UpdateStatus()
         {
+            if (ActivePrecisionPane != null) { RefreshPrecisionChrome(); return; }
             SyncLayerMaskMenu();
             this.FindControl<TextBlock>("StatusLeft").Text = doc == null ? "" : ToolNames[(int)tool] +
                 (EditingLayerMask ? " · Editing mask (black hides, white reveals)" : "");
@@ -1383,6 +1385,12 @@ namespace PaintClone
 
         private void Undo()
         {
+            if (ActivePrecisionPane is { } precision)
+            {
+                precision.FinishActiveStroke();
+                precision.StepHistory(undoing: true);
+                return;
+            }
             if (doc == null) return;
             doc.Undo();
             view.Refresh();
@@ -1390,6 +1398,12 @@ namespace PaintClone
 
         private void Redo()
         {
+            if (ActivePrecisionPane is { } precision)
+            {
+                precision.FinishActiveStroke();
+                precision.StepHistory(undoing: false);
+                return;
+            }
             if (doc == null) return;
             doc.Redo();
             view.Refresh();
@@ -1544,7 +1558,12 @@ namespace PaintClone
         private async void OnSave(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(false);
         private async void OnSaveAs(object sender, Avalonia.Interactivity.RoutedEventArgs e) => await SaveAsync(true);
 
-        private Task<bool> SaveAsync(bool saveAs) => SaveDocumentAsync(doc, saveAs);
+        private Task<bool> SaveAsync(bool saveAs)
+        {
+            if (ActivePrecisionPane is not { } precision) return SaveDocumentAsync(doc, saveAs);
+            precision.FinishActiveStroke();
+            return precision.SaveProjectAsync();
+        }
 
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
         {
@@ -1611,6 +1630,12 @@ namespace PaintClone
 
         private async void OnExport(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
+            if (ActivePrecisionPane is { } precision)
+            {
+                precision.FinishActiveStroke();
+                await precision.SavePngCopyAsync();
+                return;
+            }
             var document = doc;
             if (document == null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -1677,6 +1702,7 @@ namespace PaintClone
         // ------------------------------------------------------------ keyboard
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if (ActivePrecisionPane != null && !IsPrecisionSharedShortcut(e)) return;
             if (allLayerErase != null) FinishStroke();
             if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F1 or Key.F6)
             {
@@ -1741,7 +1767,7 @@ namespace PaintClone
                     case Key.N: OnNew(this, null); e.Handled = true; return;
                     case Key.O: await OpenAsync(); e.Handled = true; return;
                     case Key.S: await SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; return;
-                    case Key.W: e.Handled = true; await RequestTabCloseAsync(activeTab); return;
+                    case Key.W: e.Handled = true; await RequestWorkspaceTabCloseAsync(activeWorkspaceTab); return;
                     case Key.A: OnSelectAll(this, null); e.Handled = true; return;
                     case Key.D: Deselect(); e.Handled = true; return;
                     case Key.I when e.KeyModifiers == KeyModifiers.Control: OnInvertSelection(this, null); e.Handled = true; return;

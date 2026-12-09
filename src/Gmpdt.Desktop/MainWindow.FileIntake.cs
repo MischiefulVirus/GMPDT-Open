@@ -78,7 +78,7 @@ namespace PaintClone
             // The constructor supplies a single blank document. WinForms only creates that
             // fallback when no startup argument opened, so remember it and drop it after the
             // first successful open.
-            var initialTab = documents.Count == 1 ? activeTab : null;
+            var initialTab = documents.Count == 1 ? documents[0] : null;
             foreach (string path in paths)
             {
                 if (windowClosed) return;

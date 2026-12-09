@@ -20,21 +20,42 @@ namespace PaintClone
         private const double DocumentSelectWidth = 164;
         private const double DocumentCloseWidth = 25;
 
-        private sealed class EditorTab(Document document)
+        // UI order is shared; every object in documents/activeTab remains a
+        // real 8-bit document. Never insert a precision adapter in that list.
+        private abstract class WorkspaceTab : IDisposable
         {
-            public Document Document { get; } = document;
+            public abstract string DisplayName { get; }
+            public abstract bool Dirty { get; }
+            public abstract Control PrimarySymbol { get; }
+            public abstract Control CreateOverflowSymbol();
             public Border Container { get; set; }
             public TextBlock Caption { get; } = new()
             {
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
             };
-            public Image Thumbnail { get; } = new() { Width = 38, Height = 30 };
             public Button SelectButton { get; set; }
             public Button CloseButton { get; set; }
+            public abstract void Dispose();
+        }
+
+        private sealed class EditorTab(Document document) : WorkspaceTab
+        {
+            public Document Document { get; } = document;
+            public Image Thumbnail { get; } = new() { Width = 38, Height = 30 };
+            public override string DisplayName => Document.Name;
+            public override bool Dirty => Document.Dirty;
+            public override Control PrimarySymbol => Thumbnail;
             public (double Zoom, double PanX, double PanY)? Viewport { get; set; }
             public long ThumbnailRevision { get; set; } = -1;
 
-            public void Dispose()
+            public override Control CreateOverflowSymbol()
+            {
+                var thumbnail = new Image { Width = 38, Height = 30 };
+                thumbnail.Bind(Image.SourceProperty, new Binding(nameof(Image.Source)) { Source = Thumbnail });
+                return thumbnail;
+            }
+
+            public override void Dispose()
             {
                 (Thumbnail.Source as Bitmap)?.Dispose();
                 Thumbnail.Source = null;
@@ -43,6 +64,8 @@ namespace PaintClone
         }
 
         private readonly List<EditorTab> documents = new();
+        private readonly List<WorkspaceTab> workspaceTabs = new();
+        private WorkspaceTab activeWorkspaceTab;
         private EditorTab activeTab;
         private bool tabDialogOpen;
         private bool approvedWindowClose;
@@ -57,6 +80,12 @@ namespace PaintClone
             }
 
             var tab = new EditorTab(document);
+            documents.Add(tab);
+            AttachWorkspaceTab(tab);
+        }
+
+        private void AttachWorkspaceTab(WorkspaceTab tab)
+        {
             tab.SelectButton = new Button
             {
                 Width = DocumentSelectWidth, Height = 40, Padding = new Thickness(5, 0, 3, 0),
@@ -64,21 +93,21 @@ namespace PaintClone
                 Content = new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("38,*"), ColumnSpacing = 6,
-                    Children = { tab.Thumbnail, tab.Caption },
+                    Children = { tab.PrimarySymbol, tab.Caption },
                 },
             };
             Grid.SetColumn(tab.Caption, 1);
             tab.SelectButton.Classes.Add("workspaceAction");
-            tab.SelectButton.Click += (_, _) => ActivateDocument(tab);
+            tab.SelectButton.Click += (_, _) => ActivateWorkspaceTab(tab);
             tab.SelectButton.PointerReleased += async (_, e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Middle) return;
                 e.Handled = true;
-                await RequestTabCloseAsync(tab);
+                await RequestWorkspaceTabCloseAsync(tab);
             };
             tab.CloseButton = new Button { Width = DocumentCloseWidth, Height = 40, Content = "×", FontSize = 17 };
             tab.CloseButton.Classes.Add("workspaceAction");
-            tab.CloseButton.Click += async (_, _) => await RequestTabCloseAsync(tab);
+            tab.CloseButton.Click += async (_, _) => await RequestWorkspaceTabCloseAsync(tab);
             tab.Container = new Border
             {
                 Height = 42, VerticalAlignment = VerticalAlignment.Center,
@@ -89,31 +118,39 @@ namespace PaintClone
                 },
             };
             tab.Container.Classes.Add("documentTab");
-            documents.Add(tab);
+            workspaceTabs.Add(tab);
             this.FindControl<StackPanel>("DocumentTabs").Children.Add(tab.Container);
-            ActivateDocument(tab);
+            RefreshWorkspaceTabCaption(tab);
+            ActivateWorkspaceTab(tab);
         }
 
-        private void ActivateDocument(EditorTab tab)
+        private void ActivateDocument(EditorTab tab) => ActivateWorkspaceTab(tab);
+
+        private void ActivateWorkspaceTab(WorkspaceTab tab)
         {
-            if (activeTab == tab) return;
+            if (activeWorkspaceTab == tab) return;
+            ActivePrecisionPane?.FinishActiveStroke();
             EndInteractions();
             CommitLayerOpacity();
             if (activeTab != null)
             {
                 activeTab.Viewport = view.Viewport;
-                activeTab.Container.Classes.Remove("selected");
+                RefreshDocumentTab(activeTab);
             }
-            activeTab = tab;
-            SetDocument(tab?.Document);
+            activeWorkspaceTab?.Container.Classes.Remove("selected");
+            activeWorkspaceTab = tab;
+            activeTab = tab as EditorTab;
+
+            // Clear the existing raster target before enabling precision input;
+            // SetDocument also unhooks changes from the previous raster tab.
+            SetDocument(activeTab?.Document);
             RefreshOnionNeighbours();
-            if (tab != null)
-            {
-                tab.Container.Classes.Add("selected");
-                if (tab.Viewport is { } viewport) view.RestoreViewport(viewport);
-            }
+            if (tab != null) tab.Container.Classes.Add("selected");
+            MountPrecisionWorkspace();
+            if (activeTab?.Viewport is { } viewport) view.RestoreViewport(viewport);
             LayoutDocumentTabs();
-            view.Focus();
+            if (ActivePrecisionPane is { } pane) pane.Focus();
+            else view.Focus();
             SyncZoom();
         }
 
@@ -128,57 +165,60 @@ namespace PaintClone
             var overflowButton = this.FindControl<Button>("DocumentOverflow");
             double width = strip.Bounds.Width - tabsPanel.Margin.Left - tabsPanel.Margin.Right;
             double tabWithGap = DocumentSelectWidth + DocumentCloseWidth + tabsPanel.Spacing;
-            bool hasOverflow = documents.Count * tabWithGap > width + tabsPanel.Spacing;
+            bool hasOverflow = workspaceTabs.Count * tabWithGap > width + tabsPanel.Spacing;
             overflowButton.Flyout?.Hide();
             overflowButton.IsVisible = hasOverflow;
             if (hasOverflow) width -= overflowButton.Width;
 
             int slots = Math.Max(1, (int)Math.Floor((width + tabsPanel.Spacing) / tabWithGap));
-            int activeIndex = documents.IndexOf(activeTab);
+            int activeIndex = workspaceTabs.IndexOf(activeWorkspaceTab);
             // Leave the first tabs in place and use the last available slot for the active tab.
             int leadingSlots = activeIndex >= slots ? slots - 1 : slots;
             double selectWidth = Math.Clamp(width - DocumentCloseWidth, 0, DocumentSelectWidth);
-            for (int index = 0; index < documents.Count; index++)
+            for (int index = 0; index < workspaceTabs.Count; index++)
             {
-                var tab = documents[index];
-                tab.Container.IsVisible = !hasOverflow || index < leadingSlots || tab == activeTab;
+                var tab = workspaceTabs[index];
+                tab.Container.IsVisible = !hasOverflow || index < leadingSlots || tab == activeWorkspaceTab;
                 tab.SelectButton.Width = selectWidth;
             }
             overflowButton.Flyout = hasOverflow ? new MenuFlyout
             {
                 Placement = PlacementMode.BottomEdgeAlignedRight,
-                ItemsSource = documents.Where(tab => !tab.Container.IsVisible).Select(CreateOverflowItem).ToArray(),
+                ItemsSource = workspaceTabs.Where(tab => !tab.Container.IsVisible).Select(CreateOverflowItem).ToArray(),
             } : null;
         }
 
-        private MenuItem CreateOverflowItem(EditorTab tab)
+        private MenuItem CreateOverflowItem(WorkspaceTab tab)
         {
-            var thumbnail = new Image { Width = 38, Height = 30 };
-            thumbnail.Bind(Image.SourceProperty, new Binding(nameof(Image.Source)) { Source = tab.Thumbnail });
             var title = new Binding(nameof(TextBlock.Text)) { Source = tab.Caption };
             var header = new TextBlock();
             header.Bind(TextBlock.TextProperty, title);
-            var item = new MenuItem { Header = header, Icon = thumbnail };
+            var item = new MenuItem { Header = header, Icon = tab.CreateOverflowSymbol() };
             item.Bind(AutomationProperties.NameProperty, new Binding(nameof(TextBlock.Text)) { Source = tab.Caption });
             item.Click += (_, _) =>
             {
-                if (documents.Contains(tab)) ActivateDocument(tab);
+                if (workspaceTabs.Contains(tab)) ActivateWorkspaceTab(tab);
             };
             return item;
+        }
+
+        private void RefreshWorkspaceTabCaption(WorkspaceTab tab)
+        {
+            if (tab == null) return;
+            string title = tab.DisplayName + (tab.Dirty ? " *" : "");
+            tab.Caption.Text = title;
+            AutomationProperties.SetName(tab.SelectButton, title);
+            ToolTip.SetTip(tab.SelectButton, title);
+            string close = $"Close {tab.DisplayName}";
+            AutomationProperties.SetName(tab.CloseButton, close);
+            ToolTip.SetTip(tab.CloseButton, close);
         }
 
         private void RefreshDocumentTab(EditorTab tab)
         {
             if (tab == null) return;
             var document = tab.Document;
-            string title = document.Name + (document.Dirty ? " *" : "");
-            tab.Caption.Text = title;
-            AutomationProperties.SetName(tab.SelectButton, title);
-            ToolTip.SetTip(tab.SelectButton, title);
-            string close = $"Close {document.Name}";
-            AutomationProperties.SetName(tab.CloseButton, close);
-            ToolTip.SetTip(tab.CloseButton, close);
-
+            RefreshWorkspaceTabCaption(tab);
             long revision = document.Hist[document.HI].Revision;
             if (revision == tab.ThumbnailRevision) return;
             var previous = tab.Thumbnail.Source as Bitmap;
@@ -189,14 +229,14 @@ namespace PaintClone
 
         private void CycleDocuments(int direction)
         {
-            if (documents.Count < 2) return;
-            int index = documents.IndexOf(activeTab);
-            ActivateDocument(documents[(index + direction + documents.Count) % documents.Count]);
+            if (workspaceTabs.Count < 2) return;
+            int index = workspaceTabs.IndexOf(activeWorkspaceTab);
+            ActivateWorkspaceTab(workspaceTabs[(index + direction + workspaceTabs.Count) % workspaceTabs.Count]);
         }
 
         private void OnDocumentCycleKeyDown(object sender, KeyEventArgs e)
         {
-            if (documents.Count < 2 || e.Key != Key.Tab) return;
+            if (workspaceTabs.Count < 2 || e.Key != Key.Tab) return;
             if (e.KeyModifiers == KeyModifiers.Control) CycleDocuments(1);
             else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)) CycleDocuments(-1);
             else return;
@@ -205,21 +245,28 @@ namespace PaintClone
 
         private void RemoveDocument(EditorTab tab)
         {
-            int index = documents.IndexOf(tab);
+            if (!documents.Remove(tab)) return;
+            RemoveWorkspaceTab(tab);
+        }
+
+        private void RemoveWorkspaceTab(WorkspaceTab tab)
+        {
+            int index = workspaceTabs.IndexOf(tab);
             if (index < 0) return;
-            documents.RemoveAt(index);
-            if (tab == activeTab)
-                ActivateDocument(documents.Count == 0 ? null : documents[Math.Min(index, documents.Count - 1)]);
+            workspaceTabs.RemoveAt(index);
+            if (tab == activeWorkspaceTab)
+                ActivateWorkspaceTab(workspaceTabs.Count == 0 ? null : workspaceTabs[Math.Min(index, workspaceTabs.Count - 1)]);
             this.FindControl<StackPanel>("DocumentTabs").Children.Remove(tab.Container);
             LayoutDocumentTabs();
             tab.Dispose();
         }
 
-        private async void OnCloseDocument(object sender, RoutedEventArgs e) => await RequestTabCloseAsync(activeTab);
+        private async void OnCloseDocument(object sender, RoutedEventArgs e) =>
+            await RequestWorkspaceTabCloseAsync(activeWorkspaceTab);
 
-        private async Task RequestTabCloseAsync(EditorTab tab)
+        private async Task RequestWorkspaceTabCloseAsync(WorkspaceTab tab)
         {
-            if (tab == null || tabDialogOpen || !documents.Contains(tab)) return;
+            if (tab == null || tabDialogOpen || !workspaceTabs.Contains(tab)) return;
             if (tab == activeTab)
             {
                 FinishCanvasDraft();
@@ -229,8 +276,14 @@ namespace PaintClone
             tabDialogOpen = true;
             try
             {
-                if (CloseAnimationFrameDocument(tab.Document) || await ConfirmDocumentCloseAsync(tab))
-                    RemoveDocument(tab);
+                if (tab is PrecisionTab precision)
+                {
+                    precision.Pane.FinishActiveStroke();
+                    if (await precision.Pane.ConfirmOwnerCloseAsync()) RemoveWorkspaceTab(precision);
+                }
+                else if (tab is EditorTab editor &&
+                    (CloseAnimationFrameDocument(editor.Document) || await ConfirmDocumentCloseAsync(editor)))
+                    RemoveDocument(editor);
             }
             catch (Exception error)
             {
@@ -264,8 +317,12 @@ namespace PaintClone
             EndInteractions();
             CommitLayerOpacity();
             var dirtyTabs = documents.Where(tab => tab.Document.Dirty && !IsAnimationFrameDocument(tab.Document)).ToArray();
+            ActivePrecisionPane?.FinishActiveStroke();
+            var dirtyPrecisionTabs = workspaceTabs.OfType<PrecisionTab>()
+                .Where(tab => tab.Pane.NeedsOwnerCloseCheck).ToArray();
             var precision = precisionWindows.Where(window => window.NeedsOwnerCloseCheck).ToArray();
-            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject && precision.Length == 0) return;
+            if (dirtyTabs.Length == 0 && !HasUnsavedAnimationProject &&
+                dirtyPrecisionTabs.Length == 0 && precision.Length == 0) return;
 
             e.Cancel = true;
             tabDialogOpen = true;
@@ -273,6 +330,11 @@ namespace PaintClone
             {
                 foreach (var window in precision)
                     if (precisionWindows.Contains(window) && !await window.ConfirmOwnerCloseAsync()) return;
+                foreach (var tab in dirtyPrecisionTabs)
+                {
+                    ActivateWorkspaceTab(tab);
+                    if (!await tab.Pane.ConfirmOwnerCloseAsync()) return;
+                }
                 if (!await ConfirmAnimationTimelineCloseAsync()) return;
                 foreach (var tab in dirtyTabs)
                 {
@@ -299,8 +361,12 @@ namespace PaintClone
             if (doc != null) doc.Changed -= OnDocumentChanged;
             view.Document = doc = null;
             view.DisposeSurface();
-            foreach (var tab in documents) tab.Dispose();
+            if (this.FindControl<ContentControl>("PrecisionTabHost") is { } host) host.Content = null;
+            foreach (var tab in workspaceTabs) tab.Dispose();
+            workspaceTabs.Clear();
             documents.Clear();
+            activeWorkspaceTab = null;
+            activeTab = null;
             base.OnClosed(e);
         }
     }

@@ -1,13 +1,13 @@
 # 16-bit PNG tool
 
 In the unified Windows/Linux editor, **File → Open** sends still 16-bit PNGs
-and .gmp16 projects to the precision workspace rather than converting them
+and .gmp16 projects to native precision tabs rather than converting them
 to 8-bit layers. Startup arguments and local drag-and-drop use the same
 lossless route. Dropping one of these files does not flatten it into an 8-bit
 document; ordinary files still offer the usual drop destinations. The raster
 document API, including the existing MCP `open_image` command, refuses an
-implicit precision conversion. Use **File → 16-bit PNG Tool** to create a transparent precision
-canvas. Click or scrub the preview to inspect the exact RGBA
+implicit precision conversion. Use **File → New 16-bit Document** to create an empty precision canvas in a
+tab, or **File → 16-bit PNG Tool** if you prefer a separate window. Click or scrub the preview to inspect the exact RGBA
 sample values (0–65,535). Grayscale is shown as the same value in R, G, and B.
 The inspector shows full opacity for images without alpha, except pixels
 matching a PNG transparency key.
@@ -49,7 +49,13 @@ profile, or with gamma/chromaticities but no sRGB tag, keep stored-space blendin
 GMPDT does not convert those encodings in this workspace. Mirror
 and rotation are currently single-layer commands.
 
-This is **not 16-bit precision for the main canvas**. The precision workspace
+A precision tab uses the main workspace and its File Save, Export, and Edit
+Undo/Redo commands. Its own drawing tools are available in the tab; ordinary
+raster commands are disabled while it is active. Save and Save As write a new
+layered .gmp16 project; Export writes a 16-bit PNG copy without marking the
+layered project saved.
+
+This is **not full 16-bit support for the ordinary raster toolset**. The precision workspace
 stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview is
 display-only and never feeds back into an edit or export. The main canvas,
 including its existing brush presets, selections, masks, plugins, and filters,

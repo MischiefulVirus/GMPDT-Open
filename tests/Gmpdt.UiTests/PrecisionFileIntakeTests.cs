@@ -15,9 +15,9 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using Xunit;
 
@@ -26,31 +26,101 @@ namespace Gmpdt.UiTests;
 public sealed class PrecisionFileIntakeTests
 {
     [AvaloniaFact]
-    public async Task PrecisionStartupFilesOpenSeparatelyAndOnlyOrdinaryIntakeReplacesBlankTab()
+    public async Task MixedStartupPreservesNativePrecisionTabsAndReplacesOnlyTheBlankRasterTab()
     {
         using var fixture = new Fixture();
         using var ui = new IntakeWindow();
         var window = ui.Window;
 
         // An unreadable recognized project must not block later startup arguments.
-        await window.IntakeStartupFilesAsync(new[] { fixture.Invalid, fixture.Png, fixture.Project });
-        Assert.Single(Tabs(window).EnumerateArray());
-        Assert.Equal("Untitled", Tabs(window)[0].GetProperty("name").GetString());
-        AssertPrecision(window, expectedLayers: 1, red: 4661);
-        AssertPrecision(window, expectedLayers: 2, red: 4662);
-
-        await window.IntakeStartupFilesAsync(new[] { fixture.Ordinary });
+        await window.IntakeStartupFilesAsync(new[] { fixture.Invalid, fixture.Png, fixture.Project, fixture.Ordinary });
         Assert.Single(Tabs(window).EnumerateArray());
         Assert.Equal(fixture.Ordinary, Tabs(window)[0].GetProperty("path").GetString());
-        Assert.Equal(2, window.OwnedWindows.Count());
+        Assert.True(Tabs(window)[0].GetProperty("active").GetBoolean());
+        AssertPrecision(window, fixture.Png, expectedLayers: 1, red: 4661);
+        AssertPrecision(window, fixture.Project, expectedLayers: 2, red: 4662);
+        NavigateTab(window, Path.GetFileName(fixture.Ordinary));
+        Assert.False(PrecisionHost(window).IsVisible);
+        Assert.True(Tabs(window)[0].GetProperty("active").GetBoolean());
+        Assert.Empty(window.OwnedWindows);
     }
 
     [AvaloniaFact]
-    public async Task TypedLocalPrecisionProjectSkipsLayerPlacementButOrdinaryPngStillStages()
+    public async Task PrecisionOnlyStartupKeepsTheBlankRasterButActivatesItsOwnTab()
     {
         using var fixture = new Fixture();
         using var ui = new IntakeWindow();
         var window = ui.Window;
+        var initial = window.FindControl<DocumentView>("View")!.Document;
+
+        await window.IntakeStartupFilesAsync(new[] { fixture.Project });
+        Assert.True(PrecisionHost(window).IsVisible);
+        Assert.Null(window.FindControl<DocumentView>("View")!.Document);
+        Assert.Single(Tabs(window).EnumerateArray());
+        Assert.Equal("Untitled", Tabs(window)[0].GetProperty("name").GetString());
+        Assert.False(Tabs(window)[0].GetProperty("active").GetBoolean());
+        AssertPrecision(window, fixture.Project, expectedLayers: 2, red: 4662);
+
+        NavigateTab(window, "Untitled");
+        Assert.Same(initial, window.FindControl<DocumentView>("View")!.Document);
+        AssertPrecision(window, fixture.Project, expectedLayers: 2, red: 4662);
+        await window.IntakeStartupFilesAsync(new[] { fixture.Ordinary });
+        Assert.Single(Tabs(window).EnumerateArray());
+        Assert.Equal(fixture.Ordinary, Tabs(window)[0].GetProperty("path").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task MixedTypedDropAfterPrecisionActivatesOpensAllOrdinaryFilesAsOwnTabs()
+    {
+        using var fixture = new Fixture();
+        using var ui = new IntakeWindow();
+        var window = ui.Window;
+        var initial = window.FindControl<DocumentView>("View")!.Document;
+        int initialHistory = initial.HI;
+        int chooserCalls = 0;
+        window.DropDestinationOverride = _ =>
+        {
+            chooserCalls++;
+            return Task.FromResult(MainWindow.FileDropNewLayer);
+        };
+
+        using var preciseFile = await window.StorageProvider.TryGetFileFromPathAsync(fixture.Project);
+        using var ordinaryFile = await window.StorageProvider.TryGetFileFromPathAsync(fixture.Ordinary);
+        using var secondFile = await window.StorageProvider.TryGetFileFromPathAsync(fixture.OrdinarySecond);
+        var transfer = new DataTransfer();
+        foreach (var file in new[] { preciseFile, ordinaryFile, secondFile })
+        {
+            Assert.NotNull(file);
+            var item = new DataTransferItem();
+            item.Set(DataFormat.File, () => file);
+            transfer.Add(item);
+        }
+
+        Drop(window, transfer);
+        PumpUntil(() => Tabs(window).GetArrayLength() == 3);
+        Assert.Equal(0, chooserCalls);
+        Assert.False(window.HasPlacement);
+        Assert.Equal(new[] { fixture.Ordinary, fixture.OrdinarySecond },
+            Tabs(window).EnumerateArray().Skip(1).Select(tab => tab.GetProperty("path").GetString()));
+        Assert.True(Tabs(window)[2].GetProperty("active").GetBoolean());
+        AssertPrecision(window, fixture.Project, expectedLayers: 2, red: 4662);
+
+        NavigateTab(window, "Untitled");
+        Assert.Same(initial, window.FindControl<DocumentView>("View")!.Document);
+        Assert.Equal(initialHistory, initial.HI);
+        Assert.False(initial.Dirty);
+        Assert.Empty(window.OwnedWindows);
+    }
+
+    [AvaloniaFact]
+    public async Task TypedOrdinaryPngStillStagesWhenDroppedOnAnActiveRasterTab()
+    {
+        using var fixture = new Fixture();
+        using var ui = new IntakeWindow();
+        var window = ui.Window;
+        await window.IntakeStartupFilesAsync(new[] { fixture.Project });
+        Assert.True(PrecisionHost(window).IsVisible);
+        NavigateTab(window, "Untitled");
         var visited = new List<string>();
         window.DropDestinationOverride = path =>
         {
@@ -58,25 +128,21 @@ public sealed class PrecisionFileIntakeTests
             return Task.FromResult(MainWindow.FileDropNewLayer);
         };
 
-        using var preciseFile = await window.StorageProvider.TryGetFileFromPathAsync(fixture.Project);
         using var ordinaryFile = await window.StorageProvider.TryGetFileFromPathAsync(fixture.Ordinary);
-        Assert.NotNull(preciseFile);
         Assert.NotNull(ordinaryFile);
         var transfer = new DataTransfer();
-        var project = new DataTransferItem();
-        project.Set(DataFormat.File, () => preciseFile);
-        transfer.Add(project);
         var ordinary = new DataTransferItem();
         ordinary.Set(DataFormat.File, () => ordinaryFile);
         transfer.Add(ordinary);
 
         Drop(window, transfer);
-        PumpUntil(() => window.HasPlacement && window.OwnedWindows.Count() == 1);
+        PumpUntil(() => window.HasPlacement);
         Assert.Equal(new[] { fixture.Ordinary }, visited);
         Assert.Single(Tabs(window).EnumerateArray());
-        AssertPrecision(window, expectedLayers: 2, red: 4662);
+        Assert.Equal("Untitled", Tabs(window)[0].GetProperty("name").GetString());
         window.ExecuteAutomation("cancel_edit", JsonSerializer.SerializeToElement(new { }));
         Assert.False(window.HasPlacement);
+        AssertPrecision(window, fixture.Project, expectedLayers: 2, red: 4662);
     }
 
     [AvaloniaFact]
@@ -98,9 +164,10 @@ public sealed class PrecisionFileIntakeTests
         transfer.Add(item);
 
         Drop(window, transfer);
-        PumpUntil(() => window.OwnedWindows.Count() == 1 && Tabs(window).GetArrayLength() == 1);
-        AssertPrecision(window, expectedLayers: 1, red: 4661);
+        PumpUntil(() => Tabs(window).GetArrayLength() == 1);
         Assert.Equal(fixture.Ordinary, Tabs(window)[0].GetProperty("path").GetString());
+        AssertPrecision(window, fixture.PngWithApngSuffix, expectedLayers: 1, red: 4661);
+        Assert.Empty(window.OwnedWindows);
     }
 
     [AvaloniaFact]
@@ -128,31 +195,58 @@ public sealed class PrecisionFileIntakeTests
         PumpUntil(() => status.Text?.Contains("Could not place", StringComparison.Ordinal) == true);
         Assert.Contains("16-bit precision workspace", status.Text);
         Assert.False(window.HasPlacement);
+        Assert.False(PrecisionHost(window).IsVisible);
         Assert.Empty(window.OwnedWindows);
         Assert.Single(Tabs(window).EnumerateArray());
         Assert.Equal((ushort)4661, HighDepthPng.Load(fixture.Ordinary).Pixel(1, 2).R);
     }
 
-    private static void AssertPrecision(MainWindow main, int expectedLayers, int red)
+    private static ContentControl PrecisionHost(MainWindow window) =>
+        window.FindControl<ContentControl>("PrecisionTabHost")!;
+
+    private static void AssertPrecision(MainWindow main, string path, int expectedLayers, int red)
     {
-        var precision = Assert.Single(main.OwnedWindows.OfType<HighDepthPngWindow>(), candidate =>
-        {
-            var chooser = Assert.Single(candidate.GetLogicalDescendants().OfType<ComboBox>(), item =>
-                AutomationProperties.GetName(item) == "Precision layer");
-            return chooser.Items.Count == expectedLayers;
-        });
-        precision.InspectPixel(1, 2);
-        Assert.Equal($"(1, 2)    R {red}    G 43981    B 26505    A 65535", precision.InspectedValues);
+        NavigateTab(main, "16-bit · " + Path.GetFileName(path));
+        var host = PrecisionHost(main);
+        Assert.True(host.IsVisible);
+        Assert.Null(main.FindControl<DocumentView>("View")!.Document);
+        var pane = Assert.IsType<HighDepthPngPane>(host.Content);
+        var project = Assert.IsType<HighDepthProject>(pane.CurrentProject);
+        Assert.Equal(expectedLayers, project.Count);
+        Assert.Equal((ushort)red, project[expectedLayers - 1].Image.Pixel(1, 2).R);
+        pane.InspectPixel(1, 2);
+        Assert.Equal($"(1, 2)    R {red}    G 43981    B 26505    A 65535", pane.InspectedValues);
+    }
+
+    private static void NavigateTab(MainWindow window, string label)
+    {
+        Render(window);
+        var strip = window.FindControl<StackPanel>("DocumentTabs")!;
+        var button = Assert.Single(strip.GetVisualDescendants().OfType<Button>(), item =>
+            item.IsEffectivelyVisible && AutomationProperties.GetName(item) == label);
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+        Assert.Contains(button, hit.GetSelfAndVisualAncestors());
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Drop(MainWindow window, DataTransfer transfer)
     {
-        Dispatcher.UIThread.RunJobs();
-        using (window.CaptureRenderedFrame()) { }
-        var canvas = window.FindControl<DocumentView>("View")!;
-        var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), window)!.Value;
+        Render(window);
+        var host = PrecisionHost(window);
+        Control surface = host.IsVisible ? host : window.FindControl<DocumentView>("View")!;
+        var point = surface.TranslatePoint(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2), window)!.Value;
         window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
         window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+    }
+
+    private static void Render(MainWindow window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using (window.CaptureRenderedFrame()) { }
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void PumpUntil(Func<bool> ready)
@@ -198,6 +292,7 @@ public sealed class PrecisionFileIntakeTests
         internal string Project { get; }
         internal string PngWithApngSuffix { get; }
         internal string Ordinary { get; }
+        internal string OrdinarySecond { get; }
         internal string Invalid { get; }
 
         internal Fixture()
@@ -207,6 +302,7 @@ public sealed class PrecisionFileIntakeTests
             Project = Path.Combine(directory, "Precise artwork.GMP16");
             PngWithApngSuffix = Path.Combine(directory, "Precise static image.APNG");
             Ordinary = Path.Combine(directory, "Ordinary image.png");
+            OrdinarySecond = Path.Combine(directory, "Next ordinary image.png");
             Invalid = Path.Combine(directory, "Unreadable project.gmp16");
 
             var blank = HighDepthPng.Blank(8, 8);
@@ -216,6 +312,7 @@ public sealed class PrecisionFileIntakeTests
             var layered = new HighDepthProject(low, "Base").Add(Stroke(blank, 0x1236), "Overlay");
             using (var file = File.Create(Project)) layered.Write(file);
             using (var bitmap = Px.Make(8, 8)) DocumentIo.Export(bitmap, Ordinary);
+            File.Copy(Ordinary, OrdinarySecond);
             File.WriteAllText(Invalid, "Not a valid precision project.");
         }
 

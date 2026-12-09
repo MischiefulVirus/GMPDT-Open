@@ -42,23 +42,50 @@ public sealed class PrecisionFileRoutingTests
                 main.ExecuteAutomation("open_image", JsonSerializer.SerializeToElement(new { path = png })));
             Assert.Contains("will not convert", automation.Message);
             Assert.True(await main.TryOpenPrecisionPathAsync(png));
-            var pngWindow = Assert.IsType<HighDepthPngWindow>(Assert.Single(main.OwnedWindows));
-            pngWindow.InspectPixel(1, 2);
-            Assert.Equal("(1, 2)    R 4661    G 43981    B 26505    A 65535", pngWindow.InspectedValues);
+            var host = main.FindControl<ContentControl>("PrecisionTabHost")!;
+            var pngPane = Assert.IsType<HighDepthPngPane>(host.Content);
+            pngPane.InspectPixel(1, 2);
+            Assert.Equal("(1, 2)    R 4661    G 43981    B 26505    A 65535", pngPane.InspectedValues);
+            Assert.Null(main.FindControl<DocumentView>("View")!.Document);
+            var state = JsonSerializer.SerializeToElement(main.ExecuteAutomation("get_state", JsonSerializer.SerializeToElement(new { })));
+            Assert.Equal(16, state.GetProperty("activePrecision").GetProperty("bitDepth").GetInt32());
+            Assert.Throws<NotSupportedException>(() =>
+                main.ExecuteAutomation("add_layer", JsonSerializer.SerializeToElement(new { })));
+            Assert.Single(ordinary.Layers);
 
             Assert.True(await main.TryOpenPrecisionPathAsync(layered));
-            Assert.Equal(2, main.OwnedWindows.Count());
-            var layerWindow = Assert.IsType<HighDepthPngWindow>(main.OwnedWindows.Single(window => window != pngWindow));
-            layerWindow.InspectPixel(1, 2);
-            Assert.Equal(pngWindow.InspectedValues, layerWindow.InspectedValues);
+            var projectPane = Assert.IsType<HighDepthPngPane>(host.Content);
+            Assert.NotSame(pngPane, projectPane);
+            projectPane.InspectPixel(1, 2);
+            Assert.Equal(pngPane.InspectedValues, projectPane.InspectedValues);
+            Assert.Empty(main.OwnedWindows);
+
+            var inputBlack = projectPane.GetLogicalDescendants().OfType<NumericUpDown>()
+                .Single(control => AutomationProperties.GetName(control) == "Input black");
+            inputBlack.Value = 200;
+            await projectPane.ApplyLevels();
+            Assert.NotEqual((ushort)4661, projectPane.CurrentProject![0].Image.Pixel(1, 2).R);
+            var undo = main.FindControl<Button>("UndoAction")!;
+            var redo = main.FindControl<Button>("RedoAction")!;
+            Assert.True(undo.IsEnabled);
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal((ushort)4661, projectPane.CurrentProject![0].Image.Pixel(1, 2).R);
+            Assert.True(redo.IsEnabled);
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.NotEqual((ushort)4661, projectPane.CurrentProject![0].Image.Pixel(1, 2).R);
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(projectPane.HasUnsavedChanges);
 
             string low = Path.Combine(dir, "normal.png");
             using var normal = new System.Drawing.Bitmap(4, 4);
             normal.Save(low, System.Drawing.Imaging.ImageFormat.Png);
             Assert.False(await main.TryOpenPrecisionPathAsync(low));
-            Assert.Equal(2, main.OwnedWindows.Count());
             Assert.False(await main.TryOpenPrecisionPathAsync(Path.Combine(dir, "ordinary.jpg")));
+            Assert.Same(projectPane, host.Content);
+
+            main.ExecuteAutomation("select_tab", JsonSerializer.SerializeToElement(new { index = 0 }));
             Assert.Same(ordinary, main.FindControl<DocumentView>("View")!.Document);
+            Assert.Null(host.Content);
         }
         finally
         {
@@ -107,6 +134,48 @@ public sealed class PrecisionFileRoutingTests
                 foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
                 window.Close();
             }
+            main.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DirtyEmbeddedPrecisionTabSurvivesCancelingMainWindowClose()
+    {
+        var main = new MainWindow();
+        main.Show();
+        HighDepthPngPane? pane = null;
+        try
+        {
+            var start = new HighDepthPng.PaintStroke(HighDepthPng.Blank(8, 8),
+                (0x1235, 0xABCD, 0x6789), 65535, 1, erase: false);
+            start.DrawSegment(1.5, 2.5, 1.5, 2.5);
+            main.OpenPrecisionTab(new HighDepthProject(start.Image, "Ink"), "Unsaved.gmp16");
+            var host = main.FindControl<ContentControl>("PrecisionTabHost")!;
+            pane = Assert.IsType<HighDepthPngPane>(host.Content);
+            var inputBlack = pane.GetLogicalDescendants().OfType<NumericUpDown>()
+                .Single(control => AutomationProperties.GetName(control) == "Input black");
+            inputBlack.Value = 5;
+            await pane.ApplyLevels();
+            var revised = pane.CurrentProject;
+            Assert.True(pane.HasUnsavedChanges);
+
+            main.Close();
+            var prompt = Assert.Single(main.OwnedWindows);
+            var cancel = prompt.GetLogicalDescendants().OfType<Button>()
+                .Single(button => Equals(button.Content, "Cancel"));
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Yield();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(main.IsVisible);
+            Assert.Same(pane, host.Content);
+            Assert.Same(revised, pane.CurrentProject);
+            Assert.True(pane.HasUnsavedChanges);
+        }
+        finally
+        {
+            foreach (var dialog in main.OwnedWindows.ToArray()) dialog.Close();
+            pane?.StepHistory(undoing: true);
             main.Close();
         }
     }

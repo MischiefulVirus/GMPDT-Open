@@ -125,6 +125,8 @@ namespace PaintClone
             // DropPluginFolder path has no Linux-port equivalent.
             DragDrop.SetAllowDrop(this, true);
             DragDrop.SetAllowDrop(view, true);
+            if (this.FindControl<ContentControl>("PrecisionTabHost") is { } precisionHost)
+                DragDrop.SetAllowDrop(precisionHost, true);
             AddHandler(DragDrop.DragEnterEvent, OnFileDragOver);
             AddHandler(DragDrop.DragOverEvent, OnFileDragOver);
             AddHandler(DragDrop.DragLeaveEvent, OnFileDragLeave);
@@ -836,20 +838,37 @@ namespace PaintClone
                 return;
             }
 
+            bool openRemainingInTabs = false;
             foreach (string path in paths)
             {
                 if (windowClosed) return;
                 if (!File.Exists(path) || Directory.Exists(path)) continue;
-                if (await TryOpenDroppedPrecisionAsync(path)) continue;
+                if (await TryOpenDroppedPrecisionAsync(path))
+                {
+                    // A successful precision open activates its own tab with no
+                    // ordinary raster target. Do not let later files acquire a
+                    // placement target merely because an ordinary tab then opens.
+                    openRemainingInTabs |= doc == null;
+                    continue;
+                }
                 if (windowClosed) return;
                 if (!DocumentIo.CanOpen(path)) continue;
 
+                var target = doc;
+                openRemainingInTabs |= target == null;
+                if (openRemainingInTabs)
+                {
+                    await OpenDroppedFilesAsync(new[] { path });
+                    continue;
+                }
+
                 string destination = await ChooseDropDestinationAsync(path);
                 // A cancel (null) stops the whole batch, matching the WinForms dialog loop.
-                if (destination == null) return;
+                if (destination == null || windowClosed) return;
 
-                if (destination == FileDropNewImageTab)
+                if (destination == FileDropNewImageTab || doc != target)
                 {
+                    openRemainingInTabs |= doc == null;
                     await OpenDroppedFilesAsync(new[] { path });
                     continue;
                 }
@@ -865,6 +884,13 @@ namespace PaintClone
                     {
                         bitmap.Dispose();
                         return;
+                    }
+                    if (doc != target)
+                    {
+                        bitmap.Dispose();
+                        openRemainingInTabs |= doc == null;
+                        await OpenDroppedFilesAsync(new[] { path });
+                        continue;
                     }
 
                     // WinForms finished an in-progress canvas edit before placing the next image.
@@ -1117,7 +1143,6 @@ namespace PaintClone
             try
             {
                 if (!await TryOpenPrecisionPathAsync(path)) return false;
-                if (!windowClosed) ShowDropStatus("Opened in the 16-bit precision workspace.");
             }
             catch (Exception error)
             {

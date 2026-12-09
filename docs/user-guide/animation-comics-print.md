@@ -65,9 +65,9 @@ If soft proof or CMYK PSD reports a dependency error, check for Little CMS 2 (`l
 
 ## Edit and export at 16 bits per channel
 
-Use **File → 16-bit PNG Tool** for a precision project, separate from the main editor's 8-bit canvas.
+Use **File → New 16-bit Document** or open a 16-bit PNG or .gmp16 project from **File → Open**. A 16-bit tab appears alongside your ordinary tabs. The precision tab has its own tools; the full ordinary editor toolset still uses 8-bit pixels. **File → 16-bit PNG Tool** remains available as a floating window.
 
-1. Choose **New 16-bit Canvas** for a transparent project, or **Open PNG or Project** for a 16-bit PNG. In **Inspect** mode, click the image to read exact RGBA values between 0 and 65,535.
+1. Choose **File → New 16-bit Document** for a transparent project, or **File → Open** for an existing 16-bit PNG. In **Inspect** mode, click the image to read exact RGBA values between 0 and 65,535.
 2. Set **Paint** mode, type `1234ABCD6789` into **RGB hex**, and draw a line. At full opacity in the middle of the line, the readout shows R 4660, G 43981, B 26505, and A 65535. **Erase** changes the full 16-bit alpha channel.
 3. Add a transparent layer with **New Layer**. Use **Add PNG Layer** for another 16-bit file with matching dimensions and color metadata. Set a blend mode or opacity, then choose **Apply Layer Settings**. The preview shows the stack; the sample readout describes the selected layer.
 4. Use **Save Layered Project** to keep editable layers in a `.gmp16` file, or **Save PNG Copy** to export the visible stack at 16-bit precision. Choose a new filename for either operation.

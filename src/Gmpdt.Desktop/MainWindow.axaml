@@ -266,7 +266,7 @@
       </StackPanel>
     </Border>
 
-    <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" MinHeight="33" Padding="8,2"
+    <Border x:Name="RasterToolOptions" DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeSurface}" MinHeight="33" Padding="8,2"
             BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="0,0,0,1">
       <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center">
         <Image x:Name="CurrentToolIcon" Width="20" Height="20" />
@@ -483,7 +483,10 @@
                    ScrollViewer.VerticalScrollBarVisibility="Auto"
                    AutomationProperties.Name="Brush presets" SelectionChanged="OnBrushPresetSelectionChanged" />
         </DockPanel>
-        <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
+        <Grid>
+          <local:DocumentView x:Name="View" CanvasBackground="{DynamicResource GmpdtThemeCanvas}" />
+          <ContentControl x:Name="PrecisionTabHost" IsVisible="False" />
+        </Grid>
       </DockPanel>
 
       <GridSplitter Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{DynamicResource GmpdtThemeBorder}" />

@@ -36,6 +36,8 @@ namespace PaintClone
             if (command == "get_state") return AutomationState();
             if (command == "list_effects") return AutomationEffects(args);
             if (tabDialogOpen) throw new InvalidOperationException("Finish the open close confirmation first.");
+            if (ActivePrecisionPane != null && command is not ("new_image" or "open_image" or "select_tab"))
+                throw new NotSupportedException("The active document uses 16-bit precision. These automation commands only edit ordinary 8-bit tabs.");
             // Clipboard/paint/structural commands must not modify a stroke's live target
             // buffers or dispose its starting history snapshots between pointer samples.
             if (allLayerErase != null && command is not ("get_preview" or "sample_pixel"))
@@ -64,10 +66,9 @@ namespace PaintClone
                 AddDocument(opened);
                 return new { name = opened.Name, width = opened.W, height = opened.H };
             }
-            if (doc == null) throw new InvalidOperationException("Open or create an image first.");
-            if (command == "get_preview") return AutomationPreview(Integer(args, "maxSize", 32, 1600, 900));
             if (command is "select_tab" or "close_tab")
             {
+                if (documents.Count == 0) throw new InvalidOperationException("There is no ordinary 8-bit image tab.");
                 var tab = documents[Integer(args, "index", 0, documents.Count - 1)];
                 if (command == "select_tab")
                 {
@@ -88,6 +89,9 @@ namespace PaintClone
                 }
                 return new { ok = true };
             }
+
+            if (doc == null) throw new InvalidOperationException("Open or create an image first.");
+            if (command == "get_preview") return AutomationPreview(Integer(args, "maxSize", 32, 1600, 900));
 
             if (TryExecuteAutomationDraft(command, args, out var draftResult)) return draftResult;
 
@@ -175,6 +179,9 @@ namespace PaintClone
         private object AutomationState() => new
         {
             activeTool = ToolValues[(int)tool].ToString(),
+            activePrecision = ActivePrecisionPane?.CurrentProject is { } precision
+                ? new { bitDepth = 16, width = precision.Width, height = precision.Height }
+                : null,
             pendingEdit = AutomationPendingEditState(),
             gradientPending = gradient != null,
             tabs = documents.Select((tab, index) => new

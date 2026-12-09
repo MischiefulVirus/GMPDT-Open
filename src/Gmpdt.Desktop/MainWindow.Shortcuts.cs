@@ -110,6 +110,7 @@ public sealed partial class MainWindow
 
     private void RunRemappedEditorShortcut(string id)
     {
+        if (ActivePrecisionPane != null && !IsPrecisionSharedCommand(id)) return;
         switch (id)
         {
             case "new": OnNew(this, null); break;

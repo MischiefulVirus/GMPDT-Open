@@ -3,7 +3,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -154,14 +153,6 @@ public sealed class PrecisionCanvasRevisionUiTests
 
     private sealed class PrecisionUi : IDisposable
     {
-        private static readonly FieldInfo ProjectField =
-            typeof(HighDepthPngWindow).GetField("project", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("The precision window no longer exposes its current project field.");
-
-        private static readonly PropertyInfo DirtyProperty =
-            typeof(HighDepthPngWindow).GetProperty("HasUnsavedChanges", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("The precision window no longer exposes its dirty-state property.");
-
         private readonly HighDepthPngWindow window = new();
 
         internal PrecisionUi(HighDepthProject project)
@@ -172,8 +163,8 @@ public sealed class PrecisionCanvasRevisionUiTests
             Render();
         }
 
-        internal HighDepthProject Current => Assert.IsType<HighDepthProject>(ProjectField.GetValue(window));
-        internal bool Dirty => Assert.IsType<bool>(DirtyProperty.GetValue(window));
+        internal HighDepthProject Current => Assert.IsType<HighDepthProject>(window.CurrentProject);
+        internal bool Dirty => window.HasUnsavedChanges;
 
         internal T Named<T>(string name) where T : Control =>
             Assert.Single(window.GetLogicalDescendants().OfType<T>(), item => AutomationProperties.GetName(item) == name);

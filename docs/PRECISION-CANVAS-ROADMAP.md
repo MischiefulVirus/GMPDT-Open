@@ -8,8 +8,9 @@ keeps the two claims separate. Do not make 16-bit mode a label over a regular
 Completed foundation: the precision workspace uses sparse, immutable 16-bit
 tiles, bounded undo/redo, and a display-only projection. Stills and .gmp16
 projects opened with the main **File → Open** are handed to that workspace
-without reducing their depth. This does not yet replace the main canvas's
-8-bit document backing or connect precision documents to its normal tabs.
+without reducing their depth. Native precision tabs share the main tab bar,
+save/export commands, and Undo/Redo. The ordinary canvas and its full tool
+and filter catalog still use 8-bit documents.
 
 | Stage | Work | Evidence required |
 | --- | --- | --- |

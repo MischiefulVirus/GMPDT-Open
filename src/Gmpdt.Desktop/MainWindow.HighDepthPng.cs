@@ -3,21 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Globalization;
-using System.Diagnostics;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.LogicalTree;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Platform.Storage;
 
 namespace PaintClone;
 
@@ -37,7 +27,15 @@ public sealed partial class MainWindow
             CreatePrecisionWindow().Show(this);
         };
         // Keep the normal editor input paths unchanged; this separate tool never opens a Document.
-        fileMenu.Items.Insert(Math.Min(2, fileMenu.Items.Count), item);
+        int index = Math.Min(2, fileMenu.Items.Count);
+        fileMenu.Items.Insert(index, item);
+        var newPrecision = new MenuItem { Header = "_New 16-bit Document…" };
+        AutomationProperties.SetName(newPrecision, "New 16-bit Document");
+        newPrecision.Click += async (_, _) =>
+        {
+            if (CreatePrecisionTab() is { } pane) await pane.CreateCanvasAsync();
+        };
+        fileMenu.Items.Insert(index, newPrecision);
     }
     private HighDepthPngWindow CreatePrecisionWindow()
     {
@@ -55,9 +53,7 @@ public sealed partial class MainWindow
 
         var project = await Task.Run(() => HighDepthPngWindow.ReadProjectPath(path));
         if (windowClosed) return true;
-        var window = CreatePrecisionWindow();
-        window.SetProject(project, Path.GetFileName(path));
-        window.Show(this);
+        OpenPrecisionTab(project, Path.GetFileName(path));
         return true;
     }
 
@@ -65,39 +61,8 @@ public sealed partial class MainWindow
 
 internal sealed class HighDepthPngWindow : Window
 {
-    private static readonly FilePickerFileType PngType = new("PNG image")
-        { Patterns = new[] { "*.png", "*.PNG" }, MimeTypes = new[] { "image/png" } };
-
-    private static readonly FilePickerFileType ProjectType = new("GMPDT 16-bit layered project")
-        { Patterns = new[] { "*.gmp16", "*.GMP16" } };
-
-    private readonly TextBlock details, values, status;
-    private readonly ComboBox layerChooser, layerBlend;
-    private readonly CheckBox layerVisible, linearLight;
-    private readonly NumericUpDown layerOpacity;
-    private readonly Button layerAdd, layerBlank, layerRemove, layerUp, layerDown, applyLayer, saveProject;
-    private bool updatingLayers;
-    private int activeLayer;
-    private readonly Image preview;
-    private readonly Button newCanvas, open, save, horizontal, vertical, rotate;
-    private readonly Button undo, redo, applyLevels, applyBlur;
-    private readonly NumericUpDown black, white, gamma, blurRadius;
-    private readonly ComboBox mode;
-    private readonly TextBox ink;
-    private readonly NumericUpDown diameter, strength;
-    private HighDepthProject? project, savedProject;
-    private const int MaxHistorySteps = 32;
-    private const long MaxHistoryPixelBytes = 256L * 1024 * 1024;
-    private readonly List<(HighDepthProject Project, int Active)> undoHistory = new();
-    private readonly List<(HighDepthProject Project, int Active)> redoHistory = new();
-    private HighDepthPng? Png => project?[activeLayer].Image;
-    private HighDepthPng.PaintStroke? stroke;
-    private IPointer? strokePointer;
-    private Point lastStrokePoint;
-    private long previewUpdated;
-    private WriteableBitmap? bitmap;
-    private string inputName = "Image";
-    private bool busy, closed, askingToClose;
+    private bool askingToClose;
+    internal HighDepthPngPane Pane { get; }
 
     internal HighDepthPngWindow()
     {
@@ -107,622 +72,27 @@ internal sealed class HighDepthPngWindow : Window
         MinWidth = 420;
         MinHeight = 285;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        newCanvas = new Button { Content = "New 16-bit Canvas…" };
-        open = new Button { Content = "Open PNG or Project…" };
-        saveProject = new Button { Content = "Save Layered Project…" };
-        layerChooser = new ComboBox { MinWidth = 140, MaxWidth = 215 };
-        AutomationProperties.SetName(layerChooser, "Precision layer");
-        layerBlend = new ComboBox { ItemsSource = Enum.GetValues<HighDepthProject.Blend>(), SelectedIndex = 0 };
-        AutomationProperties.SetName(layerBlend, "Precision layer blend mode");
-        linearLight = new CheckBox { Content = "Linear sRGB" };
-        ToolTip.SetTip(linearLight, "Blend in linear light for sRGB designs. Custom ICC profiles are not converted.");
-        layerVisible = new CheckBox { Content = "Visible", IsChecked = true };
-        layerOpacity = Number("Layer opacity percent", 0, 100, 100, 0.1m, "0.00");
-        layerBlank = new Button { Content = "New Layer" };
-        layerAdd = new Button { Content = "Add PNG Layer…" };
-        layerUp = new Button { Content = "Raise" };
-        layerDown = new Button { Content = "Lower" };
-        layerRemove = new Button { Content = "Remove Layer" };
-        applyLayer = new Button { Content = "Apply Layer Settings" };
-        save = new Button { Content = "Save PNG Copy…" };
-        horizontal = new Button { Content = "Mirror Horizontally" };
-        vertical = new Button { Content = "Mirror Vertically" };
-        rotate = new Button { Content = "Rotate 90° Clockwise" };
-        undo = new Button { Content = "Undo" };
-        redo = new Button { Content = "Redo" };
-        applyLevels = new Button { Content = "Apply Levels" };
-        applyBlur = new Button { Content = "Gaussian Blur" };
-        blurRadius = Number("Precision blur radius", 1, 16, 3, 1, "0");
-        black = Number("Input black", 0, 65535, 0, 1, "0");
-        white = Number("Input white", 0, 65535, 65535, 1, "0");
-        gamma = Number("Midtone gamma", 0.1m, 10, 1, 0.05m, "0.00");
-        mode = new ComboBox { ItemsSource = new[] { "Inspect", "Paint", "Erase" }, SelectedIndex = 0 };
-        AutomationProperties.SetName(mode, "16-bit PNG mode");
-        ink = new TextBox { Text = "1234ABCD6789", Watermark = "RRRRGGGGBBBB", Width = 126, MaxLength = 13 };
-        AutomationProperties.SetName(ink, "16-bit RGB hex color");
-        ToolTip.SetTip(ink, "Three four-digit hexadecimal samples: RRRRGGGGBBBB.");
-        diameter = Number("Paint diameter", 1, 256, 12, 1, "0");
-        strength = Number("Paint opacity percent", 0, 100, 100, 0.1m, "0.00");
-        details = new TextBlock { Text = "Open a 16-bit PNG to begin." };
-        values = new TextBlock { Text = "Click the preview to inspect a source pixel." };
-        AutomationProperties.SetName(values, "Exact 16-bit pixel values");
-        status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        preview = new Image
-        {
-            Stretch = Stretch.Fill, Cursor = new Cursor(StandardCursorType.Cross),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
-        };
-        AutomationProperties.SetName(preview, "PNG inspection preview");
-        preview.PointerPressed += PreviewPressed;
-        preview.PointerMoved += PreviewMoved;
-        preview.PointerReleased += (_, e) =>
-        {
-            if (!ReferenceEquals(strokePointer, e.Pointer) ||
-                e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
-            ContinueStroke(e);
-            EndStroke();
-            e.Handled = true;
-        };
-        preview.PointerCaptureLost += (_, e) =>
-        {
-            if (ReferenceEquals(strokePointer, e.Pointer)) EndStroke();
-        };
-
-        var commands = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
-        foreach (Button button in new[] { newCanvas, open, save, saveProject, horizontal, vertical, rotate, undo, redo }) commands.Children.Add(button);
-        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Spacing = 6 };
-        top.Children.Add(new TextBlock
-        {
-            Text = "Painting, Levels, and PNG export use all 16 bits per channel. This 8-bit screen preview is not color-managed; the main painting canvas is unchanged.",
-            TextWrapping = TextWrapping.Wrap,
-        });
-        top.Children.Add(commands);
-        var levels = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        foreach (var control in new Control[] { new TextBlock { Text = "Levels", VerticalAlignment = VerticalAlignment.Center },
-            Labeled("Black", black), Labeled("White", white), Labeled("Gamma", gamma), applyLevels, Labeled("Blur radius", blurRadius), applyBlur })
-            levels.Children.Add(control);
-        top.Children.Add(levels);
-        var paint = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        foreach (var control in new Control[] { mode, Labeled("RGB hex", ink),
-            Labeled("Width", diameter), Labeled("Opacity %", strength) })
-            paint.Children.Add(control);
-        top.Children.Add(paint);
-        var layers = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        foreach (var control in new Control[] { layerChooser, layerBlank, layerAdd, layerUp, layerDown, layerRemove,
-            layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer, linearLight })
-            layers.Children.Add(control);
-        top.Children.Add(layers);
-        top.Children.Add(details);
-        top.Children.Add(values);
-        var scroller = new ScrollViewer { Content = preview, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
-        var layout = new DockPanel { Margin = new Thickness(12) };
-        DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(status, Dock.Bottom);
-        layout.Children.Add(top);
-        layout.Children.Add(status);
-        layout.Children.Add(scroller);
-        Content = layout;
-
-        newCanvas.Click += async (_, _) => await CreateCanvas();
-        open.Click += async (_, _) => await OpenFile();
-        save.Click += async (_, _) => await SaveFile();
-        saveProject.Click += async (_, _) => await SaveProject();
-        layerAdd.Click += async (_, _) => await AddLayer();
-        layerBlank.Click += (_, _) => RunLayerEdit(current => current.Add(current[0].Image.BlankLayer(),
-            $"Layer {current.Count + 1}"), project?.Count ?? 0, "Created a transparent layer.");
-        layerChooser.SelectionChanged += (_, _) =>
-        {
-            if (updatingLayers || busy || stroke != null || project == null || layerChooser.SelectedIndex < 0) return;
-            activeLayer = layerChooser.SelectedIndex;
-            ShowLayerSettings();
-            SetBusy(false);
-            InspectPixel(0, 0);
-        };
-        linearLight.Click += (_, _) => RunLayerEdit(current => current.WithLinearLight(linearLight.IsChecked == true),
-            activeLayer, "Updated the precision compositing space.");
-        layerUp.Click += (_, _) => MoveLayer(1);
-        layerDown.Click += (_, _) => MoveLayer(-1);
-        layerRemove.Click += (_, _) => RunLayerEdit(current => current.Remove(activeLayer),
-            Math.Max(0, activeLayer - 1), "Removed layer.");
-        applyLayer.Click += (_, _) =>
-        {
-            if (layerOpacity.Value is not { } opacity) return;
-            RunLayerEdit(current => current.Update(activeLayer, current[activeLayer] with
-            {
-                Visible = layerVisible.IsChecked == true,
-                Opacity = (ushort)Math.Round(opacity * 65535 / 100),
-                Mode = layerBlend.SelectedItem is HighDepthProject.Blend blend ? blend : HighDepthProject.Blend.Normal,
-            }), activeLayer, "Applied layer settings.");
-        };
-        horizontal.Click += async (_, _) => await Transform(image => image.Mirror(horizontal: true));
-        vertical.Click += async (_, _) => await Transform(image => image.Mirror(horizontal: false));
-        rotate.Click += async (_, _) => await Transform(image => image.RotateClockwise());
-        applyLevels.Click += async (_, _) => await ApplyLevels();
-        applyBlur.Click += async (_, _) =>
-        {
-            if (project is not { } current || blurRadius.Value is not { } radius) return;
-            await Edit(image => image.WithGaussianBlur((int)radius, current.LinearLight), "Blurring completed at 16-bit precision.");
-        };
-        undo.Click += (_, _) => StepHistory(undoing: true);
-        redo.Click += (_, _) => StepHistory(undoing: false);
-        mode.SelectionChanged += (_, _) => SetBusy(busy);
+        Content = Pane = new HighDepthPngPane(this);
         Closing += async (_, e) =>
         {
-            if (e.IsProgrammatic || !HasUnsavedChanges || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            if (e.IsProgrammatic || !Pane.NeedsOwnerCloseCheck || e.CloseReason != WindowCloseReason.WindowClosing) return;
             e.Cancel = true;
-            if (askingToClose || busy || stroke != null) return;
+            if (askingToClose || Pane.IsBusy) return;
             askingToClose = true;
-            try { if (await CanReplaceProject()) Close(); }
+            try { if (await Pane.ConfirmOwnerCloseAsync()) Close(); }
             finally { askingToClose = false; }
         };
-        Closed += (_, _) =>
-        {
-            closed = true;
-            var oldPointer = strokePointer;
-            strokePointer = null;
-            stroke = null;
-            oldPointer?.Capture(null);
-            preview.Source = null;
-            bitmap?.Dispose();
-            bitmap = null;
-            project = savedProject = null;
-            undoHistory.Clear();
-            redoHistory.Clear();
-        };
-        SetBusy(false);
+        Closed += (_, _) => Pane.Dispose();
     }
 
-    internal string InspectedValues => values.Text ?? "";
-
-    internal void SetImage(HighDepthPng source, string name)
-    {
-        SetProject(new HighDepthProject(source, LayerName(name)), name);
-    }
-
-    internal void SetProject(HighDepthProject source, string name)
-    {
-        project = savedProject = source;
-        activeLayer = source.Count - 1;
-        undoHistory.Clear();
-        redoHistory.Clear();
-        inputName = name;
-        ShowLayerSettings();
-        RebuildPreview();
-        SetBusy(false);
-    }
-
-    private static string LayerName(string path)
-    {
-        string name = new(Path.GetFileNameWithoutExtension(path).Where(c => !char.IsControl(c)).Take(160).ToArray());
-        return string.IsNullOrWhiteSpace(name) ? "Image" : name;
-    }
-
-    private void ShowLayerSettings()
-    {
-        updatingLayers = true;
-        try
-        {
-            if (project is not { } current) return;
-            layerChooser.ItemsSource = Enumerable.Range(0, current.Count)
-                .Select(i => $"{i + 1}. {current[i].Name}" + (current[i].Visible ? "" : " (hidden)")).ToArray();
-            layerChooser.SelectedIndex = activeLayer;
-            layerVisible.IsChecked = current[activeLayer].Visible;
-            linearLight.IsChecked = current.LinearLight;
-            layerBlend.SelectedItem = current[activeLayer].Mode;
-            layerOpacity.Value = current[activeLayer].Opacity * 100m / 65535;
-        }
-        finally { updatingLayers = false; }
-    }
-
-    private void MoveLayer(int offset) => RunLayerEdit(current => current.Move(activeLayer, activeLayer + offset),
-        activeLayer + offset, "Reordered layers.");
-
-    private void RunLayerEdit(Func<HighDepthProject, HighDepthProject> edit, int index, string message)
-    {
-        if (busy || stroke != null || project is not { } current) return;
-        try { CommitEdit(edit(current), index, message); }
-        catch (Exception error) when (IsFileError(error)) { status.Text = error.Message; }
-    }
-
-    private void CommitEdit(HighDepthProject changed, int index, string message)
-    {
-        if (ReferenceEquals(project, changed) && index == activeLayer) return;
-        if (project is { } current) undoHistory.Add((current, activeLayer));
-        redoHistory.Clear();
-        project = changed;
-        activeLayer = index;
-        TrimHistory();
-        ShowLayerSettings();
-        RebuildPreview();
-        status.Text = message;
-        SetBusy(busy);
-    }
-
-    internal void InspectPixel(int x, int y)
-    {
-        if ((stroke?.Image ?? Png) is not { } image) return;
-        var p = image.Pixel(x, y);
-        values.Text = $"({x}, {y})    R {p.R}    G {p.G}    B {p.B}    A {p.A}";
-    }
-
-    private void PreviewPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (busy || stroke != null || Png is not { } image ||
-            !e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
-        if (!TryCanvasPoint(e, image, out Point point)) return;
-        if (mode.SelectedIndex <= 0)
-        {
-            InspectPixel((int)point.X, (int)point.Y);
-            return;
-        }
-        if (project?[activeLayer].Visible != true)
-        {
-            status.Text = "Show the selected layer before painting or erasing it.";
-            return;
-        }
-        bool erase = mode.SelectedIndex == 2;
-        (ushort R, ushort G, ushort B) color = default;
-        if (!erase && !TryReadColor(ink.Text, out color))
-        {
-            status.Text = "Use a 12-digit color, with four hex digits for each RGB channel.";
-            return;
-        }
-        if (diameter.Value is not { } width || strength.Value is not { } alpha || alpha <= 0) return;
-        try
-        {
-            stroke = new HighDepthPng.PaintStroke(image, color, (ushort)Math.Round(alpha * 65535 / 100), (double)width, erase);
-            strokePointer = e.Pointer;
-            lastStrokePoint = point;
-            e.Pointer.Capture(preview);
-            stroke.DrawSegment(point.X, point.Y, point.X, point.Y);
-            RebuildPreview();
-            InspectPixel((int)point.X, (int)point.Y);
-            previewUpdated = Stopwatch.GetTimestamp();
-            SetBusy(false);
-            e.Handled = true;
-        }
-        catch (ArgumentException error) { status.Text = error.Message; }
-    }
-
-    private void PreviewMoved(object? sender, PointerEventArgs e)
-    {
-        if (!e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
-        if (ReferenceEquals(strokePointer, e.Pointer))
-        {
-            ContinueStroke(e);
-            e.Handled = true;
-        }
-        else if (!busy && stroke == null && mode.SelectedIndex == 0 && Png is { } image &&
-            TryCanvasPoint(e, image, out Point point))
-            InspectPixel((int)point.X, (int)point.Y);
-    }
-
-    private void ContinueStroke(PointerEventArgs e)
-    {
-        if (stroke is not { } active || !TryCanvasPoint(e, Png!, out Point point)) return;
-        active.DrawSegment(lastStrokePoint.X, lastStrokePoint.Y, point.X, point.Y);
-        lastStrokePoint = point;
-        if (Stopwatch.GetElapsedTime(previewUpdated).TotalMilliseconds >= 36)
-        {
-            RebuildPreview();
-            InspectPixel(Math.Clamp((int)point.X, 0, active.Image.Width - 1),
-                Math.Clamp((int)point.Y, 0, active.Image.Height - 1));
-            previewUpdated = Stopwatch.GetTimestamp();
-        }
-    }
-
-    private void EndStroke()
-    {
-        if (stroke is not { } active) return;
-        var pointer = strokePointer;
-        stroke = null;
-        strokePointer = null;
-        pointer?.Capture(null);
-        if (active.Changed)
-        {
-            CommitEdit(project!.ReplaceImage(activeLayer, active.Image), activeLayer,
-                "Edited 16-bit samples. Save a project or export a PNG to keep the result.");
-        }
-        else RebuildPreview();
-        if (Png is { } image)
-            InspectPixel(Math.Clamp((int)lastStrokePoint.X, 0, image.Width - 1),
-                Math.Clamp((int)lastStrokePoint.Y, 0, image.Height - 1));
-        SetBusy(false);
-    }
-
-    private bool TryCanvasPoint(PointerEventArgs e, HighDepthPng image, out Point canvas)
-    {
-        canvas = default;
-        if (preview.Bounds.Width <= 0 || preview.Bounds.Height <= 0) return false;
-        Point p = e.GetPosition(preview);
-        // The captured stroke can leave the image. Give the capsule room to clip at its edges.
-        double pad = stroke == null ? 0 : 128;
-        canvas = new Point(Math.Clamp(p.X * image.Width / preview.Bounds.Width, -pad, image.Width - 0.01 + pad),
-            Math.Clamp(p.Y * image.Height / preview.Bounds.Height, -pad, image.Height - 0.01 + pad));
-        return true;
-    }
-
-    private static bool TryReadColor(string? text, out (ushort R, ushort G, ushort B) color)
-    {
-        color = default;
-        var hex = text.AsSpan().Trim();
-        if (hex.Length > 0 && hex[0] == '#') hex = hex[1..];
-        if (hex.Length != 12 || !ushort.TryParse(hex[..4], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort r)
-            || !ushort.TryParse(hex.Slice(4, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort g)
-            || !ushort.TryParse(hex[8..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort b)) return false;
-        color = (r, g, b);
-        return true;
-    }
-
-    private bool HasUnsavedChanges => project != null && !ReferenceEquals(project, savedProject);
-
-    private async Task<bool> CanReplaceProject()
-    {
-        if (!HasUnsavedChanges) return true;
-        var choice = await Dialogs.ConfirmSave(this, inputName);
-        if (choice == SaveDecision.Discard) return true;
-        if (choice != SaveDecision.Save) return false;
-        await SaveProject();
-        return !HasUnsavedChanges;
-    }
-
-    internal bool NeedsOwnerCloseCheck => busy || stroke != null || HasUnsavedChanges;
-
-    internal Task<bool> ConfirmOwnerCloseAsync() =>
-        busy || stroke != null ? Task.FromResult(false) : CanReplaceProject();
-
-    internal static HighDepthProject ReadProjectPath(string path)
-    {
-        if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
-            return new HighDepthProject(HighDepthPng.Load(path), LayerName(path));
-        using var input = File.OpenRead(path);
-        return HighDepthProject.Read(input);
-    }
-
-    private async Task CreateCanvas()
-    {
-        if (busy || stroke != null || !await CanReplaceProject() || closed) return;
-        SetBusy(true);
-        try
-        {
-            if (await Dialogs.SizePicker(this, "New transparent 16-bit canvas", 960, 640, HighDepthPng.MaxSide) is not { } size || closed)
-                return;
-            var image = await Task.Run(() => HighDepthPng.Blank(size.Width, size.Height));
-            if (!closed)
-            {
-                SetProject(new HighDepthProject(image, "Layer 1"), "Untitled");
-                savedProject = null;
-                status.Text = "Created a transparent 16-bit canvas.";
-            }
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private async Task OpenFile()
-    {
-        if (busy || stroke != null || !await CanReplaceProject() || closed) return;
-        SetBusy(true);
-        try
-        {
-            var options = new FilePickerOpenOptions { Title = "Open a precision image or project", AllowMultiple = false,
-                FileTypeFilter = new[] { PngType, ProjectType } };
-            var files = await StorageProvider.OpenFilePickerAsync(options);
-            if (files.Count == 0 || closed) return;
-            using var file = files[0];
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a PNG saved on this computer.");
-            var loaded = await Task.Run(() => ReadProjectPath(path));
-            if (closed) return;
-            SetProject(loaded, Path.GetFileName(path));
-            status.Text = "Opened without converting the stored samples.";
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private async Task SaveFile()
-    {
-        if (busy || stroke != null || project is not { } current) return;
-        SetBusy(true);
-        try
-        {
-            var options = new FilePickerSaveOptions
-            {
-                Title = "Save 16-bit PNG copy", SuggestedFileName = Path.GetFileNameWithoutExtension(inputName) + "-16bit",
-                DefaultExtension = "png", FileTypeChoices = new[] { PngType }, ShowOverwritePrompt = false,
-            };
-            using var file = await StorageProvider.SaveFilePickerAsync(options);
-            if (file == null || closed) return;
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
-            if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Choose a file ending in .png.");
-            if (File.Exists(path)) throw new IOException("That file already exists. Choose a new name; this tool never overwrites files.");
-            await Task.Run(() => current.Composite().SaveNewFile(path));
-            if (!closed) status.Text = "Saved 16-bit PNG copy: " + Path.GetFileName(path);
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private async Task AddLayer()
-    {
-        if (busy || stroke != null || project is not { } current) return;
-        SetBusy(true);
-        try
-        {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-                { Title = "Import equal-size 16-bit PNG as layer", AllowMultiple = false, FileTypeFilter = new[] { PngType } });
-            if (files.Count == 0 || closed) return;
-            using var file = files[0];
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a PNG saved on this computer.");
-            var result = await Task.Run(() => current.Add(HighDepthPng.Load(path), LayerName(path)));
-            if (!closed) CommitEdit(result, result.Count - 1, "Added a 16-bit layer.");
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private async Task SaveProject()
-    {
-        if (busy || stroke != null || project is not { } current) return;
-        SetBusy(true);
-        try
-        {
-            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Save a new 16-bit layered project", SuggestedFileName = Path.GetFileNameWithoutExtension(inputName),
-                DefaultExtension = "gmp16", FileTypeChoices = new[] { ProjectType }, ShowOverwritePrompt = false,
-            });
-            if (file == null || closed) return;
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".gmp16";
-            if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Choose a file ending in .gmp16.");
-            if (File.Exists(path)) throw new IOException("That file exists. Choose a new name.");
-            await Task.Run(() => current.SaveNewFile(path));
-            if (!closed)
-            {
-                savedProject = current;
-                inputName = Path.GetFileName(path);
-                status.Text = "Saved layered project: " + inputName;
-            }
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private static NumericUpDown Number(string name, decimal min, decimal max, decimal value, decimal increment, string format)
-    {
-        var field = new NumericUpDown { Minimum = min, Maximum = max, Value = value, Increment = increment,
-            FormatString = format, MinWidth = 98 };
-        AutomationProperties.SetName(field, name);
-        return field;
-    }
-
-    private static StackPanel Labeled(string name, Control control) => new()
-    {
-        Orientation = Orientation.Horizontal, Spacing = 4,
-        Children = { new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center }, control },
-    };
-
-    private Task Transform(Action<HighDepthPng> operation) => Edit(image =>
-    {
-        var result = image.Snapshot();
-        operation(result);
-        return result;
-    }, "Transformed without resampling. Save a copy to keep the result.");
-
-    internal Task ApplyLevels()
-    {
-        if (black.Value is not { } low || white.Value is not { } high || gamma.Value is not { } mid || low >= high)
-        {
-            status.Text = "Enter a black point below the white point and a valid gamma.";
-            return Task.CompletedTask;
-        }
-        return Edit(image => image.WithLevels((ushort)low, (ushort)high, (double)mid),
-            "Adjusted Levels in 16-bit sample space. Save a copy to keep the result.");
-    }
-
-    private async Task Edit(Func<HighDepthPng, HighDepthPng> operation, string message)
-    {
-        if (busy || stroke != null || project is not { } current || Png is not { } image) return;
-        SetBusy(true);
-        try
-        {
-            var result = await Task.Run(() => operation(image));
-            if (!closed) CommitEdit(current.ReplaceImage(activeLayer, result), activeLayer, message);
-        }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
-    }
-
-    private void StepHistory(bool undoing)
-    {
-        if (busy || stroke != null || project is not { } current) return;
-        var from = undoing ? undoHistory : redoHistory;
-        var to = undoing ? redoHistory : undoHistory;
-        if (from.Count == 0) return;
-        to.Add((current, activeLayer));
-        (project, activeLayer) = from[^1];
-        from.RemoveAt(from.Count - 1);
-        ShowLayerSettings();
-        RebuildPreview();
-        SetBusy(false);
-        status.Text = undoing ? "Undid last edit." : "Redid last edit.";
-    }
-
-    private void TrimHistory()
-    {
-        if (undoHistory.Count > MaxHistorySteps) undoHistory.RemoveAt(0);
-        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        long bytes = (project?.CountNewTileBytes(seen) ?? 0) + (savedProject?.CountNewTileBytes(seen) ?? 0);
-        // Prefer recent revisions. Once they exceed the budget, drop all older states
-        // rather than skipping a revision and making Undo jump across it.
-        for (int i = undoHistory.Count - 1; i >= 0; i--)
-        {
-            bytes += undoHistory[i].Project.CountNewTileBytes(seen);
-            if (bytes <= MaxHistoryPixelBytes) continue;
-            undoHistory.RemoveRange(0, i + 1);
-            break;
-        }
-    }
-
-    private void RebuildPreview()
-    {
-        var liveRevision = stroke?.Image;
-        if (project is not { } current || (liveRevision ?? Png) is not { } image) return;
-        var previewLayers = current.PreviewLayers(activeLayer, liveRevision);
-        double scale = Math.Min(1, Math.Min(760.0 / image.Width, 510.0 / image.Height));
-        int width = Math.Max(1, (int)Math.Round(image.Width * scale));
-        int height = Math.Max(1, (int)Math.Round(image.Height * scale));
-        var next = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
-            PixelFormat.Bgra8888, AlphaFormat.Unpremul);
-        using (var buffer = next.Lock())
-        {
-            var scanline = new int[width];
-            for (int y = 0; y < height; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    int sx = x * image.Width / width, sy = y * image.Height / height;
-                    var p = previewLayers.Length == 1 && previewLayers[0].Visible && previewLayers[0].Opacity == ushort.MaxValue
-                        ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
-                    // Only the preview is converted. Its pixels cannot feed back into the image.
-                    scanline[x] = ((p.A >> 8) << 24) | ((p.R >> 8) << 16) | ((p.G >> 8) << 8) | (p.B >> 8);
-                }
-                Marshal.Copy(scanline, 0, IntPtr.Add(buffer.Address, y * buffer.RowBytes), width);
-            }
-        }
-        preview.Width = width;
-        preview.Height = height;
-        preview.Source = next;
-        bitmap?.Dispose();
-        bitmap = next;
-        details.Text = $"{inputName}   ·   {image.Width} × {image.Height}   ·   {image.Channels}, 16 bits/channel   ·   Inspecting {current[activeLayer].Name}"
-            + (image.HasProfile ? "   ·   Embedded ICC profile retained" : "");
-        InspectPixel(0, 0);
-    }
-
-    private void SetBusy(bool value)
-    {
-        busy = value;
-        newCanvas.IsEnabled = open.IsEnabled = !busy && stroke == null;
-        bool ready = open.IsEnabled && Png != null;
-        save.IsEnabled = saveProject.IsEnabled = applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
-        horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = ready && project?.Count == 1;
-        layerChooser.IsEnabled = applyLayer.IsEnabled = layerVisible.IsEnabled = layerOpacity.IsEnabled = layerBlend.IsEnabled = ready;
-        layerUp.IsEnabled = ready && activeLayer + 1 < project!.Count;
-        layerDown.IsEnabled = ready && activeLayer > 0;
-        layerRemove.IsEnabled = ready && project!.Count > 1;
-        linearLight.IsEnabled = ready && project!.CanUseLinearLight;
-        black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = ready;
-        diameter.IsEnabled = strength.IsEnabled = ready && mode.SelectedIndex > 0;
-        ink.IsEnabled = ready && mode.SelectedIndex == 1;
-        undo.IsEnabled = ready && undoHistory.Count > 0;
-        redo.IsEnabled = ready && redoHistory.Count > 0;
-    }
-
-    private static bool IsFileError(Exception error) => error is IOException or UnauthorizedAccessException
-        or InvalidDataException or ArgumentException or NotSupportedException;
+    internal string InspectedValues => Pane.InspectedValues;
+    internal HighDepthProject? CurrentProject => Pane.CurrentProject;
+    internal bool HasUnsavedChanges => Pane.HasUnsavedChanges;
+    internal bool NeedsOwnerCloseCheck => Pane.NeedsOwnerCloseCheck;
+    internal Task<bool> ConfirmOwnerCloseAsync() => Pane.ConfirmOwnerCloseAsync();
+    internal void SetImage(HighDepthPng image, string name) => Pane.SetImage(image, name);
+    internal void SetProject(HighDepthProject project, string name) => Pane.SetProject(project, name);
+    internal void InspectPixel(int x, int y) => Pane.InspectPixel(x, y);
+    internal Task ApplyLevels() => Pane.ApplyLevels();
+    internal static HighDepthProject ReadProjectPath(string path) => HighDepthPngPane.ReadProjectPath(path);
 }
