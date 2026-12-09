@@ -50,6 +50,13 @@ namespace PaintClone
 
         private bool HasTextDraft => textDraft != null;
 
+        private static TextBlock TextFontLabel(string family) => new()
+        {
+            Text = family ?? string.Empty,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
         private void InitializeTextTool()
         {
             textOptionsHost = this.FindControl<ContentControl>("TextOptionsHost");
@@ -63,13 +70,21 @@ namespace PaintClone
             textFamily = new ComboBox
             {
                 Width = 139, ItemsSource = fonts, SelectedItem = "Arial",
-                ItemTemplate = new FuncDataTemplate<string>((family, _) => new TextBlock
+                ItemTemplate = new FuncDataTemplate<string>((family, _) =>
                 {
-                    Text = family ?? string.Empty,
-                    // Clearing a recycled ComboBoxItem temporarily rebinds its presenter to null.
-                    FontFamily = string.IsNullOrWhiteSpace(family) ? FontFamily.Default : new FontFamily(family),
-                    VerticalAlignment = VerticalAlignment.Center,
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("165,8,*"), MinHeight = 24 };
+                    row.Children.Add(TextFontLabel(family));
+                    var sample = new FontPickerPreview(family);
+                    Grid.SetColumn(sample, 2);
+                    row.Children.Add(sample);
+                    return row;
                 }),
+                SelectionBoxItemTemplate = new FuncDataTemplate<string>((family, _) => TextFontLabel(family)),
+            };
+            textFamily.TemplateApplied += (_, args) =>
+            {
+                if (args.NameScope.Find<Popup>("PART_Popup")?.Child is Control surface)
+                    surface.MinWidth = 380;
             };
             AutomationProperties.SetName(textFamily, "Font family");
             textFamily.SelectionChanged += (_, _) => UpdateTextFromControl();

@@ -28,14 +28,29 @@ public sealed class TextToolParityTests
         {
             Render(window);
             window.KeyPressQwerty(PhysicalKey.T, RawInputModifiers.None);
-            var picker = Assert.Single(window.GetLogicalDescendants().OfType<ComboBox>()
-                .Where(combo => AutomationProperties.GetName(combo) == "Font family"));
+            var picker = Assert.Single(window.GetLogicalDescendants().OfType<ComboBox>(),
+                combo => AutomationProperties.GetName(combo) == "Font family");
+
+            picker.IsDropDownOpen = true;
+            Render(window);
+            Assert.True(picker.IsDropDownOpen);
+            picker.IsDropDownOpen = false;
 
             // Reproduce the null data passed to this exact template by container recycling.
-            Assert.Equal(string.Empty, Assert.IsType<TextBlock>(picker.ItemTemplate.Build(null)).Text);
-            var valid = Assert.IsType<TextBlock>(picker.ItemTemplate.Build("Arial"));
-            Assert.Equal("Arial", valid.Text);
-            Assert.Equal("Arial", valid.FontFamily.Name);
+            var empty = Assert.IsType<Grid>(picker.ItemTemplate.Build(null));
+            Assert.Equal(string.Empty, Assert.IsType<TextBlock>(empty.Children[0]).Text);
+            Assert.Null(Assert.IsType<FontPickerPreview>(empty.Children[1]).Outline);
+            var valid = Assert.IsType<Grid>(picker.ItemTemplate.Build("Arial"));
+            Assert.Equal("Arial", Assert.IsType<TextBlock>(valid.Children[0]).Text);
+            Assert.Equal("Arial", Assert.IsType<TextBlock>(picker.SelectionBoxItemTemplate.Build("Arial")).Text);
+            Assert.True(Assert.IsType<FontPickerPreview>(valid.Children[1]).Outline.Bounds.Width > 0);
+
+            // Each row renders the same sample string. Different outline widths therefore
+            // prove it resolves actual faces rather than drawing all samples in the UI font.
+            var samples = picker.Items.OfType<string>().Take(40)
+                .Select(family => Assert.IsType<Grid>(picker.ItemTemplate.Build(family)))
+                .Select(row => Assert.IsType<FontPickerPreview>(row.Children[1]).Outline.Bounds.Width);
+            Assert.True(samples.Distinct().Take(2).Count() > 1);
         }
         finally { window.Close(); }
     }
