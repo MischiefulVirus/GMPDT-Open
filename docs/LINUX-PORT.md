@@ -14,7 +14,7 @@ The Windows build still compiles from the same tree (`PaintClone.csproj`).
 ```
 src/Gmpdt.Drawing/     System.Drawing-compatible shim on SkiaSharp (namespace-preserving)
 src/Gmpdt.Core/        Platform-independent engine, compiled from the repository sources in place
-src/Gmpdt.Desktop/     Avalonia 11 application (GMPDT.Linux)
+src/Gmpdt.Desktop/     Avalonia 12 application (GMPDT.Linux)
 tests/Gmpdt.UiTests/   Avalonia.Headless tests that drive real pointer/keyboard input
 Mcp/                   Unchanged MCP stdio bridge, now able to locate the Linux editor
 ```
@@ -40,7 +40,7 @@ Mcp/                   Unchanged MCP stdio bridge, now able to locate the Linux 
 | Component | Package |
 | --- | --- |
 | Runtime | .NET 10 (`net10.0`, SDK 10.0.404 tested) |
-| UI | Avalonia 11.3.23, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter (MIT) |
+| UI | Avalonia 12.2.1, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter (MIT) |
 | 2D rasterization | SkiaSharp 2.88.x via Avalonia and the shim (MIT) |
 | Extra codecs | Magick.NET-Q8-AnyCPU 15.1.1 (Apache-2.0) |
 | Plugin SDK | PaintClone.PluginSdk (`net8.0`, unchanged) |
@@ -269,7 +269,10 @@ current Brushes milestone was not part of that run.
   `paint_stroke` and a linear-only `draw_gradient` are available.
 - **Selection tools.** Rectangle, Ellipse, Lasso and Magic Wand are available. Transform, feather, and extended options are not fully ported.
 - **Clipboard is in-app only.** Copy/cut/paste work between layers/documents of the same canvas
-  size; there is no system clipboard image interop. File drops currently open image tabs only.
+  size; there is no system clipboard image interop.
+- **Drag and drop opens new image tabs.** The Avalonia 12 X11 backend accepts local files from
+  other applications and embedded bitmaps. URL-only drops are not fetched. Native local file
+  transfer was verified with a separate GTK source on a virtual X11 display.
 - **MCP subset.** Implemented commands: `get_state`, `get_preview`, `sample_pixel`, `new_image`,
   `open_image`, `select_tab`, `close_tab`, `add_layer`, `select_layer`, `set_layer`, `history`, `select_rectangle`,
   `clear_selection`, `resize_canvas`, `paint_stroke`, `draw_gradient`, `apply_effect`, `save_as`,

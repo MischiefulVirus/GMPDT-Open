@@ -4,7 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input.Raw;
+using Avalonia.Platform.Storage;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -90,6 +94,86 @@ public class FileDropTests
 
         Assert.True(DragDrop.GetAllowDrop(session.Window));
         Assert.True(DragDrop.GetAllowDrop(canvas));
+    }
+
+    [AvaloniaFact]
+    public async Task File_Drag_Only_Requests_Payload_On_Drop_And_Opens_Tab()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), window)!.Value;
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt real drop " + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var bitmap = Px.Make(9, 11)) DocumentIo.Export(bitmap, image);
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(image);
+            Assert.NotNull(file);
+            var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            int reads = 0;
+            item.Set(DataFormat.File, () => { reads++; return file; });
+            transfer.Add(item);
+
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.DragOver, transfer, DragDropEffects.Copy);
+            Assert.Equal(0, reads);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            for (int elapsed = 0; elapsed < 2000 && State(window).GetProperty("tabs").GetArrayLength() == 1; elapsed += 20)
+                await Task.Delay(20);
+            var tabs = State(window).GetProperty("tabs");
+            Assert.Equal(2, tabs.GetArrayLength());
+            Assert.Equal(image, tabs[1].GetProperty("path").GetString());
+            Assert.Equal(1, reads);
+        }
+        finally { File.Delete(image); }
+    }
+
+    [AvaloniaFact]
+    public void Embedded_Image_Drop_Opens_A_Tab_Without_A_File()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), window)!.Value;
+        using var pixels = Px.Make(8, 6);
+        using var encoded = new MemoryStream();
+        pixels.Save(encoded, System.Drawing.Imaging.ImageFormat.Png);
+        encoded.Position = 0;
+        using var image = new Avalonia.Media.Imaging.Bitmap(encoded);
+        var transfer = new DataTransfer();
+        var item = new DataTransferItem();
+        item.SetBitmap(image);
+        transfer.Add(item);
+        window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+        window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+        var tabs = State(window).GetProperty("tabs");
+        Assert.Equal(2, tabs.GetArrayLength());
+        Assert.Equal(8, tabs[1].GetProperty("width").GetInt32());
+        Assert.Equal(6, tabs[1].GetProperty("height").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public void Web_Link_Drag_Is_Rejected_Without_Reading_Text()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        var point = canvas.TranslatePoint(new Point(canvas.Bounds.Width / 2, canvas.Bounds.Height / 2), window)!.Value;
+        var transfer = new DataTransfer();
+        var item = new DataTransferItem();
+        int reads = 0;
+        item.Set(DataFormat.Text, () => { reads++; return "https://example.com/image.png"; });
+        transfer.Add(item);
+        window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+        window.DragDrop(point, RawDragEventType.DragOver, transfer, DragDropEffects.Copy);
+        window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+        Assert.Equal(0, reads);
+        Assert.Equal(1, State(window).GetProperty("tabs").GetArrayLength());
     }
 
     [AvaloniaFact]

@@ -6,6 +6,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 
 namespace PaintClone
@@ -35,6 +36,7 @@ namespace PaintClone
             // No plugin-folder or remote-URL intake is installed here.
             DragDrop.SetAllowDrop(this, true);
             DragDrop.SetAllowDrop(view, true);
+            AddHandler(DragDrop.DragEnterEvent, OnFileDragOver);
             AddHandler(DragDrop.DragOverEvent, OnFileDragOver);
             AddHandler(DragDrop.DragLeaveEvent, OnFileDragLeave);
             AddHandler(DragDrop.DropEvent, OnFileDrop);
@@ -42,10 +44,15 @@ namespace PaintClone
 
         private void OnFileDragOver(object sender, DragEventArgs e)
         {
-            var accepted = FilterDroppedLocalFiles(GetLocalDropPaths(e.Data));
-            e.DragEffects = accepted.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
-            if (accepted.Length > 0 && doc != null)
+            // Query only the advertised format here. Reading the payload may synchronously
+            // request data from the source process, which still owns an active drag.
+            bool accepted = (e.DataTransfer.Contains(DataFormat.File) || e.DataTransfer.Contains(DataFormat.Bitmap))
+                && (e.DragEffects & DragDropEffects.Copy) != 0;
+            e.DragEffects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
+            if (accepted && doc != null)
                 this.FindControl<TextBlock>("StatusLeft").Text = $"Drop to open in a {FileDropDestinationLabel.ToLowerInvariant()}.";
+            else
+                UpdateStatus();
             e.Handled = true;
         }
 
@@ -58,31 +65,53 @@ namespace PaintClone
         private async void OnFileDrop(object sender, DragEventArgs e)
         {
             e.Handled = true;
-            if (windowClosed) return;
+            var allowed = e.DragEffects;
+            e.DragEffects = DragDropEffects.None;
+            UpdateStatus();
+            if (windowClosed || (allowed & DragDropEffects.Copy) == 0) return;
 
-            var paths = FilterDroppedLocalFiles(GetLocalDropPaths(e.Data));
-            if (paths.Length == 0)
+            // Read the offered data before returning control to the OS drag operation.
+            var paths = e.DataTransfer.Contains(DataFormat.File)
+                ? FilterDroppedLocalFiles(GetLocalDropPaths(e.DataTransfer))
+                : Array.Empty<string>();
+            if (paths.Length > 0)
             {
-                e.DragEffects = DragDropEffects.None;
+                e.DragEffects = DragDropEffects.Copy;
+                await OpenDroppedFilesAsync(paths);
                 return;
             }
 
-            e.DragEffects = DragDropEffects.Copy;
-            await OpenDroppedFilesAsync(paths);
+            // Some browsers provide actual pixels; plain URLs are not images and are never fetched.
+            if (!e.DataTransfer.Contains(DataFormat.Bitmap)) return;
+            try
+            {
+                var bitmap = e.DataTransfer.TryGetBitmap();
+                if (bitmap == null) return;
+                using var encoded = new MemoryStream();
+                bitmap.Save(encoded, PngBitmapEncoderOptions.Default);
+                encoded.Position = 0;
+                var pixels = new System.Drawing.Bitmap(encoded);
+                AddDocument(new Document(pixels, "Dropped Image"));
+                e.DragEffects = DragDropEffects.Copy;
+            }
+            catch (Exception error)
+            {
+                Trace.WriteLine($"Dropped bitmap could not be opened: {error}");
+            }
         }
 
         /// <summary>
         /// Extracts the local filesystem paths from Avalonia's file-drop data. Items without a
         /// local path (remote downloads, virtual storage items, URLs) are skipped.
         /// </summary>
-        internal static string[] GetLocalDropPaths(IDataObject data)
+        internal static string[] GetLocalDropPaths(IDataTransfer data)
         {
             if (data == null) return Array.Empty<string>();
 
             var paths = new List<string>();
             try
             {
-                var files = data.GetFiles();
+                var files = data.TryGetFiles();
                 if (files == null) return Array.Empty<string>();
                 foreach (var file in files)
                 {
