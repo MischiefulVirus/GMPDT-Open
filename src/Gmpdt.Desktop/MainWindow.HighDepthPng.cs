@@ -53,15 +53,15 @@ internal sealed class HighDepthPngWindow : Window
 
     private readonly TextBlock details, values, status;
     private readonly ComboBox layerChooser, layerBlend;
-    private readonly CheckBox layerVisible;
+    private readonly CheckBox layerVisible, linearLight;
     private readonly NumericUpDown layerOpacity;
     private readonly Button layerAdd, layerBlank, layerRemove, layerUp, layerDown, applyLayer, saveProject;
     private bool updatingLayers;
     private int activeLayer;
     private readonly Image preview;
     private readonly Button newCanvas, open, save, horizontal, vertical, rotate;
-    private readonly Button undo, redo, applyLevels;
-    private readonly NumericUpDown black, white, gamma;
+    private readonly Button undo, redo, applyLevels, applyBlur;
+    private readonly NumericUpDown black, white, gamma, blurRadius;
     private readonly ComboBox mode;
     private readonly TextBox ink;
     private readonly NumericUpDown diameter, strength;
@@ -91,6 +91,8 @@ internal sealed class HighDepthPngWindow : Window
         AutomationProperties.SetName(layerChooser, "Precision layer");
         layerBlend = new ComboBox { ItemsSource = Enum.GetValues<HighDepthProject.Blend>(), SelectedIndex = 0 };
         AutomationProperties.SetName(layerBlend, "Precision layer blend mode");
+        linearLight = new CheckBox { Content = "Linear sRGB" };
+        ToolTip.SetTip(linearLight, "Blend in linear light for sRGB designs. Custom ICC profiles are not converted.");
         layerVisible = new CheckBox { Content = "Visible", IsChecked = true };
         layerOpacity = Number("Layer opacity percent", 0, 100, 100, 0.1m, "0.00");
         layerBlank = new Button { Content = "New Layer" };
@@ -106,6 +108,8 @@ internal sealed class HighDepthPngWindow : Window
         undo = new Button { Content = "Undo" };
         redo = new Button { Content = "Redo" };
         applyLevels = new Button { Content = "Apply Levels" };
+        applyBlur = new Button { Content = "Gaussian Blur" };
+        blurRadius = Number("Precision blur radius", 1, 16, 3, 1, "0");
         black = Number("Input black", 0, 65535, 0, 1, "0");
         white = Number("Input white", 0, 65535, 65535, 1, "0");
         gamma = Number("Midtone gamma", 0.1m, 10, 1, 0.05m, "0.00");
@@ -152,7 +156,7 @@ internal sealed class HighDepthPngWindow : Window
         top.Children.Add(commands);
         var levels = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { new TextBlock { Text = "Levels", VerticalAlignment = VerticalAlignment.Center },
-            Labeled("Black", black), Labeled("White", white), Labeled("Gamma", gamma), applyLevels })
+            Labeled("Black", black), Labeled("White", white), Labeled("Gamma", gamma), applyLevels, Labeled("Blur radius", blurRadius), applyBlur })
             levels.Children.Add(control);
         top.Children.Add(levels);
         var paint = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -162,7 +166,7 @@ internal sealed class HighDepthPngWindow : Window
         top.Children.Add(paint);
         var layers = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { layerChooser, layerBlank, layerAdd, layerUp, layerDown, layerRemove,
-            layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer })
+            layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer, linearLight })
             layers.Children.Add(control);
         top.Children.Add(layers);
         top.Children.Add(details);
@@ -191,6 +195,8 @@ internal sealed class HighDepthPngWindow : Window
             SetBusy(false);
             InspectPixel(0, 0);
         };
+        linearLight.Click += (_, _) => RunLayerEdit(current => current.WithLinearLight(linearLight.IsChecked == true),
+            activeLayer, "Updated the precision compositing space.");
         layerUp.Click += (_, _) => MoveLayer(1);
         layerDown.Click += (_, _) => MoveLayer(-1);
         layerRemove.Click += (_, _) => RunLayerEdit(current => current.Remove(activeLayer),
@@ -209,6 +215,11 @@ internal sealed class HighDepthPngWindow : Window
         vertical.Click += async (_, _) => await Transform(image => image.Mirror(horizontal: false));
         rotate.Click += async (_, _) => await Transform(image => image.RotateClockwise());
         applyLevels.Click += async (_, _) => await ApplyLevels();
+        applyBlur.Click += async (_, _) =>
+        {
+            if (project is not { } current || blurRadius.Value is not { } radius) return;
+            await Edit(image => image.WithGaussianBlur((int)radius, current.LinearLight), "Blurring completed at 16-bit precision.");
+        };
         undo.Click += (_, _) => StepHistory(undoing: true);
         redo.Click += (_, _) => StepHistory(undoing: false);
         mode.SelectionChanged += (_, _) => SetBusy(busy);
@@ -271,6 +282,7 @@ internal sealed class HighDepthPngWindow : Window
                 .Select(i => $"{i + 1}. {current[i].Name}" + (current[i].Visible ? "" : " (hidden)")).ToArray();
             layerChooser.SelectedIndex = activeLayer;
             layerVisible.IsChecked = current[activeLayer].Visible;
+            linearLight.IsChecked = current.LinearLight;
             layerBlend.SelectedItem = current[activeLayer].Mode;
             layerOpacity.Value = current[activeLayer].Opacity * 100m / 65535;
         }
@@ -631,7 +643,7 @@ internal sealed class HighDepthPngWindow : Window
                 {
                     int sx = x * image.Width / width, sy = y * image.Height / height;
                     var p = previewLayers.Length == 1 && previewLayers[0].Visible && previewLayers[0].Opacity == ushort.MaxValue
-                        ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy);
+                        ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
                     // Only the preview is converted. Its pixels cannot feed back into the image.
                     scanline[x] = ((p.A >> 8) << 24) | ((p.R >> 8) << 16) | ((p.G >> 8) << 8) | (p.B >> 8);
                 }
@@ -653,12 +665,13 @@ internal sealed class HighDepthPngWindow : Window
         busy = value;
         newCanvas.IsEnabled = open.IsEnabled = !busy && stroke == null;
         bool ready = open.IsEnabled && Png != null;
-        save.IsEnabled = saveProject.IsEnabled = applyLevels.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
+        save.IsEnabled = saveProject.IsEnabled = applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
         horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = ready && project?.Count == 1;
         layerChooser.IsEnabled = applyLayer.IsEnabled = layerVisible.IsEnabled = layerOpacity.IsEnabled = layerBlend.IsEnabled = ready;
         layerUp.IsEnabled = ready && activeLayer + 1 < project!.Count;
         layerDown.IsEnabled = ready && activeLayer > 0;
         layerRemove.IsEnabled = ready && project!.Count > 1;
+        linearLight.IsEnabled = ready && project!.CanUseLinearLight;
         black.IsEnabled = white.IsEnabled = gamma.IsEnabled = mode.IsEnabled = ready;
         diameter.IsEnabled = strength.IsEnabled = ready && mode.SelectedIndex > 0;
         ink.IsEnabled = ready && mode.SelectedIndex == 1;

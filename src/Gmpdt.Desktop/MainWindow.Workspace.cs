@@ -264,7 +264,8 @@ namespace PaintClone
             var thumbnail = layer.Ink is { } ink
                 ? inkThumbnails.GetValue(ink, _ => CreateLayerThumbnail(layer.Bmp))
                 : layerThumbnails.GetValue(layer.Frozen ?? layer.Bmp, CreateLayerThumbnail);
-            return new LayerRow(LayerCaption(layer), $"{layer.Blend} · {layer.Opacity:P0}" +
+            string mode = layer.HasClippedCoverage ? $"Clipped {layer.Settings.ClippedCoverage}" : layer.Blend.ToString();
+            return new LayerRow(LayerCaption(layer), $"{mode} · {layer.Opacity:P0}" +
                 (layer.RasterMask == null ? "" : layer.RasterMaskEnabled ? " · Mask" : " · Mask off") +
                 (layer.Settings.Draft ? " · Draft" : "") +
                 (layer.Ink != null ? $" · {layer.Ink.Depth}-bit ink" : ""),

@@ -35,11 +35,14 @@ below. Save a separate working copy before editing.
 | See an individual layer without altering the delivered composite | **View → Solo Active Layer**. |
 | Organize related layers | Use **Folder from Layer and Layer Below…** for adjacent layers, or use **Layers → Color Labels**. |
 
+![GMPDT Layers panel showing a hidden alternate layer and independently selected ink layer](images/layer-eyes.png)
+
 **Erase through layers:** Select the Eraser and turn on **All layers** in the
 tool options. Stroke across the canvas to erase the visible raster layers
 under the brush in one undo step. A selection limits the edit; hidden and
-alpha-locked layers, editable text/shapes and comic panels, adjustments, and mask coverage stay
-unchanged. Turn **All layers** off to erase only the active layer.
+alpha-locked layers, editable text/shapes and comic panels, adjustments, clipped
+mask/stencil rows and ordinary layer masks stay unchanged. Turn **All layers**
+off to erase only the active layer.
 
 A draft layer marked after a timelapse was recorded does not remove pixels from
 already-captured frames. Save the editable project as ORA; another ORA reader
@@ -64,6 +67,28 @@ To use a selection as a mask, make the selection before adding the mask. Use
 brush edits. Use a clipping layer instead if you want another separate layer,
 such as shading, to follow the silhouette of a base layer.
 
+## Paint a separate clipped mask or stencil
+
+A clipped control is a separate 8-bit row, unlike the attached layer mask
+above. Select the artwork, then choose **Layers → Monochrome Ink → New Clipped
+Mask (8-bit)** or **New Clipped Stencil (8-bit)**.
+
+- **Mask:** blank areas leave the art visible; white strokes hide it.
+- **Stencil:** blank areas hide the art; white strokes reveal it. The group
+  can disappear when you first add an empty stencil. Start painting with white.
+- Gray and translucent marks make a partial change. Brush with black or use
+  the regular Eraser to clear coverage. The control row's opacity scales its
+  effect, and its eye icon turns the effect on or off without editing the art.
+
+Each control affects the clipping group below it, including earlier clipped
+paint, so adding or moving a nonclipped layer can change which group it
+controls. Existing 8-bit ink can be converted from the same menu. Use **Return
+to Regular 8-bit Ink** to keep the white coverage as a regular paint layer
+instead. Save as ORA to edit the roles in GMPDT. Other ORA editors may ignore
+those roles; use a flattened PNG or flatten a delivery copy when matching the
+composite is more important than keeping all layers editable. Layered PSD
+export does not silently drop the controls.
+
 ## Selections and transforms
 
 Start with **Rectangle Select**, **Ellipse Select**, **Lasso**, or **Magic Wand**.
@@ -76,9 +101,11 @@ Brush. Try **Ctrl+D** if an operation seems unexpectedly clipped.
   tools if you want to control exactly what is committed.
 - **Image → Resize** resamples pixels. **Image → Canvas Size** changes the
   available canvas around the existing art. These do different things.
-- For a whole-layer distortion, choose **Layers → Mesh Warp** or
-  **Layers → Perspective Warp**, drag the visible handles, then use **Enter** or
-  the checkmark to apply. **Esc** cancels.
+- For a [mesh warp](../MESH-WARP.md), choose **Layers → Mesh Warp**, set the
+  knot columns and rows, and choose whether to constrain the warp to
+  **Selected pixels only**. After starting, drag the handles and press **Enter**
+  to apply or **Esc** to cancel. **Layers → Perspective Warp** still uses four
+  corners to distort the whole layer.
 - For a caption you will revise, use the **Text** tool and keep it on an editable
   text layer. Reopen it with **Layers → Illustration layers → Edit Text Layer**.
   Likewise, keep shapes editable when you expect to change them. Rasterize a copy
@@ -117,6 +144,10 @@ increase the canvas size, then try again.
    **Add Adjustment Layer**. Not every effect is available in editable form.
 5. Save the working ORA. Use **File → Export** for a PNG copy. You can undo a
    committed edit with **Ctrl+Z**; leave the original starter unchanged.
+
+For your own color effects, choose **Effects → Custom Pixel Filter…**.
+A [short formula recipe](../CUSTOM-PIXEL-FILTER.md) shows how to offset color
+channels, adjust sliders, and save a local preset without writing a plugin.
 
 Individual effects and parameter ranges are listed in the
 [effect reference](../REFERENCE.md). To use another app, see

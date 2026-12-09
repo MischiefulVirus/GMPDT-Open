@@ -19,6 +19,8 @@ public sealed partial class AnimationTimeline
     private const long MaximumCelBytes = 128L * 1024 * 1024;
     private const long MaximumCelLayerPixels = 40_000_000;
     private const int MaximumCelLayers = 128;
+    internal const int MaxOraLayersPerEntryBudget = 4;
+    internal const int MaxOraSharedEntries = 4;
     private const int MaximumXmlBytes = 4 * 1024 * 1024;
     private static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
     private static readonly byte[] PngSignature = { 137, 80, 78, 71, 13, 10, 26, 10 };
@@ -214,13 +216,20 @@ public sealed partial class AnimationTimeline
             throw new InvalidDataException("A frame PNG has invalid dimensions.");
     }
 
-    internal static Document DecodeCel(byte[] bytes, int width, int height, int? expectedLayers = null)
+    internal static Document DecodeCel(byte[] bytes, int width, int height, int? expectedLayers = null,
+        byte[] recoveryOverride = null)
     {
         ValidateLayerBudget(width, height, 1);
         if (bytes.LongLength > MaximumCelBytes) throw new InvalidDataException("The frame exceeds the cel size limit.");
         using var source = new MemoryStream(bytes, writable: false);
         using var archive = new ZipArchive(source, ZipArchiveMode.Read);
-        var entries = EntryMap(archive, MaximumCelLayers * 3 + 3);
+        const int entryLimit = MaximumCelLayers * MaxOraLayersPerEntryBudget + MaxOraSharedEntries;
+        var entries = EntryMap(archive, entryLimit);
+        using var deltaInput = recoveryOverride == null ? null : new MemoryStream(recoveryOverride, writable: false);
+        using var delta = deltaInput == null ? null : new ZipArchive(deltaInput, ZipArchiveMode.Read);
+        if (delta != null)
+            foreach (var entry in EntryMap(delta, entryLimit))
+                entries[entry.Key] = entry.Value;
         if (!entries.TryGetValue("stack.xml", out var stack))
             throw new InvalidDataException("A layered frame has no layer stack.");
         byte[] metadata = ReadEntry(stack, MaximumXmlBytes);
@@ -251,6 +260,32 @@ public sealed partial class AnimationTimeline
                     if (mask != null) AddLayerEntry(mask, mask: true);
                     if (original != null) AddLayerEntry(original, mask: false);
                 }
+                // Optional extensions must not prevent ordinary PNG/mask recovery.
+                foreach (var layer in layers)
+                {
+                    var ink = (string)layer.Attribute(EditorNamespace + "ink");
+                    if (ink != null && ink.StartsWith("gmpdt/ink/", StringComparison.Ordinal) &&
+                        ink.EndsWith(".ink", StringComparison.Ordinal))
+                        AddOptionalEntry(ink, 21, (long)width * height + 20);
+                }
+                if (root.Attribute(EditorNamespace + "print-profile-name") != null)
+                    AddOptionalEntry(Ora.PrintProfileEntry, 132, CmykPrintProfile.MaxBytes);
+
+                void AddOptionalEntry(string name, long minimum, long maximum)
+                {
+                    if (added.Contains(name) || !entries.TryGetValue(name, out var entry) ||
+                        entry.Length < minimum || entry.Length > maximum || entry.Length > MaximumCelBytes - decodedBytes)
+                        return;
+                    byte[] data;
+                    try { data = ReadEntry(entry, maximum); }
+                    catch (Exception error) when (error is InvalidDataException or IOException) { return; }
+                    // Only ORA's bounded ink and CMYK readers interpret these bytes.
+                    decodedBytes += data.LongLength;
+                    added.Add(name);
+                    using var destination = output.CreateEntry(name, CompressionLevel.NoCompression).Open();
+                    destination.Write(data);
+                }
+
                 void AddLayerEntry(string name, bool mask)
                 {
                     if (name == null || !(name.StartsWith("data/", StringComparison.Ordinal) ||

@@ -257,6 +257,7 @@ namespace PaintClone
             if (document == null || document.Cur == 0) return;
 
             var layer = document.Active;
+            if (layer.HasClippedCoverage) return; // A mask/stencil always belongs to a clipping group.
             layer.Settings = layer.Settings with { Clipped = !layer.Settings.Clipped };
             document.Commit("Layer Clipping", false);
             view.Refresh();

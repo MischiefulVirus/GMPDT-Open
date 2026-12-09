@@ -7,6 +7,11 @@
         MinWidth="840" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource GmpdtThemeWindow}" Foreground="{DynamicResource GmpdtThemeText}" FontSize="12">
+  <Window.Resources>
+    <!-- The standard ToggleButton theme paints a filled checked tile. Layer
+         visibility uses the existing eye and its opacity, without that fill. -->
+    <ControlTheme x:Key="LayerVisibilityTheme" TargetType="ToggleButton" />
+  </Window.Resources>
   <Window.Styles>
     <Style Selector="TextBlock.workspaceHeader">
       <Setter Property="Height" Value="29" />
@@ -50,6 +55,10 @@
     <Style Selector="ToggleButton.layerVisibility:focus-visible /template/ ContentPresenter">
       <Setter Property="BorderBrush" Value="{DynamicResource GmpdtThemeAccent}" />
       <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="NumericUpDown#BrushSize /template/ TextBox#PART_TextBox">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ToggleButton.brushOption">
       <Setter Property="Width" Value="29" />
@@ -311,6 +320,7 @@
           <NumericUpDown x:Name="BrushSize" Width="60" Height="25" MinHeight="25" Padding="4,0" ShowButtonSpinner="False"
                          Minimum="0.25" Maximum="500" Value="4" Increment="1" FormatString="0.00"
                          ClipValueToMinMax="True" ValueChanged="OnSizeChanged" VerticalAlignment="Center"
+                         TextAlignment="Center" VerticalContentAlignment="Center"
                          AutomationProperties.Name="Brush size" />
           <ToggleButton x:Name="BrushAntialias" Classes="brushOption" IsChecked="True" Click="OnBrushAntialiasClick"
                         ToolTip.Tip="Antialiasing" AutomationProperties.Name="Antialiasing">
@@ -514,7 +524,8 @@
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid Height="49" ColumnDefinitions="18,49,*" ColumnSpacing="7" VerticalAlignment="Center">
-                  <ToggleButton Classes="layerVisibility" IsChecked="{Binding Visible, Mode=OneWay}"
+                  <ToggleButton Classes="layerVisibility" Theme="{StaticResource LayerVisibilityTheme}"
+                                IsChecked="{Binding Visible, Mode=OneWay}"
                                 AutomationProperties.Name="{Binding EyeName}" ToolTip.Tip="{Binding EyeName}"
                                 Click="OnLayerEyeClicked">
                     <Image Width="18" Height="18" Source="{Binding Eye}" Opacity="{Binding EyeOpacity}" IsHitTestVisible="False" />

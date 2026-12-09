@@ -29,12 +29,12 @@ namespace PaintClone
             (rgb & 0xFFFFFF) == InkRgb ? this : new CompactInkRaster(Width, Height, Depth, rgb, coverage);
 
         internal static CompactInkRaster FromProjection(Bitmap pixels, int depth, int inkRgb,
-            bool darkness = false, CompactInkRaster reuse = null)
+            bool darkness = false, CompactInkRaster reuse = null, bool lightness = false)
         {
             int w = pixels.Width, h = pixels.Height;
             int length = ComputeLength(w, h, depth);
             var packed = new byte[length];
-            ReadCoverage(pixels, depth, packed, darkness);
+            ReadCoverage(pixels, depth, packed, darkness, lightness);
             if (reuse != null && w == reuse.Width && h == reuse.Height && depth == reuse.Depth &&
                 packed.AsSpan().SequenceEqual(reuse.coverage))
                 return reuse.Recolor(inkRgb);
@@ -83,7 +83,14 @@ namespace PaintClone
             return changed;
         }
 
-        private static unsafe void ReadCoverage(Bitmap bitmap, int depth, byte[] target, bool darkness)
+        // White edit projections round-trip exact alpha; black has no control coverage.
+        internal static int LightCoverage(int pixel) =>
+            ((pixel >>> 24) * Luma(pixel) + 127) / 255;
+
+        private static int Luma(int pixel) => (((pixel >> 16) & 255) * 299 + ((pixel >> 8) & 255) * 587
+            + (pixel & 255) * 114 + 500) / 1000;
+
+        private static unsafe void ReadCoverage(Bitmap bitmap, int depth, byte[] target, bool darkness, bool lightness)
         {
             var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
             var bits = bitmap.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -97,10 +104,9 @@ namespace PaintClone
                         int pixel = row[x], value = pixel >>> 24;
                         if (darkness && value > 0)
                         {
-                            int luma = (((pixel >> 16) & 255) * 299 + ((pixel >> 8) & 255) * 587
-                                + (pixel & 255) * 114 + 500) / 1000;
-                            value = (value * (255 - luma) + 127) / 255;
+                            value = (value * (255 - Luma(pixel)) + 127) / 255;
                         }
+                        else if (lightness && value > 0) value = LightCoverage(pixel);
                         if (depth == 8) target[i] = (byte)value;
                         else if (value >= 128) target[i >> 3] |= (byte)(0x80 >> (i & 7));
                     }

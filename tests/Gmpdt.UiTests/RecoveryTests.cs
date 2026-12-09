@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -59,6 +60,57 @@ public sealed class RecoveryTests
             Assert.Equal(SD.Color.Blue.ToArgb(), loaded.Active.Bmp.GetPixel(1, 2).ToArgb());
             Assert.Equal(doc.Active.RasterMask, loaded.Active.RasterMask);
             Assert.Equal(.75f, loaded.Active.Opacity);
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void RecoveryRestoresCompactInkMaskAndIccAndFallsBackIfOptionalEntriesAreInvalid()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-extensions-");
+        try
+        {
+            var store = new RecoveryStore(temp.FullName);
+            using var doc = new Document(3, 2, false);
+            var layer = doc.Active;
+            layer.Bmp.SetPixel(1, 0, SD.Color.FromArgb(240, 255, 0, 50));
+            layer.Ink = CompactInkRaster.FromProjection(layer.Bmp, 8, 0xB05510);
+            layer.RasterMask = new byte[] { 0, 128, 255, 0, 0, 255 };
+            byte[] icc = new byte[132];
+            BinaryPrimitives.WriteInt32BigEndian(icc, icc.Length);
+            "prtr"u8.CopyTo(icc.AsSpan(12)); "CMYK"u8.CopyTo(icc.AsSpan(16)); "acsp"u8.CopyTo(icc.AsSpan(36));
+            doc.PrintProfile = new CmykPrintProfile("Example press", icc);
+            doc.Touch();
+            doc.Commit("Fixture");
+            using var snapshot = RecoveryStore.CopyCommitted(doc);
+            string name = RecoveryStore.NewFileName("Press sketch"), path = Path.Combine(temp.FullName, name);
+            store.Save(snapshot, name);
+            using (var restored = store.Restore(name))
+            {
+                Assert.Equal(8, restored.Active.Ink.Depth);
+                Assert.Equal(240, restored.Active.Ink.CoverageAt(1));
+                Assert.Equal(0xB05510, restored.Active.Ink.InkRgb);
+                Assert.Equal(layer.RasterMask, restored.Active.RasterMask);
+                Assert.Equal("Example press", restored.PrintProfile.Name);
+                Assert.Equal(icc, restored.PrintProfile.Data.ToArray());
+                Assert.Null(restored.FilePath);
+            }
+
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            {
+                const string inkEntry = "gmpdt/ink/layer0.ink";
+                zip.GetEntry(inkEntry)!.Delete();
+                // A generated malformed extension; standard pixels are still recoverable.
+                using (var invalid = zip.CreateEntry(inkEntry).Open()) invalid.Write(new byte[26]);
+                zip.GetEntry(Ora.PrintProfileEntry)!.Delete();
+                using var tooShort = zip.CreateEntry(Ora.PrintProfileEntry).Open();
+                tooShort.WriteByte(0);
+            }
+            using var fallback = store.Restore(name);
+            Assert.Null(fallback.Active.Ink);
+            Assert.Null(fallback.PrintProfile);
+            Assert.Equal(240, fallback.Active.Bmp.GetPixel(1, 0).A);
+            Assert.Equal(layer.RasterMask, fallback.Active.RasterMask);
         }
         finally { temp.Delete(recursive: true); }
     }

@@ -14,12 +14,16 @@ internal sealed record RelativeGuide(CanvasGuideKind Kind, double X, double Y);
 internal sealed record DrawingGuideProfile(string Name, bool Visible, bool Snap, bool ShowScale,
     CanvasRulerUnit Unit, double Dpi, RelativeGuide[] Guides)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PerspectiveScene? Scene { get; init; }
+
     internal static DrawingGuideProfile Capture(string name, CanvasDrawingGuides guides, int width, int height)
     {
         CheckCanvas(width, height);
         var profile = new DrawingGuideProfile(name.Trim(), guides.Visible, guides.Snap,
             guides.ShowScale, guides.Unit, guides.Dpi, guides.Items.Select(guide =>
-                new RelativeGuide(guide.Kind, guide.Position.X / (double)width, guide.Position.Y / (double)height)).ToArray());
+                new RelativeGuide(guide.Kind, guide.Position.X / (double)width, guide.Position.Y / (double)height)).ToArray())
+            { Scene = guides.Scene };
         if (!profile.IsValid()) throw new InvalidDataException("The guide preset has an invalid name or contains a guide too far from the canvas.");
         return profile;
     }
@@ -30,6 +34,7 @@ internal sealed record DrawingGuideProfile(string Name, bool Visible, bool Snap,
             Name.Any(char.IsControl) || !Enum.IsDefined(Unit) || !double.IsFinite(Dpi) ||
             Dpi is < 1 or > 9600 || Guides == null || Guides.Length > CanvasDrawingGuides.MaxGuides)
             return false;
+        if (Scene != null && !Scene.IsValid()) return false;
         int vanishingPoints = 0;
         foreach (var guide in Guides)
         {
@@ -55,6 +60,7 @@ internal sealed record DrawingGuideProfile(string Name, bool Visible, bool Snap,
         guides.Items.Clear();
         foreach (var guide in Guides)
             guides.Add(guide.Kind, new PointF((float)(guide.X * width), (float)(guide.Y * height)));
+        guides.Scene = Scene;
         guides.Visible = Visible;
         guides.Snap = Snap;
         guides.ShowScale = ShowScale;

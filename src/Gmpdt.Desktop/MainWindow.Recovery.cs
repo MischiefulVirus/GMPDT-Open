@@ -31,6 +31,7 @@ public sealed partial class MainWindow
     {
         internal string FileName { get; } = RecoveryStore.NewFileName(title);
         internal long Revision { get; set; } = long.MinValue;
+        internal RecoveryStore.BaseRevision Base { get; set; }
         internal long LastCheck { get; set; } = long.MinValue;
     }
 
@@ -157,8 +158,10 @@ public sealed partial class MainWindow
         slot.LastCheck = Environment.TickCount64;
         try
         {
+            var frame = RecoveryStore.GetFrameStamp(document);
             using var copy = RecoveryStore.CopyCommitted(document);
-            await Task.Run(() => store.Save(copy, slot.FileName));
+            var baseline = slot.Base;
+            slot.Base = await Task.Run(() => store.SaveIncremental(copy, slot.FileName, frame, baseline));
             slot.Revision = revision;
             return true;
         }

@@ -22,14 +22,24 @@ namespace PaintClone
             for (int i = document.Layers.Count - 1; i >= 0; i--)
             {
                 var layer = document.Layers[i];
-                if (!layer.Visible || layer.Opacity <= 0 || layer.Settings.Adjustment != null ||
+                if (!layer.Visible || layer.Opacity <= 0 || layer.Settings.Adjustment != null || layer.HasClippedCoverage ||
                     layer.Bmp.GetPixel(x, y).A == 0 || layer.MaskCoverageAt(maskIndex) == 0) continue;
                 int basis = i;
-                while (basis > 0 && document.Layers[basis].Settings.Clipped) basis--;
+                while (basis > 0 && document.Layers[basis].IsClipped) basis--;
                 var baseLayer = document.Layers[basis];
-                if (!baseLayer.Visible || baseLayer.Settings.Clipped || baseLayer.Bmp.GetPixel(x, y).A == 0 ||
+                if (!baseLayer.Visible || baseLayer.IsClipped || baseLayer.Bmp.GetPixel(x, y).A == 0 ||
                     baseLayer.MaskCoverageAt(maskIndex) == 0)
                     continue;
+                int groupAlpha = baseLayer.Bmp.GetPixel(x, y).A;
+                for (int next = basis + 1; next < document.Layers.Count && document.Layers[next].IsClipped; next++)
+                {
+                    var control = document.Layers[next];
+                    if (!control.HasClippedCoverage || !control.Visible || control.Opacity <= 0) continue;
+                    int strength = (int)MathF.Round(control.Opacity * control.MaskCoverageAt(maskIndex));
+                    int keep = control.ClippedCoverageKeep(control.Bmp.GetPixel(x, y).ToArgb(), strength);
+                    groupAlpha = (groupAlpha * keep + 127) / 255;
+                }
+                if (groupAlpha == 0) continue;
                 document.Cur = i;
                 RebuildLayerList();
                 SyncLayerControls();

@@ -34,8 +34,10 @@ public sealed partial class MainWindow
     private DrawingRulerStroke? CreatePaintGuideStroke(SD.PointF down)
     {
         if (CurrentDrawingRuler.Kind != RulerKind.Off) return CreateDrawingRulerStroke(down);
-        return ActiveDrawingGuides?.Begin(down, view.Zoom) is { } projection
-            ? new DrawingRulerStroke(rulerSettings, doc.W, doc.H, down, projection)
+        var document = doc;
+        if (document == null) return null;
+        return ActiveDrawingGuides?.Begin(down, view.Zoom, document.W, document.H) is { } projection
+            ? new DrawingRulerStroke(rulerSettings, document.W, document.H, down, projection)
             : null;
     }
 
@@ -81,6 +83,7 @@ public sealed partial class MainWindow
                 guides.Items.Clear();
                 guides.Curve = null;
                 guides.Box = null;
+                guides.Scene = null;
             }
             view.InvalidateVisual();
         });
@@ -98,6 +101,7 @@ public sealed partial class MainWindow
         menu.Items.Add(units);
         InitializeBezierGuides(menu);
         InitializePerspectiveBoxGuides(menu);
+        InitializePerspectiveScenes(menu);
         var presets = new MenuItem { Header = "Guide _Presets…" };
         AutomationProperties.SetName(presets, "Guide Presets");
         presets.Click += async (_, _) => await ShowDrawingGuideProfiles();
@@ -109,7 +113,7 @@ public sealed partial class MainWindow
             placeVanishingPoint.IsEnabled = placeHorizontal.IsEnabled &&
                 guides!.Items.FindAll(item => item.Kind == CanvasGuideKind.VanishingPoint).Count < CanvasDrawingGuides.MaxVanishingPoints;
             remove.IsEnabled = guides is { Items.Count: > 0 };
-            clear.IsEnabled = remove.IsEnabled || guides?.Curve != null || guides?.Box != null;
+            clear.IsEnabled = remove.IsEnabled || guides?.Curve != null || guides?.Box != null || guides?.Scene != null;
             show.IsEnabled = snap.IsEnabled = rulers.IsEnabled = units.IsEnabled = presets.IsEnabled = guides != null;
             show.IsChecked = guides?.Visible == true;
             snap.IsChecked = guides?.Snap == true;
@@ -313,6 +317,7 @@ public sealed partial class MainWindow
         }
 
         RenderPerspectiveBoxGuide(context, document, guides);
+        RenderPerspectiveScene(context, document, guides);
 
         if (!guides.ShowScale || view.Bounds.Width <= ScaleThickness || view.Bounds.Height <= ScaleThickness) return;
         var top = new Rect(ScaleThickness, 0, view.Bounds.Width - ScaleThickness, ScaleThickness);

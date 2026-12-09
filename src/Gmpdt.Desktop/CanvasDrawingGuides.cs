@@ -18,6 +18,7 @@ internal sealed class CanvasDrawingGuides
     internal List<CanvasGuide> Items { get; } = new();
     internal BezierSnapGuide? Curve { get; set; }
     internal PerspectiveBoxGuide? Box { get; set; }
+    internal PerspectiveScene? Scene { get; set; }
     internal bool Visible { get; set; } = true;
     internal bool Snap { get; set; } = true;
     internal bool ShowScale { get; set; }
@@ -41,9 +42,9 @@ internal sealed class CanvasDrawingGuides
         return true;
     }
 
-    internal CanvasGuideProjection? Begin(PointF down, double zoom)
+    internal CanvasGuideProjection? Begin(PointF down, double zoom, int width = 0, int height = 0)
     {
-        if (!Snap || !Visible || (Items.Count == 0 && Curve == null && Box == null) || !double.IsFinite(zoom) || zoom <= 0) return null;
+        if (!Snap || !Visible || (Items.Count == 0 && Curve == null && Box == null && Scene == null) || !double.IsFinite(zoom) || zoom <= 0) return null;
 
         CanvasGuide? closest = null;
         var distance = 8 / zoom;
@@ -70,6 +71,21 @@ internal sealed class CanvasDrawingGuides
             double gapSquared = projection.DistanceSquared(down);
             if (gapSquared <= distance * distance && (!closest.HasValue || gapSquared < distance * distance))
                 return new CanvasGuideProjection(down, null, Array.Empty<PointF>(), 0, projection);
+        }
+
+        if (!closest.HasValue && Scene is { } scene)
+        {
+            ProjectedSceneObject? selected = null;
+            double nearest = distance * distance;
+            foreach (var candidate in scene.Project(width, height))
+            {
+                double gap = candidate.DistanceSquared(down);
+                if (gap > nearest || (selected != null && gap == nearest)) continue;
+                selected = candidate;
+                nearest = gap;
+            }
+            if (selected != null)
+                return new CanvasGuideProjection(down, null, Array.Empty<PointF>(), (float)(3 / zoom), axes: selected.Axes);
         }
 
         var box = !closest.HasValue ? Box?.Project() : null;

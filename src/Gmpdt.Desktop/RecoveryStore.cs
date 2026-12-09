@@ -11,7 +11,7 @@ using System.Xml.Linq;
 namespace PaintClone;
 
 /// <summary>Bounded, local copies of committed document revisions; never writes a document's Save target.</summary>
-internal sealed class RecoveryStore
+internal sealed partial class RecoveryStore
 {
     internal const int MaxCopies = 12;
     internal const long MaxAggregateBytes = 160L * 1024 * 1024;
@@ -123,7 +123,17 @@ internal sealed class RecoveryStore
             try
             {
                 if ((info.Attributes & FileAttributes.ReparsePoint) == 0)
-                    entries.Add(new Entry(info.Name, name, info.LastWriteTimeUtc, info.Length));
+                {
+                    long bytes = info.Length;
+                    var time = info.LastWriteTimeUtc;
+                    var delta = new FileInfo(info.FullName + DeltaSuffix);
+                    if (delta.Exists && (delta.Attributes & FileAttributes.ReparsePoint) == 0)
+                    {
+                        bytes += Math.Min(delta.Length, MaxAggregateBytes);
+                        if (delta.LastWriteTimeUtc > time) time = delta.LastWriteTimeUtc;
+                    }
+                    entries.Add(new Entry(info.Name, name, time, bytes));
+                }
             }
             catch (FileNotFoundException) { } // An adjacent editor may have pruned it.
         }
@@ -134,6 +144,11 @@ internal sealed class RecoveryStore
     {
         string path = Resolve(fileName);
         using var guard = Lock();
+        if (File.Exists(path + DeltaSuffix))
+        {
+            CheckOrdinaryFile(path + DeltaSuffix);
+            File.Delete(path + DeltaSuffix);
+        }
         if (!File.Exists(path)) return;
         CheckOrdinaryFile(path);
         File.Delete(path);
@@ -190,6 +205,7 @@ internal sealed class RecoveryStore
                 saved.Flush(flushToDisk: true);
             Prune(fileName, size);
             File.Move(temp, path, overwrite: true);
+            TryDeleteOrdinary(path + DeltaSuffix);
         }
         finally
         {
@@ -216,7 +232,8 @@ internal sealed class RecoveryStore
                 bytes += entry.Bytes;
                 continue;
             }
-            if (!TryDeleteOrdinary(Path.Combine(directory, entry.FileName)))
+            string path = Path.Combine(directory, entry.FileName);
+            if (!TryDeleteOrdinary(path + DeltaSuffix) || !TryDeleteOrdinary(path))
             {
                 count++;
                 bytes += Math.Min(entry.Bytes, MaxAggregateBytes);
@@ -224,6 +241,12 @@ internal sealed class RecoveryStore
         }
         if (count > MaxCopies || bytes > MaxAggregateBytes)
             throw new IOException("The recovery folder is full and older copies could not be removed.");
+        foreach (var delta in new DirectoryInfo(directory).EnumerateFiles(Prefix + "*" + Suffix + DeltaSuffix))
+        {
+            string baseName = delta.Name[..^DeltaSuffix.Length];
+            if (TryGetName(baseName, out _) && !File.Exists(Path.Combine(directory, baseName)))
+                TryDeleteOrdinary(delta.FullName);
+        }
         foreach (var temp in new DirectoryInfo(directory).EnumerateFiles(Prefix + "*" + TempSuffix))
         {
             string token = temp.Name[Prefix.Length..^TempSuffix.Length];
@@ -245,43 +268,60 @@ internal sealed class RecoveryStore
         catch (UnauthorizedAccessException) { return false; }
     }
 
+    private static byte[] ReadRecoveryBytes(string path, long limit)
+    {
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (input.Length <= 0 || input.Length > limit)
+            throw new InvalidDataException("This recovery file has an invalid size.");
+        byte[] bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1) throw new InvalidDataException("The recovery file changed while reading.");
+        return bytes;
+    }
+
+    private static XElement ReadRecoveryStack(ZipArchive archive, out int w, out int h, out int layers)
+    {
+        if (archive.Entries.Count > MaxLayers * AnimationTimeline.MaxOraLayersPerEntryBudget + AnimationTimeline.MaxOraSharedEntries)
+            throw new InvalidDataException("This recovery file contains too many entries.");
+        var stack = archive.GetEntry("stack.xml") ?? throw new InvalidDataException("This recovery file has no layer stack.");
+        if (stack.Length <= 0 || stack.Length > MaxXmlBytes)
+            throw new InvalidDataException("This recovery file has an invalid layer stack.");
+        var xml = new byte[(int)stack.Length];
+        using (var entry = stack.Open())
+        {
+            entry.ReadExactly(xml);
+            if (entry.ReadByte() != -1) throw new InvalidDataException("The recovery stack exceeds its declared length.");
+        }
+        using var reader = XmlReader.Create(new MemoryStream(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        var image = XDocument.Load(reader).Root;
+        if (image?.Name != "image" ||
+            !int.TryParse((string)image.Attribute("w"), NumberStyles.None, CultureInfo.InvariantCulture, out w) ||
+            !int.TryParse((string)image.Attribute("h"), NumberStyles.None, CultureInfo.InvariantCulture, out h))
+            throw new InvalidDataException("This recovery file has invalid dimensions.");
+        layers = image.Descendants("layer").Count();
+        ValidateBudget(w, h, layers);
+        return image;
+    }
+
     internal Document Restore(string fileName)
     {
         string path = Resolve(fileName);
         CheckOrdinaryFile(directory);
         CheckOrdinaryFile(path);
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (input.Length <= 0 || input.Length > MaxCopyBytes)
-            throw new InvalidDataException("This recovery file has an invalid size.");
-        byte[] bytes = new byte[(int)input.Length];
-        input.ReadExactly(bytes);
-        if (input.ReadByte() != -1) throw new InvalidDataException("The recovery file changed while reading.");
+        byte[] bytes = ReadRecoveryBytes(path, MaxCopyBytes);
         int w, h, layers;
         using (var archive = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read))
-        {
-            if (archive.Entries.Count > MaxLayers * 3 + 3)
-                throw new InvalidDataException("This recovery file contains too many entries.");
-            var stack = archive.GetEntry("stack.xml") ?? throw new InvalidDataException("This recovery file has no layer stack.");
-            if (stack.Length <= 0 || stack.Length > MaxXmlBytes)
-                throw new InvalidDataException("This recovery file has an invalid layer stack.");
-            var xml = new byte[(int)stack.Length];
-            using (var entry = stack.Open())
-            {
-                entry.ReadExactly(xml);
-                if (entry.ReadByte() != -1) throw new InvalidDataException("The recovery stack exceeds its declared length.");
-            }
-            using var reader = XmlReader.Create(new MemoryStream(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
-            var image = XDocument.Load(reader).Root;
-            if (image?.Name != "image" ||
-                !int.TryParse((string)image.Attribute("w"), NumberStyles.None, CultureInfo.InvariantCulture, out w) ||
-                !int.TryParse((string)image.Attribute("h"), NumberStyles.None, CultureInfo.InvariantCulture, out h))
-                throw new InvalidDataException("This recovery file has invalid dimensions.");
-            layers = image.Descendants("layer").Count();
-            ValidateBudget(w, h, layers);
-        }
+            ReadRecoveryStack(archive, out w, out h, out layers);
 
-        // Reuse the bounded layered-project reader to check every PNG and skip any unrelated payloads.
-        var document = AnimationTimeline.DecodeCel(bytes, w, h, expectedLayers: layers);
+        byte[] delta = TryReadDelta(path, bytes, w, h, layers);
+        Document document = null;
+        if (delta != null)
+        {
+            try { document = AnimationTimeline.DecodeCel(bytes, w, h, expectedLayers: layers, recoveryOverride: delta); }
+            catch (Exception error) when (DeltaFailure(error)) { }
+        }
+        // An incomplete or corrupt sidecar must not prevent opening the independent base copy.
+        document ??= AnimationTimeline.DecodeCel(bytes, w, h, expectedLayers: layers);
         try
         {
             TryGetName(fileName, out string name);

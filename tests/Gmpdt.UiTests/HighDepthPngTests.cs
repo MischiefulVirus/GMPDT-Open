@@ -253,6 +253,53 @@ public sealed class HighDepthPngTests
         Assert.Equal(HighDepthProject.Blend.Multiply, HighDepthProject.Read(multiplyArchive)[1].Mode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrecisionBlurIsAlphaAwareAndRetainsSubByteSamples(bool linear)
+    {
+        var blank = HighDepthPng.Blank(3, 1);
+        var dab = new HighDepthPng.PaintStroke(blank, (0x1234, 0x5678, 0x9abc), 0x7777, 1, false);
+        dab.DrawSegment(1.5, .5, 1.5, .5);
+        var altered = dab.Image.WithGaussianBlur(1, linear);
+        double neighborWeight = Math.Exp(-2) / (1 + 2 * Math.Exp(-2));
+        ushort alpha = (ushort)Math.Round(0x7777 * neighborWeight);
+        var left = altered.Pixel(0, 0);
+        var right = altered.Pixel(2, 0);
+        Assert.Equal(((ushort)0x1234, (ushort)0x5678, (ushort)0x9abc, alpha), left);
+        Assert.Equal(left, right);
+        Assert.Equal((ushort)0, dab.Image.Pixel(0, 0).A);
+    }
+
+    [Fact]
+    public void LinearSrgbCompositesLightAndPersistsWithoutMislabelingGammaOnlyInputs()
+    {
+        var blank = HighDepthPng.Blank(2, 2);
+        var black = new HighDepthPng.PaintStroke(blank, (0, 0, 0), 65535, 1, erase: false);
+        var white = new HighDepthPng.PaintStroke(blank, (65535, 65535, 65535), 65535, 1, erase: false);
+        black.DrawSegment(.5, .5, .5, .5);
+        white.DrawSegment(.5, .5, .5, .5);
+        var project = new HighDepthProject(black.Image, "Black").Add(white.Image, "White");
+        project = project.Update(1, project[1] with { Opacity = 32768 });
+        Assert.Equal((ushort)32768, project.Composite().Pixel(0, 0).R);
+        var linear = project.WithLinearLight(true);
+        var copy = linear.Composite().Pixel(0, 0);
+        double sample = 32768d / 65535;
+        ushort expected = (ushort)Math.Round(65535 * (1.055 * Math.Pow(sample, 1 / 2.4) - .055));
+        Assert.Equal((expected, expected, expected, ushort.MaxValue), copy);
+        using var archive = new MemoryStream();
+        linear.Write(archive);
+        archive.Position = 0;
+        var reopened = HighDepthProject.Read(archive);
+        Assert.True(reopened.LinearLight);
+        Assert.Equal(copy, reopened.Composite().Pixel(0, 0));
+
+        using var input = Fixture(2, 2, 2, false); // explicit gamma (not an sRGB transfer tag)
+        var tagged = new HighDepthProject(HighDepthPng.Read(input), "Gamma only");
+        Assert.False(tagged.CanUseLinearLight);
+        Assert.Throws<ArgumentException>(() => tagged.WithLinearLight(true));
+    }
+
     [AvaloniaFact]
     public void PrecisionWorkspaceCanAddReorderAndUndoLayerEdits()
     {

@@ -152,6 +152,15 @@ namespace PaintClone
         internal byte[] RasterMask;
         internal bool RasterMaskEnabled = true;
         internal bool HasEnabledRasterMask => RasterMaskEnabled && RasterMask?.Length == (long)Bmp.Width * Bmp.Height;
+        internal bool HasClippedCoverage => Settings.ClippedCoverage is ClippedCoverage.Mask or ClippedCoverage.Stencil;
+        internal bool IsClipped => Settings.Clipped || HasClippedCoverage;
+        // Returns how much of the group's current alpha to keep at this coordinate.
+        internal int ClippedCoverageKeep(int pixel, int strength)
+        {
+            int coverage = CompactInkRaster.LightCoverage(pixel);
+            int amount = Settings.ClippedCoverage == ClippedCoverage.Mask ? coverage : 255 - coverage;
+            return 255 - (strength * amount + 127) / 255;
+        }
 
         internal byte MaskCoverageAt(int index) => HasEnabledRasterMask ? RasterMask[index] : (byte)255;
 
@@ -326,7 +335,7 @@ namespace PaintClone
         }
 
         static bool IsIndependentRaster(Layer layer) =>
-            !layer.Settings.Clipped && layer.Settings.Adjustment == null && layer.Settings.LayerEffect == null;
+            !layer.IsClipped && layer.Settings.Adjustment == null && layer.Settings.LayerEffect == null;
 
         void RebuildComposite()
         {
@@ -346,9 +355,9 @@ namespace PaintClone
                 for (int i = 0; i < stack.Count;)
                 {
                     var basis = stack[i++];
-                    if (basis.Settings.Clipped) continue;
+                    if (basis.IsClipped) continue;
                     int end = i;
-                    while (end < stack.Count && stack[end].Settings.Clipped) end++;
+                    while (end < stack.Count && stack[end].IsClipped) end++;
                     if (basis.Visible && basis.Opacity > 0)
                     {
                         if (basis.Settings.Adjustment != null)
@@ -365,7 +374,8 @@ namespace PaintClone
                             {
                                 var clipped = stack[k];
                                 if (!clipped.Visible || clipped.Opacity <= 0) continue;
-                                if (clipped.Settings.Adjustment != null) ApplyAdjustment(isolated, clipped, w, h, true);
+                                if (clipped.HasClippedCoverage) ApplyClippedCoverage(isolated, clipped);
+                                else if (clipped.Settings.Adjustment != null) ApplyAdjustment(isolated, clipped, w, h, true);
                                 else
                                 {
                                     using var output = MakeLayerEffect(clipped, w, h);
@@ -384,6 +394,41 @@ namespace PaintClone
                 result.Dispose();
                 throw;
             }
+        }
+
+        private static unsafe void ApplyClippedCoverage(Bitmap isolated, Layer control)
+        {
+            if (isolated.Size != control.Bmp.Size) return;
+            var area = new Rectangle(Point.Empty, isolated.Size);
+            int opacity = (int)MathF.Round(Math.Clamp(control.Opacity, 0, 1) * 255);
+            if (opacity == 0) return;
+            var mask = control.HasEnabledRasterMask ? control.RasterMask : null;
+            var source = control.Bmp.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var destination = isolated.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+                try
+                {
+                    void ApplyRow(int y)
+                    {
+                        var input = (int*)((byte*)source.Scan0 + (long)y * source.Stride);
+                        var output = (int*)((byte*)destination.Scan0 + (long)y * destination.Stride);
+                        int start = y * area.Width;
+                        for (int x = 0; x < area.Width; x++)
+                        {
+                            if ((output[x] >>> 24) == 0) continue;
+                            int strength = mask == null ? opacity : (opacity * mask[start + x] + 127) / 255;
+                            if (strength == 0) continue;
+                            int keep = control.ClippedCoverageKeep(input[x], strength);
+                            if (keep < 255) output[x] = Layer.MultiplyMaskAlpha(output[x], (byte)keep);
+                        }
+                    }
+                    if (area.Width * (long)area.Height >= 1024 * 1024) Parallel.For(0, area.Height, ApplyRow);
+                    else for (int y = 0; y < area.Height; y++) ApplyRow(y);
+                }
+                finally { isolated.UnlockBits(destination); }
+            }
+            finally { control.Bmp.UnlockBits(source); }
         }
 
         private static Bitmap MakeLayerEffect(Layer layer, int width, int height)
@@ -531,11 +576,20 @@ namespace PaintClone
                     }
                     else if (l.Dirty)
                     {
-                        l.Ink = CompactInkRaster.FromProjection(l.Bmp, l.Ink.Depth, l.Ink.InkRgb, reuse: l.Ink);
+                        l.Ink = CompactInkRaster.FromProjection(l.Bmp, l.Ink.Depth,
+                            l.HasClippedCoverage ? 0xFFFFFF : l.Ink.InkRgb, reuse: l.Ink,
+                            lightness: l.HasClippedCoverage);
                         if (l.Ink.ProjectOnto(l.Bmp)) InvalidateComposite();
                         l.Dirty = false;
                         l.Frozen = null; // The compact snapshot owns coverage, not a 32-bit copy.
                     }
+                }
+                if (l.HasClippedCoverage)
+                {
+                    if (l.Ink?.Depth != 8)
+                        l.Settings = l.Settings with { Clipped = false, ClippedCoverage = ClippedCoverage.None };
+                    else if (!l.Settings.Clipped)
+                        l.Settings = l.Settings with { Clipped = true };
                 }
                 s.Ls.Add(new LState { Img = l.Ink == null ? l.Freeze() : null, Ink = l.Ink, Name = l.Name, Vis = l.Visible, Op = l.Opacity, Bl = l.Blend, Settings = l.Settings, EditIdentity = l.EditIdentity, RasterMask = l.RasterMask, RasterMaskEnabled = l.RasterMaskEnabled });
             }
@@ -817,7 +871,9 @@ namespace PaintClone
             if (Cur < 1) return;
             var bottom = Layers[Cur - 1];
             var top = Active;
-            if (top.Settings.Draft != bottom.Settings.Draft) return;
+            // The control may belong to a wider clip chain. Pairwise merging
+            // cannot bake it safely; flatten a copy to preserve the rendered result.
+            if (top.Settings.Draft != bottom.Settings.Draft || top.HasClippedCoverage || bottom.HasClippedCoverage) return;
             var first = bottom.View(bottom.Bmp);
             first.Settings = first.Settings with { Clipped = false };
             var bmp = Compose(new[] { first, top }, W, H);

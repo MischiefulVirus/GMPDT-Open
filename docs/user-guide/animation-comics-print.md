@@ -72,6 +72,8 @@ Use **File → 16-bit PNG Tool** for a precision project, separate from the main
 3. Add a transparent layer with **New Layer**. Use **Add PNG Layer** for another 16-bit file with matching dimensions and color metadata. Set a blend mode or opacity, then choose **Apply Layer Settings**. The preview shows the stack; the sample readout describes the selected layer.
 4. Use **Save Layered Project** to keep editable layers in a `.gmp16` file, or **Save PNG Copy** to export the visible stack at 16-bit precision. Choose a new filename for either operation.
 
-Use **Levels** for precision tonal edits on the selected layer. For one-layer images you can also mirror or rotate without resampling. The screen preview is 8-bit and not color-managed. The separate precision tool does not support the main canvas's brush presets, selections, masks, filters, or plugins.
+![GMPDT precision workspace showing two layers, exact RGBA values, and 16-bit export controls](images/precision-workspace.png)
+
+Use **Levels** or **Gaussian Blur** on the selected layer. When the image is sRGB-tagged or untagged, **Linear sRGB** uses linear-light blending and blur. For one-layer images you can also mirror or rotate without resampling. The screen preview is 8-bit and not color-managed. The separate precision tool does not support the main canvas's brush presets, selections, masks, filters, or plugins.
 
 Further references: [Illustration workflows](../ILLUSTRATION-WORKFLOWS.md), [Comic workflow](../COMIC-WORKFLOW.md), [Print profiles](../PRINT-PROFILES.md), [Layered PSD interchange](../LAYERED-PSD.md), and [High-bit-depth PNG](../HIGH-BIT-DEPTH.md).

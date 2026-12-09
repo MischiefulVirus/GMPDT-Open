@@ -7,10 +7,37 @@ namespace PaintClone;
 
 internal sealed partial class HighDepthPng
 {
+    internal bool SupportsLinearSrgb => !HasProfile &&
+        (colorChunks.ContainsKey(0x73524742) ||
+         (!colorChunks.ContainsKey(0x6348524D) && !colorChunks.ContainsKey(0x67414D41)));
+
+    internal static class SrgbCurve
+    {
+        internal static readonly double[] Linear = MakeLinear();
+
+        private static double[] MakeLinear()
+        {
+            var values = new double[65536];
+            for (int i = 0; i < values.Length; i++)
+            {
+                double v = i / 65535d;
+                values[i] = v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            }
+            return values;
+        }
+
+        internal static ushort End(double v, bool linear)
+        {
+            v = Math.Clamp(v, 0, 1);
+            if (linear) v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
+            return (ushort)Math.Round(v * 65535, MidpointRounding.AwayFromZero);
+        }
+    }
+
     internal bool SameColorEncoding(HighDepthPng other)
     {
         if (IsGrayscale != other.IsGrayscale) return false;
-        foreach (uint key in new uint[] { 0x69434350, 0x73475242, 0x67414D41, 0x6348524D }) // iCCP, sRGB, gAMA, cHRM
+        foreach (uint key in new uint[] { 0x69434350, 0x73524742, 0x67414D41, 0x6348524D }) // iCCP, sRGB, gAMA, cHRM
         {
             bool found = colorChunks.TryGetValue(key, out var bytes);
             if (found != other.colorChunks.TryGetValue(key, out var theirs) ||
@@ -19,7 +46,7 @@ internal sealed partial class HighDepthPng
         return true;
     }
 
-    internal static HighDepthPng Composite(HighDepthProject.Layer[] layers)
+    internal static HighDepthPng Composite(HighDepthProject.Layer[] layers, bool linearLight)
     {
         var visible = layers.Where(layer => layer.Visible && layer.Opacity > 0).ToArray();
         if (visible.Length == 1 && visible[0].Opacity == ushort.MaxValue) return visible[0].Image;
@@ -34,7 +61,7 @@ internal sealed partial class HighDepthPng
         for (int y = 0; y < first.Height; y++)
             for (int x = 0; x < first.Width; x++)
             {
-                var c = CompositeAt(visible, x, y);
+                var c = CompositeAt(visible, x, y, linearLight);
                 output[p++] = c.R;
                 if (!gray) { output[p++] = c.G; output[p++] = c.B; }
                 output[p++] = c.A;
@@ -42,7 +69,7 @@ internal sealed partial class HighDepthPng
         return new HighDepthPng(first.Width, first.Height, gray ? (byte)4 : (byte)6, stride, output, metadata);
     }
 
-    internal static (ushort R, ushort G, ushort B, ushort A) CompositeAt(HighDepthProject.Layer[] layers, int x, int y)
+    internal static (ushort R, ushort G, ushort B, ushort A) CompositeAt(HighDepthProject.Layer[] layers, int x, int y, bool linearLight = false)
     {
         const double max = ushort.MaxValue;
         double alpha = 0, r = 0, g = 0, b = 0;
@@ -61,9 +88,10 @@ internal sealed partial class HighDepthPng
 
             double Combine(double backdrop, ushort incoming)
             {
+                double value = linearLight ? SrgbCurve.Linear[incoming] : incoming / max;
                 if (alpha <= 0 || layer.Mode == HighDepthProject.Blend.Normal)
-                    return incoming * strength + backdrop * (1 - strength);
-                double channel = backdrop / (alpha * max), value = incoming / max;
+                    return value * strength + backdrop * (1 - strength);
+                double channel = backdrop / alpha;
                 double blended = layer.Mode switch
                 {
                     HighDepthProject.Blend.Multiply => channel * value,
@@ -73,12 +101,11 @@ internal sealed partial class HighDepthPng
                     HighDepthProject.Blend.Lighten => Math.Max(channel, value),
                     _ => value,
                 };
-                return (incoming * (1 - alpha) + blended * max * alpha) * strength + backdrop * (1 - strength);
+                return (value * (1 - alpha) + blended * alpha) * strength + backdrop * (1 - strength);
             }
             alpha = strength + alpha * (1 - strength);
         }
-        return alpha > 0 ? (Round(r / alpha), Round(g / alpha), Round(b / alpha), Round(alpha * max)) : hidden;
-
-        static ushort Round(double value) => (ushort)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, ushort.MaxValue);
+        return alpha > 0 ? (SrgbCurve.End(r / alpha, linearLight), SrgbCurve.End(g / alpha, linearLight),
+            SrgbCurve.End(b / alpha, linearLight), SrgbCurve.End(alpha, false)) : hidden;
     }
 }

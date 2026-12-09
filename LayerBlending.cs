@@ -5,6 +5,7 @@ using System.Numerics;
 namespace PaintClone
 {
     internal enum LayerColorLabel { None, Red, Orange, Yellow, Green, Cyan, Blue, Purple, Pink, Gray }
+    internal enum ClippedCoverage { None, Mask, Stencil }
 
     internal sealed record LayerSettings(
         bool AlphaLock = false,
@@ -18,6 +19,9 @@ namespace PaintClone
     {
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public ComicPanelLayout ComicPanels { get; init; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public ClippedCoverage ClippedCoverage { get; init; }
     }
 
     // Centerline rectangles are kept separately from the exported raster pixels.

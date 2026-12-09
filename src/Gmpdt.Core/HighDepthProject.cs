@@ -21,24 +21,34 @@ internal sealed class HighDepthProject
     private readonly Layer[] layers;
 
     internal int Count => layers.Length;
+    internal bool LinearLight { get; }
+    internal bool CanUseLinearLight => layers[0].Image.SupportsLinearSrgb;
     internal int Width => layers[0].Image.Width;
     internal int Height => layers[0].Image.Height;
     internal Layer this[int index] => layers[index];
 
     internal HighDepthProject(HighDepthPng image, string name) : this(new[] { new Layer(CheckName(name), image) }) { }
-    private HighDepthProject(Layer[] layers) => this.layers = layers;
+    private HighDepthProject(Layer[] layers, bool linearLight = false)
+    {
+        this.layers = layers;
+        LinearLight = linearLight;
+        if (linearLight && !CanUseLinearLight)
+            throw new ArgumentException("Linear sRGB is unavailable for this color profile or encoding.");
+    }
+
+    internal HighDepthProject WithLinearLight(bool enabled) => enabled == LinearLight ? this : new(layers, enabled);
 
     internal HighDepthProject Add(HighDepthPng image, string name)
     {
         CheckImage(image, Count + 1);
-        return new HighDepthProject(layers.Append(new Layer(CheckName(name), image)).ToArray());
+        return new HighDepthProject(layers.Append(new Layer(CheckName(name), image)).ToArray(), LinearLight);
     }
 
     internal HighDepthProject Remove(int index)
     {
         if (Count == 1) throw new ArgumentException("Keep at least one layer in the precision project.");
         _ = layers[index];
-        return new HighDepthProject(layers.Where((_, i) => i != index).ToArray());
+        return new HighDepthProject(layers.Where((_, i) => i != index).ToArray(), LinearLight);
     }
 
     internal HighDepthProject Move(int index, int destination)
@@ -49,7 +59,7 @@ internal sealed class HighDepthProject
         if (index < destination) Array.Copy(copy, index + 1, copy, index, destination - index);
         else Array.Copy(copy, destination, copy, destination + 1, index - destination);
         copy[destination] = layer;
-        return new HighDepthProject(copy);
+        return new HighDepthProject(copy, LinearLight);
     }
 
     internal HighDepthProject Update(int index, Layer layer)
@@ -58,11 +68,11 @@ internal sealed class HighDepthProject
         CheckImage(layer.Image, Count);
         var copy = layers.ToArray();
         copy[index] = layer with { Name = CheckName(layer.Name) };
-        return new HighDepthProject(copy);
+        return new HighDepthProject(copy, LinearLight);
     }
 
     internal HighDepthProject ReplaceImage(int index, HighDepthPng image) =>
-        Count == 1 ? new HighDepthProject(new[] { layers[0] with { Image = image } })
+        Count == 1 ? new HighDepthProject(new[] { layers[0] with { Image = image } }, LinearLight)
             : Update(index, layers[index] with { Image = image });
 
     internal Layer[] PreviewLayers(int activeIndex, HighDepthPng? overrideImage)
@@ -73,7 +83,7 @@ internal sealed class HighDepthProject
         return copy;
     }
 
-    internal HighDepthPng Composite() => HighDepthPng.Composite(layers);
+    internal HighDepthPng Composite() => HighDepthPng.Composite(layers, LinearLight);
 
     private static string CheckName(string? name)
     {
@@ -94,12 +104,12 @@ internal sealed class HighDepthProject
     }
 
     public sealed record LayerInfo(string Name, bool Visible, ushort Opacity, Blend Mode = Blend.Normal);
-    public sealed record Manifest(int Version, LayerInfo[] Layers);
+    public sealed record Manifest(int Version, LayerInfo[] Layers, bool LinearLight = false);
 
     internal void Write(Stream destination)
     {
         using var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = new Manifest(1, layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode)).ToArray());
+        var manifest = new Manifest(1, layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode)).ToArray(), LinearLight);
         using (var info = zip.CreateEntry(ManifestName).Open()) JsonSerializer.Serialize(info, manifest);
         for (int i = 0; i < Count; i++)
             using (var entry = zip.CreateEntry($"layer-{i}.png", CompressionLevel.NoCompression).Open())
@@ -151,7 +161,7 @@ internal sealed class HighDepthProject
             result = result == null ? new HighDepthProject(image, layer.Name) : result.Add(image, layer.Name);
             result = result.Update(i, new Layer(layer.Name, image, layer.Visible, layer.Opacity, layer.Mode));
         }
-        return result!;
+        return result!.WithLinearLight(info.LinearLight);
     }
 
     internal void SaveNewFile(string path)

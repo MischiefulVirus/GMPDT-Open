@@ -42,7 +42,7 @@ public sealed partial class MainWindow
             this.radius = radius;
             this.antialias = antialias;
             selection = document.Mask;
-            targets = document.Layers.Where(layer => layer.Visible && !layer.Settings.AlphaLock &&
+            targets = document.Layers.Where(layer => layer.Visible && !layer.Settings.AlphaLock && !layer.HasClippedCoverage &&
                     layer.Settings.Adjustment == null && layer.Settings.Text == null && layer.Settings.Shape == null &&
                     layer.Settings.ComicPanels == null)
                 .Select(layer => new Target(layer)).ToArray();

@@ -14,54 +14,84 @@ namespace PaintClone
 {
     static class Ora
     {
-        private const string PrintProfileEntry = "gmpdt/color/print-output.icc";
+        internal const string PrintProfileEntry = "gmpdt/color/print-output.icc";
         static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
         static readonly string[] Ops = { "svg:src-over", "svg:multiply", "svg:plus", "svg:color-burn", "svg:color-dodge", "svg:overlay", "svg:difference", "svg:src-over", "svg:lighten", "svg:darken", "svg:screen", "svg:src-over", "svg:src-over", "svg:src-over" };
         static void Put(ZipArchive z, string name, Bitmap b)
         {
             using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); ms.Position = 0; var e = z.CreateEntry(name); using (var s = e.Open()) ms.CopyTo(s); }
         }
-        public static void Save(Document d, string path, bool includeTimelapse = true, bool includeMergedImage = true)
+        public static void Save(Document d, string path, bool includeTimelapse = true, bool includeMergedImage = true) =>
+            WriteArchive(d, path, includeTimelapse, includeMergedImage, null, null, null);
+
+        // Recovery deltas carry a complete ORA stack but write only selected layer resources.
+        internal static void WriteRecoveryArchive(Document d, string path, string markerName, byte[] marker, bool[] changedLayers) =>
+            WriteArchive(d, path, false, false, markerName, marker, changedLayers);
+
+        private static void WriteArchive(Document d, string path, bool includeTimelapse, bool includeMergedImage,
+            string markerName, byte[] marker, bool[] changedLayers)
         {
             if (File.Exists(path)) File.Delete(path);
             using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
             {
                 using (var w = new StreamWriter(z.CreateEntry("mimetype", CompressionLevel.NoCompression).Open(), new UTF8Encoding(false))) w.Write("image/openraster");
+                if (marker != null)
+                {
+                    using var markerStream = z.CreateEntry(markerName, CompressionLevel.NoCompression).Open();
+                    markerStream.Write(marker);
+                }
                 var sb = new StringBuilder();
                 sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><image xmlns:pc=\"" + EditorNamespace + "\" version=\"0.0.3\" w=\"" + d.W + "\" h=\"" + d.H + "\"");
                 if (d.PrintProfile is { } profile)
                 {
                     sb.Append(" pc:print-profile-name=\"" + SecurityElement.Escape(profile.Name) + "\"");
-                    using var profileStream = z.CreateEntry(PrintProfileEntry).Open();
-                    profileStream.Write(profile.Data);
+                    if (changedLayers == null)
+                    {
+                        using var profileStream = z.CreateEntry(PrintProfileEntry).Open();
+                        profileStream.Write(profile.Data);
+                    }
                 }
                 sb.Append("><stack>");
                 for (int i = d.Layers.Count - 1; i >= 0; i--)
                 {
                     var l = d.Layers[i]; string src = "data/layer" + i + ".png";
+                    bool includeResources = changedLayers == null || changedLayers[i];
                     string maskSrc = null, originalSrc = null;
                     if (l.RasterMask?.Length == (long)d.W * d.H)
                     {
                         maskSrc = "gmpdt/masks/layer" + i + ".bin";
-                        using (var mask = z.CreateEntry(maskSrc).Open()) mask.Write(l.RasterMask);
+                        if (includeResources)
+                        {
+                            using var mask = z.CreateEntry(maskSrc).Open();
+                            mask.Write(l.RasterMask);
+                        }
                         if (l.HasEnabledRasterMask)
                         {
                             originalSrc = "gmpdt/masks/layer" + i + "-pixels.png";
-                            Put(z, originalSrc, l.Bmp);
+                            if (includeResources) Put(z, originalSrc, l.Bmp);
                         }
                     }
-                    if (originalSrc != null)
+                    if (includeResources)
                     {
-                        using var masked = l.CopyMaskedPixels();
-                        Put(z, src, masked);
+                        if (originalSrc != null)
+                        {
+                            using var masked = l.CopyMaskedPixels();
+                            Put(z, src, masked);
+                        }
+                        else Put(z, src, l.Bmp);
                     }
-                    else Put(z, src, l.Bmp);
-                    sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible && !l.Settings.Draft ? "visible" : "hidden") +
+                    // Outside GMPDT, hide companion coverage projections instead of displaying
+                    // white paint over the artwork. The merged preview retains the effect.
+                    sb.Append("<layer name=\"" + SecurityElement.Escape(l.Name) + "\" src=\"" + src + "\" x=\"0\" y=\"0\" visibility=\"" + (l.Visible && !l.Settings.Draft && !l.HasClippedCoverage ? "visible" : "hidden") +
                         "\" opacity=\"" + l.Opacity.ToString(CultureInfo.InvariantCulture) + "\" composite-op=\"" + ((int)l.Blend < Ops.Length ? Ops[(int)l.Blend] : "svg:src-over") + "\"");
                     if (l.Blend is BlendMode.Negation or BlendMode.Xor || l.Blend >= BlendMode.Reflect) sb.Append(" pc:blend=\"" + l.Blend + "\"");
                     if (l.Settings != new LayerSettings())
                         sb.Append(" pc:settings=\"" + Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(l.Settings)) + "\"");
-                    if (l.Settings.Draft && l.Visible) sb.Append(" pc:draft-visible=\"true\"");
+                    if (l.HasClippedCoverage)
+                    {
+                        if (l.Visible) sb.Append(" pc:coverage-visible=\"true\"");
+                    }
+                    else if (l.Settings.Draft && l.Visible) sb.Append(" pc:draft-visible=\"true\"");
                     if (maskSrc != null)
                     {
                         sb.Append(" pc:mask=\"" + maskSrc + "\"");
@@ -71,7 +101,11 @@ namespace PaintClone
                     if (l.Ink is { } ink && ink.Fits(l.Bmp))
                     {
                         string inkSrc = "gmpdt/ink/layer" + i + ".ink";
-                        using (var compact = z.CreateEntry(inkSrc).Open()) ink.Write(compact);
+                        if (includeResources)
+                        {
+                            using var compact = z.CreateEntry(inkSrc).Open();
+                            ink.Write(compact);
+                        }
                         sb.Append(" pc:ink=\"" + inkSrc + "\"");
                     }
                     sb.Append("/>");
@@ -238,6 +272,16 @@ namespace PaintClone
                     if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
                         l.Visible = true;
                     TryRestoreInk(z, el, l, w, h, x, y);
+                    if (l.HasClippedCoverage)
+                    {
+                        l.Visible = l.Ink?.Depth == 8 && (string)el.Attribute(EditorNamespace + "coverage-visible") == "true";
+                        if (l.Ink?.Depth == 8)
+                        {
+                            l.Ink = l.Ink.Recolor(0xFFFFFF);
+                            l.Ink.ProjectOnto(l.Bmp);
+                        }
+                        // A missing or corrupt payload falls back to a hidden ordinary row.
+                    }
                     d.Layers.Add(l);
                 }
                 if (d.Layers.Count == 0) d.Layers.Add(new Layer(w, h, "Background"));

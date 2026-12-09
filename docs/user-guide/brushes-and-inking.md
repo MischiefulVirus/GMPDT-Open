@@ -299,3 +299,11 @@ hue = 25 * (noise(floor(distance)) - 0.5)
 - **OK** saves a valid script with the brush; **Clear script** restores ordinary brush behavior. Scripts travel with exported GMPDT presets and brush packs. A line number identifies invalid input and saving stays disabled until it is corrected.
 
 These formulas are bounded brush settings, not general-purpose programs. They cannot access files, the network, canvas pixels, or app commands, and do not import FireAlpaca scripts.
+
+## Block in a shared-camera 3D scene
+
+Choose **View → Drawing Guides → 3D Perspective Scene…**. The scene starts with a box. Add a second **box** or a **plane**; the default plane is horizontal and makes a useful floor. On **Objects**, select a shape and change its X/Y/Z position, size, and yaw/pitch/roll independently. Use the **Camera** tab to change the angle, distance, field of view, and frame center for the whole scene without moving its objects. **Apply** shows the wireframes on your canvas; **Cancel** discards the draft.
+
+With snapping enabled, begin a brush or eraser stroke within eight screen pixels of a wireframe or its center. The stroke follows the closest direction from that object's axes and keeps that direction until release. The guides don't appear in exports or change your painting history.
+
+To preserve the setup, use **View → Drawing Guides → Guide Presets… → Save Current Guides** and name it. In that dialog, **Apply** restores the full saved scene; **Apply Camera Only** brings the saved camera into your current scene without replacing its objects. The standalone **3D Perspective Box** remains available. Scenes are wireframe drawing guides, not rendered 3D art; use a guide preset to save one separately from the canvas file.

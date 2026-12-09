@@ -46,7 +46,7 @@ namespace PaintClone
             internal List<Layer> Layers { get; } = new();
             internal int ActiveIndex { get; }
 
-            internal WarpPreview(Document document, Layer target, SD.Rectangle bounds, SD.Size size)
+            internal WarpPreview(Document document, Layer target, SD.Rectangle bounds, SD.Size size, bool selectionOnly)
             {
                 Bounds = bounds;
                 Size = size;
@@ -55,7 +55,7 @@ namespace PaintClone
                 {
                     foreach (var layer in document.Layers)
                     {
-                        var bitmap = layer == target
+                        var bitmap = layer == target && !selectionOnly
                             ? Px.Make(size.Width, size.Height)
                             : CanvasViewport.Sample(layer.Bmp, bounds, size);
                         Layers.Add(layer.View(bitmap, bounds));
@@ -86,10 +86,10 @@ namespace PaintClone
         internal bool HasWarp => warpDraft != null;
         internal WarpCanvasEdit WarpEdit => warpDraft?.Edit;
 
-        private void OnMeshWarp(object sender, RoutedEventArgs e) => StartWarp(false);
+        private async void OnMeshWarp(object sender, RoutedEventArgs e) => await ConfigureMeshWarp();
         private void OnPerspectiveWarp(object sender, RoutedEventArgs e) => StartWarp(true);
 
-        internal void StartWarp(bool perspective)
+        internal void StartWarp(bool perspective, int columns = 3, int rows = 3, bool selectionOnly = false)
         {
             if (doc == null || doc.Active == null || doc.Active.Settings.Adjustment != null) return;
             if (warpDraft != null) FinishWarp();
@@ -97,7 +97,10 @@ namespace PaintClone
             FinishCanvasDraft();
             if (doc == null || doc.Active == null || doc.Active.Settings.Adjustment != null) return;
 
-            var edit = new WarpCanvasEdit(doc, perspective);
+            if (selectionOnly && (perspective || !doc.HasSel || doc.SelBounds().IsEmpty ||
+                doc.Active.Settings.Text != null || doc.Active.Settings.Shape != null ||
+                doc.Active.Settings.ComicPanels != null)) return;
+            var edit = new WarpCanvasEdit(doc, perspective, columns, rows, selectionOnly);
             var current = new WarpDraft(doc, doc.Active, edit);
             warpDraft = current;
             current.Document.Changed += OnWarpDocumentChanged;
@@ -172,7 +175,11 @@ namespace PaintClone
             {
                 if (windowClosed || doc == null || doc != current.Document || doc.Active != current.Layer) return true;
                 if (!current.Edit.Modified) return true; // no-op: never touch history
-                current.Edit.Commit();
+                if (current.Edit.SelectionOnly)
+                {
+                    if (!current.Edit.CommitSelection()) return true;
+                }
+                else current.Edit.Commit();
                 current.Document.Commit(current.Edit.Name, pixels: true, selectionOnly: false,
                     preserveLayerAlpha: false, keepText: false);
                 view.Refresh();
@@ -231,7 +238,7 @@ namespace PaintClone
             if (current.Preview == null || current.Preview.Bounds != bounds || current.Preview.Size != size)
             {
                 current.Preview?.Dispose();
-                current.Preview = new WarpPreview(current.Document, current.Layer, bounds, size);
+                current.Preview = new WarpPreview(current.Document, current.Layer, bounds, size, current.Edit.SelectionOnly);
             }
 
             var preview = current.Preview;
@@ -239,17 +246,23 @@ namespace PaintClone
             var active = preview.Layers[preview.ActiveIndex];
 
             using var painted = Px.Clone(active.Bmp);
-            float sx = (float)size.Width / bounds.Width;
-            float sy = (float)size.Height / bounds.Height;
-            using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -bounds.X * sx, -bounds.Y * sy);
-            using (var graphics = SD.Graphics.FromImage(painted))
-            {
-                graphics.Transform = mapping;
-                current.Edit.Draw(graphics);
-            }
-
             var warpedLayer = active.View(painted);
-            warpedLayer.RasterMask = current.Edit.RenderRasterMask(size.Width, size.Height, mapping);
+            if (current.Edit.SelectionOnly)
+            {
+                current.Edit.RenderSelectionInto(painted, bounds);
+            }
+            else
+            {
+                float sx = (float)size.Width / bounds.Width;
+                float sy = (float)size.Height / bounds.Height;
+                using var mapping = new SD2D.Matrix(sx, 0, 0, sy, -bounds.X * sx, -bounds.Y * sy);
+                using (var graphics = SD.Graphics.FromImage(painted))
+                {
+                    graphics.Transform = mapping;
+                    current.Edit.Draw(graphics);
+                }
+                warpedLayer.RasterMask = current.Edit.RenderRasterMask(size.Width, size.Height, mapping);
+            }
             preview.Layers[preview.ActiveIndex] = warpedLayer;
             try
             {
@@ -273,12 +286,12 @@ namespace PaintClone
             var inner = new Pen(Brushes.White, unit);
             var warp = current.Edit;
 
-            for (int y = 0; y < warp.Grid; y++)
-                for (int x = 0; x < warp.Grid; x++)
+            for (int y = 0; y < warp.Rows; y++)
+                for (int x = 0; x < warp.Columns; x++)
                 {
-                    int i = y * warp.Grid + x;
-                    if (x + 1 < warp.Grid) Guide(warp.Knots[i], warp.Knots[i + 1]);
-                    if (y + 1 < warp.Grid) Guide(warp.Knots[i], warp.Knots[i + warp.Grid]);
+                    int i = y * warp.Columns + x;
+                    if (x + 1 < warp.Columns) Guide(warp.Knots[i], warp.Knots[i + 1]);
+                    if (y + 1 < warp.Rows) Guide(warp.Knots[i], warp.Knots[i + warp.Columns]);
                 }
             foreach (var knot in warp.Knots) Handle(knot);
 

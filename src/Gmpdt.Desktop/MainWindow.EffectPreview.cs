@@ -90,7 +90,7 @@ namespace PaintClone
             var tab = activeTab;
             if (effect == null || values == null || effect.Run == null || tab == null) return;
             if (values.Length != effect.Ps.Length) return;
-            if (!await PrepareEffectCommandAsync(tab)) return;
+            if (!await PrepareEffectCommandAsync(tab, regularRasterOnly: effect is CustomPixelFilter.AuthoredEffect)) return;
             await ApplyEffectImmediately(tab, effect, (double[])values.Clone());
         }
 
@@ -98,7 +98,7 @@ namespace PaintClone
         /// Finishes pending canvas work and revalidates the target before a dialog-free effect
         /// command, matching the guard the parameter path performs before capturing the source.
         /// </summary>
-        private async Task<bool> PrepareEffectCommandAsync(EditorTab tab)
+        private async Task<bool> PrepareEffectCommandAsync(EditorTab tab, bool regularRasterOnly = false)
         {
             EndInteractions();
             FinishCanvasDraft();
@@ -108,6 +108,23 @@ namespace PaintClone
                 await Dialogs.Info(this, "Adjustment layer",
                     "Edit this layer's adjustment settings, or choose a raster layer.");
                 return false;
+            }
+            if (regularRasterOnly)
+            {
+                var document = tab.Document;
+                var layer = document.Active;
+                if (layer.Ink != null || layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null)
+                {
+                    await Dialogs.Info(this, "Regular raster layer required",
+                        "Select a regular raster layer or rasterize a copy of the active layer first.");
+                    return false;
+                }
+                if ((long)document.W * document.H > CustomPixelFilter.MaxPixels)
+                {
+                    await Dialogs.Info(this, "Image too large for Custom Pixel Filter",
+                        "Custom Pixel Filter supports images up to 16,777,216 pixels. Try a smaller copy.");
+                    return false;
+                }
             }
             return true;
         }
@@ -156,7 +173,8 @@ namespace PaintClone
         /// overlay on the canvas. The document raster, history and dirty flag stay untouched
         /// until the user confirms the latest successful preview.
         /// </summary>
-        private async Task ShowEffectPreview(EditorTab tab, Effect effect)
+        private async Task ShowEffectPreview(EditorTab tab, Effect effect,
+            EffectParameterDialog dialog = null, Func<Effect> captureEffect = null)
         {
             var document = tab.Document;
             var layer = document.Active;
@@ -167,7 +185,7 @@ namespace PaintClone
             var mask = document.Mask;
             bool alphaLock = layer.Settings.AlphaLock;
 
-            var dialog = Dialogs.CreateEffectParameters(effect, ResolveEffectDefaults(effect));
+            dialog ??= Dialogs.CreateEffectParameters(effect, ResolveEffectDefaults(effect));
             var window = dialog.Window;
             var apply = dialog.Apply;
             var status = dialog.Status;
@@ -177,6 +195,7 @@ namespace PaintClone
             int renderedVersion = -1;
             int[] rendered = null;
             double[] renderedValues = null;
+            Effect renderedEffect = null;
             CancellationTokenSource activePreview = null, debounce = null;
 
             bool StillValid() =>
@@ -189,11 +208,14 @@ namespace PaintClone
                 var cancellation = new CancellationTokenSource();
                 activePreview = cancellation;
                 int requested = version;
-                var values = dialog.ReadValues();
                 try
                 {
                     if (!StillValid()) throw new InvalidOperationException("The document changed while the preview was running.");
-                    var result = await Task.Run(() => RenderEffectPixels(effect, source, width, height,
+                    var values = dialog.ReadValues();
+                    // Capture authored formulas once on the UI thread. The worker
+                    // owns only immutable code, values, and the frozen source.
+                    var requestedEffect = captureEffect == null ? effect : captureEffect();
+                    var result = await Task.Run(() => RenderEffectPixels(requestedEffect, source, width, height,
                         values, mask, alphaLock, cancellation.Token), cancellation.Token);
                     if (closed || requested != version) return;
                     if (!StillValid())
@@ -205,6 +227,7 @@ namespace PaintClone
 
                     rendered = result;
                     renderedValues = values;
+                    renderedEffect = requestedEffect;
                     renderedVersion = requested;
                     ShowEffectPreviewFrame(document, layer, result, width, height);
                     status.Text = "Preview ready";
@@ -218,6 +241,7 @@ namespace PaintClone
                     if (!closed && requested == version)
                     {
                         apply.IsEnabled = false;
+                        if (captureEffect != null) view.ClearEditFrame();
                         status.Text = "Preview failed: " + error.Message;
                     }
                 }
@@ -277,8 +301,8 @@ namespace PaintClone
             {
                 Px.Set(layer.Bmp, rendered);
                 // Alpha lock was already honoured against the immutable source while rendering.
-                document.Commit(effect.Name, preserveLayerAlpha: false);
-                RememberCommittedEffect(effect, renderedValues);
+                document.Commit(renderedEffect.Name, preserveLayerAlpha: false);
+                RememberCommittedEffect(renderedEffect, renderedValues);
                 if (activeTab != tab) RefreshDocumentTab(tab);
             }
             else if (accepted && !windowClosed && rendered != null && !StillValid())
