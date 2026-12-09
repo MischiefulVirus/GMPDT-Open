@@ -3,7 +3,7 @@ name: Unified GMPDT Windows and Linux
 
 on:
   push:
-    branches: [linux-port, main, illustration-tools, app-updater, updater-startup-hotfix, maintenance-stability, defensive-hardening]
+    branches: [main, menu-command-icons, 'candidate/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
