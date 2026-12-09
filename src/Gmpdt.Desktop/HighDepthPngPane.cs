@@ -31,7 +31,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private readonly Window owner;
     private readonly TextBlock details, values, status;
     private readonly ComboBox layerChooser, layerBlend;
-    private readonly CheckBox layerVisible, linearLight;
+    private readonly CheckBox layerVisible, linearLight, clipToBelow;
     private readonly Button addMask, removeMask;
     private readonly CheckBox enableMask, editMask;
     private readonly NumericUpDown maskValue;
@@ -78,6 +78,11 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         linearLight = new CheckBox { Content = "Linear sRGB" };
         ToolTip.SetTip(linearLight, "Blend in linear light for sRGB designs. Custom ICC profiles are not converted.");
         layerVisible = new CheckBox { Content = "Visible", IsChecked = true };
+        clipToBelow = new CheckBox { Content = "Clip to Layer Below" };
+        ToolTip.SetTip(clipToBelow, "This layer cannot draw outside its base layer's visible alpha.");
+        clipToBelow.Click += (_, _) =>
+            RunLayerEdit(current => current.SetClipping(activeLayer, clipToBelow.IsChecked == true), activeLayer,
+                clipToBelow.IsChecked == true ? "Clipped this layer to its base." : "Removed layer clipping.");
         layerOpacity = Number("Layer opacity percent", 0, 100, 100, 0.1m, "0.00");
         layerBlank = new Button { Content = "New Layer" };
         layerAdd = new Button { Content = "Add PNG Layer…" };
@@ -106,13 +111,13 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         black = Number("Input black", 0, 65535, 0, 1, "0");
         white = Number("Input white", 0, 65535, 65535, 1, "0");
         gamma = Number("Midtone gamma", 0.1m, 10, 1, 0.05m, "0.00");
-        mode = new ComboBox { ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode }, SelectedIndex = 0 };
+        mode = new ComboBox { ItemsSource = new[] { "Inspect", "Paint", "Erase", RectangleSelectionMode, GradientMode }, SelectedIndex = 0 };
         AutomationProperties.SetName(mode, "16-bit PNG mode");
         ink = new TextBox { Text = "1234ABCD6789", Watermark = "RRRRGGGGBBBB", Width = 126, MaxLength = 13 };
         AutomationProperties.SetName(ink, "16-bit RGB hex color");
         ToolTip.SetTip(ink, "Three four-digit hexadecimal samples: RRRRGGGGBBBB.");
         diameter = Number("Paint diameter", 1, 256, 12, 1, "0");
-        strength = Number("Paint opacity percent", 0, 100, 100, 0.1m, "0.00");
+        strength = Number("Paint opacity percent", 0, 100, 100, 0.1m, "0.#####");
         details = new TextBlock { Text = "Open a 16-bit PNG to begin." };
         values = new TextBlock { Text = "Click the preview to inspect a source pixel." };
         AutomationProperties.SetName(values, "Exact 16-bit pixel values");
@@ -125,8 +130,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         AutomationProperties.SetName(preview, "PNG inspection preview");
         preview.PointerPressed += PreviewPressed;
         preview.PointerMoved += PreviewMoved;
-        preview.PointerReleased += (_, e) =>
+        preview.PointerReleased += async (_, e) =>
         {
+            if (await TryFinishPrecisionGradientAsync(e)) return;
             if (TryEndPrecisionSelection(e)) { SetBusy(busy); return; }
             if (!ReferenceEquals(strokePointer, e.Pointer) ||
                 e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
@@ -136,6 +142,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         };
         preview.PointerCaptureLost += (_, e) =>
         {
+            OnGradientCaptureLost(e);
             OnPrecisionSelectionCaptureLost(e);
             if (ReferenceEquals(strokePointer, e.Pointer)) EndStroke();
         };
@@ -149,6 +156,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             TextWrapping = TextWrapping.Wrap,
         });
         top.Children.Add(commands);
+        top.Children.Add(CreatePrecisionZoomControls());
         var levels = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { new TextBlock { Text = "Levels", VerticalAlignment = VerticalAlignment.Center },
             Labeled("Black", black), Labeled("White", white), Labeled("Gamma", gamma), applyLevels, Labeled("Blur radius", blurRadius), applyBlur })
@@ -162,9 +170,10 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         top.Children.Add(paint);
         top.Children.Add(CreatePaintStyleControls());
         top.Children.Add(CreatePrecisionSelectionControls());
+        top.Children.Add(CreateGradientControls());
         var layers = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         foreach (var control in new Control[] { layerChooser, layerBlank, layerAdd, layerUp, layerDown, layerRemove,
-            layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer, linearLight })
+            layerVisible, Labeled("Layer opacity %", layerOpacity), layerBlend, applyLayer, linearLight, clipToBelow })
             layers.Children.Add(control);
         top.Children.Add(layers);
         var masks = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -173,7 +182,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         top.Children.Add(masks);
         top.Children.Add(details);
         top.Children.Add(values);
-        var scroller = new ScrollViewer { Content = CreatePrecisionSelectionSurface(), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+        var scroller = CreatePrecisionViewport();
         var layout = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(status, Dock.Bottom);
@@ -245,7 +254,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         applyBlur.Click += async (_, _) =>
         {
             if (project is not { } current || blurRadius.Value is not { } radius) return;
-            await Edit(image => image.WithGaussianBlur((int)radius, current.LinearLight), "Blurring completed at 16-bit precision.");
+            var selected = activeSelection;
+            await Edit(image => image.WithGaussianBlur((int)radius, current.LinearLight,
+                selected == null ? null : selected.GetCoverage), "Blurring completed at 16-bit precision.", supportsSelection: true);
         };
         undo.Click += (_, _) => StepHistory(undoing: true);
         redo.Click += (_, _) => StepHistory(undoing: false);
@@ -257,7 +268,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     internal string DisplayName => inputName;
     internal HighDepthProject? CurrentProject => project;
     internal string InspectedValues => values.Text ?? "";
-    internal bool IsBusy => busy || HasActiveStroke || HasPrecisionSelectionGesture || confirmingReplacement;
+    internal bool IsBusy => busy || HasActiveStroke || HasPrecisionSelectionGesture || HasGradientGesture || confirmingReplacement;
     internal bool IsDisposed => closed;
     internal bool CanUndo => !closed && !IsBusy && undoHistory.Count > 0;
     internal bool CanRedo => !closed && !IsBusy && redoHistory.Count > 0;
@@ -266,6 +277,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     internal void FinishActiveStroke()
     {
+        CancelPrecisionGradientGesture();
         CancelPrecisionSelectionGesture();
         EndStroke();
     }
@@ -274,6 +286,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (closed) return;
         closed = true;
+        CancelPrecisionGradientGesture();
         CancelPrecisionSelectionGesture();
         var oldPointer = strokePointer;
         strokePointer = null;
@@ -299,6 +312,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         ResetPrecisionSelection();
         ObjectDisposedException.ThrowIf(closed, this);
         project = savedProject = source;
+        ResetPrecisionViewport();
         activeLayer = source.Count - 1;
         undoHistory.Clear();
         redoHistory.Clear();
@@ -325,6 +339,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             layerChooser.SelectedIndex = activeLayer;
             var layer = current[activeLayer];
             layerVisible.IsChecked = layer.Visible;
+            clipToBelow.IsChecked = layer.Clipped;
             enableMask.IsChecked = layer.Mask != null && layer.MaskEnabled;
             if (resetMaskEdit || layer.Mask == null || !layer.MaskEnabled || !layer.Visible)
                 editMask.IsChecked = false;
@@ -376,6 +391,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (busy || HasActiveStroke || HasPrecisionSelectionGesture || Png is not { } image ||
             !e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
+        if (TryBeginPrecisionGradient(e, image)) return;
         if (!EditingMask && TryBeginPrecisionSelection(e, image)) { SetBusy(busy); return; }
         if (HasPrecisionSelectionGesture || !TryCanvasPoint(e, image, out Point point)) return;
         if (!EditingMask && mode.SelectedIndex <= 0)
@@ -419,7 +435,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     private void PreviewMoved(object? sender, PointerEventArgs e)
     {
-        if (TryMovePrecisionSelection(e)) return;
+        if (TryMovePrecisionGradient(e) || TryMovePrecisionSelection(e)) return;
         if (!e.GetCurrentPoint(preview).Properties.IsLeftButtonPressed) return;
         if (ReferenceEquals(strokePointer, e.Pointer))
         {
@@ -691,15 +707,16 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     private async Task Transform(Action<HighDepthPng> operation)
     {
-        if (busy || HasActiveStroke || HasPrecisionSelectionGesture || EditingMask || project is not { Count: 1 } current) return;
+        if (busy || HasActiveStroke || HasPrecisionSelectionGesture || EditingMask || project is not { } current) return;
+        int index = activeLayer;
         SetBusy(true);
         try
         {
-            var result = await Task.Run(() => current.TransformSingleLayer(operation));
-            if (!closed)
+            var result = await Task.Run(() => current.TransformCanvas(operation));
+            if (!closed && ReferenceEquals(project, current))
             {
                 ResetPrecisionSelection();
-                CommitEdit(result, 0, "Transformed layer and mask without resampling.");
+                CommitEdit(result, index, "Transformed the canvas, layers, and masks without resampling.");
             }
         }
         catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
@@ -713,8 +730,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             status.Text = "Enter a black point below the white point and a valid gamma.";
             return Task.CompletedTask;
         }
-        return Edit(image => image.WithLevels((ushort)low, (ushort)high, (double)mid),
-            "Adjusted Levels in 16-bit sample space. Save a copy to keep the result.");
+        var selected = activeSelection;
+        return Edit(image => image.WithLevels((ushort)low, (ushort)high, (double)mid,
+            selected == null ? null : selected.GetCoverage), "Adjusted Levels in 16-bit sample space.", supportsSelection: true);
     }
 
     private async Task Edit(Func<HighDepthPng, HighDepthPng> operation, string message, bool supportsSelection = false)
@@ -785,7 +803,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
                 {
                     int sx = x * image.Width / width, sy = y * image.Height / height;
                     var p = previewLayers.Length == 1 && previewLayers[0].Visible && previewLayers[0].Opacity == ushort.MaxValue
-                        && (previewLayers[0].Mask == null || !previewLayers[0].MaskEnabled)
+                        && !previewLayers[0].Clipped && (previewLayers[0].Mask == null || !previewLayers[0].MaskEnabled)
                         ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
                     // Only the preview is converted. Its pixels cannot feed back into the image.
                     scanline[x] = ((p.A >> 8) << 24) | ((p.R >> 8) << 16) | ((p.G >> 8) << 8) | (p.B >> 8);
@@ -793,8 +811,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
                 Marshal.Copy(scanline, 0, IntPtr.Add(buffer.Address, y * buffer.RowBytes), width);
             }
         }
-        preview.Width = width;
-        preview.Height = height;
+        UpdatePrecisionViewportGeometry();
         preview.Source = next;
         bitmap?.Dispose();
         bitmap = next;
@@ -812,14 +829,14 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         bool hasMask = layer?.Mask != null;
         bool pixelControls = ready && !EditingMask;
         save.IsEnabled = saveProject.IsEnabled = layerAdd.IsEnabled = layerBlank.IsEnabled = ready;
-        applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = pixelControls && activeSelection == null;
+        applyLevels.IsEnabled = applyBlur.IsEnabled = blurRadius.IsEnabled = pixelControls;
         precisionPointAdjustments.IsEnabled = pixelControls;
-        horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = pixelControls && project?.Count == 1;
+        horizontal.IsEnabled = vertical.IsEnabled = rotate.IsEnabled = pixelControls;
         addMask.IsEnabled = ready && !hasMask;
         removeMask.IsEnabled = enableMask.IsEnabled = ready && hasMask;
         editMask.IsEnabled = ready && hasMask && layer is { MaskEnabled: true, Visible: true };
         maskValue.IsEnabled = ready && EditingMask;
-        layerChooser.IsEnabled = applyLayer.IsEnabled = layerVisible.IsEnabled = layerOpacity.IsEnabled = layerBlend.IsEnabled = ready;
+        layerChooser.IsEnabled = applyLayer.IsEnabled = layerVisible.IsEnabled = layerOpacity.IsEnabled = layerBlend.IsEnabled = clipToBelow.IsEnabled = ready;
         layerUp.IsEnabled = ready && activeLayer + 1 < project!.Count;
         layerDown.IsEnabled = ready && activeLayer > 0;
         layerRemove.IsEnabled = ready && project!.Count > 1;
@@ -831,6 +848,12 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         undo.IsEnabled = ready && undoHistory.Count > 0;
         redo.IsEnabled = ready && redoHistory.Count > 0;
         RefreshPrecisionSelectionTools();
+        RefreshPrecisionViewportTools();
+        if (gradientControls is { } gradient)
+        {
+            gradient.IsVisible = GradientModeActive && Png != null && !EditingMask;
+            gradient.IsEnabled = ready;
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -15,7 +15,7 @@ internal sealed class HighDepthProject
     public enum Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten }
     internal sealed record Layer(string Name, HighDepthPng Image, bool Visible = true,
         ushort Opacity = ushort.MaxValue, Blend Mode = Blend.Normal,
-        PrecisionTileRaster? Mask = null, bool MaskEnabled = true)
+        PrecisionTileRaster? Mask = null, bool MaskEnabled = true, bool Clipped = false)
     {
         internal bool HasEnabledMask => MaskEnabled && Mask != null;
     }
@@ -92,12 +92,25 @@ internal sealed class HighDepthProject
     {
         ArgumentNullException.ThrowIfNull(transform);
         if (Count != 1) throw new InvalidOperationException("Precision geometry requires a single layer.");
-        var layer = layers[0];
-        var image = layer.Image.Snapshot();
-        transform(image);
-        var mask = layer.Mask is { } original ? HighDepthPng.TransformMaskRaster(original, transform) : null;
-        CheckMask(mask, image.Width, image.Height);
-        return new HighDepthProject(new[] { layer with { Image = image, Mask = mask } }, LinearLight);
+        return TransformCanvas(transform);
+    }
+
+    internal HighDepthProject TransformCanvas(Action<HighDepthPng> transform)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
+        var transformed = new Layer[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            var layer = layers[i];
+            var image = layer.Image.Snapshot();
+            transform(image);
+            var mask = layer.Mask is { } original ? HighDepthPng.TransformMaskRaster(original, transform) : null;
+            CheckMask(mask, image.Width, image.Height);
+            if (i > 0 && (image.Width != transformed[0].Image.Width || image.Height != transformed[0].Image.Height))
+                throw new ArgumentException("A precision transform must produce the same canvas dimensions for every layer.", nameof(transform));
+            transformed[i] = layer with { Image = image, Mask = mask };
+        }
+        return new HighDepthProject(transformed, LinearLight);
     }
 
     internal HighDepthProject UpdateMask(int index, PrecisionTileRaster? mask, bool enabled = true)
@@ -107,6 +120,12 @@ internal sealed class HighDepthProject
         if (mask == null) enabled = true;
         return ReferenceEquals(mask, layer.Mask) && enabled == layer.MaskEnabled
             ? this : Update(index, layer with { Mask = mask, MaskEnabled = enabled });
+    }
+
+    internal HighDepthProject SetClipping(int index, bool clipped)
+    {
+        var layer = layers[index];
+        return layer.Clipped == clipped ? this : Update(index, layer with { Clipped = clipped });
     }
 
     internal Layer[] PreviewLayers(int activeIndex, HighDepthPng? overrideImage, PrecisionTileRaster? overrideMask = null)
@@ -164,7 +183,8 @@ internal sealed class HighDepthProject
 
     public sealed record LayerInfo(string Name, bool Visible, ushort Opacity, Blend Mode = Blend.Normal,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasMask = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MaskDisabled = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MaskDisabled = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Clipped = false);
     public sealed record Manifest(int Version, LayerInfo[] Layers, bool LinearLight = false);
 
     internal void Write(Stream destination)
@@ -172,9 +192,12 @@ internal sealed class HighDepthProject
         ArgumentNullException.ThrowIfNull(destination);
         using var capped = new CappedArchiveStream(destination);
         using var zip = new ZipArchive(capped, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = new Manifest(LinearLight || layers.Any(layer => layer.Mask != null) ? 2 : 1,
+        // Older readers don't understand clipping and must not flatten these layers
+        // as ordinary source-over. Version 3 deliberately fails closed in those readers.
+        int version = layers.Any(layer => layer.Clipped) ? 3 : LinearLight || layers.Any(layer => layer.Mask != null) ? 2 : 1;
+        var manifest = new Manifest(version,
             layers.Select(layer => new LayerInfo(layer.Name, layer.Visible, layer.Opacity, layer.Mode,
-                layer.Mask != null, layer.Mask != null && !layer.MaskEnabled)).ToArray(), LinearLight);
+                layer.Mask != null, layer.Mask != null && !layer.MaskEnabled, layer.Clipped)).ToArray(), LinearLight);
         using (var info = zip.CreateEntry(ManifestName).Open()) JsonSerializer.Serialize(info, manifest);
         for (int i = 0; i < Count; i++)
         {
@@ -208,10 +231,12 @@ internal sealed class HighDepthProject
             info = JsonSerializer.Deserialize<Manifest>(stream);
         }
         catch (JsonException error) { throw new InvalidDataException("Cannot read precision project manifest.", error); }
-        if (info is not { Version: 1 or 2, Layers.Length: >= 1 and <= MaxLayers } ||
+        if (info is not { Version: 1 or 2 or 3, Layers.Length: >= 1 and <= MaxLayers } ||
             info.Layers.Any(l => l == null || string.IsNullOrWhiteSpace(l.Name) || l.MaskDisabled && !l.HasMask))
             throw new InvalidDataException("Unsupported precision project layer manifest.");
 
+        if (info.Version < 3 && info.Layers.Any(l => l.Clipped))
+            throw new InvalidDataException("Precision layer clipping requires project version 3.");
         int masks = info.Layers.Count(l => l.HasMask);
         if ((info.Version == 1 && masks != 0) || info.Layers.Length + masks + 1 != archive.Entries.Count)
             throw new InvalidDataException("Unexpected precision mask entries.");
@@ -235,7 +260,7 @@ internal sealed class HighDepthProject
                     mask = HighDepthPng.ReadMaskRaster(maskStream, image.Width, image.Height);
                 }
                 result = result.Update(i, new Layer(layer.Name, image, layer.Visible, layer.Opacity, layer.Mode,
-                    mask, !layer.MaskDisabled));
+                    mask, !layer.MaskDisabled, layer.Clipped));
             }
             return result!.WithLinearLight(info.LinearLight);
         }

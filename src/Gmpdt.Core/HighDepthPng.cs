@@ -272,11 +272,13 @@ internal sealed partial class HighDepthPng
     }
 
     /// <summary>Returns an independent image; remaps unpremultiplied stored samples, not the preview.</summary>
-    internal HighDepthPng WithLevels(ushort black, ushort white, double gamma)
+    internal HighDepthPng WithLevels(ushort black, ushort white, double gamma, Func<int, int, ushort>? selection = null)
     {
         if (black >= white || !double.IsFinite(gamma) || gamma < 0.1 || gamma > 10)
             throw new ArgumentException("Levels require black below white and a gamma from 0.1 to 10.");
-        if (black == 0 && white == ushort.MaxValue && gamma == 1) return Snapshot();
+        if (black == 0 && white == ushort.MaxValue && gamma == 1) return selection == null ? Snapshot() : this;
+        var selected = selection == null ? null : CaptureEffectCoverage(selection);
+        if (selection != null && selected == null) return this;
 
         var lookup = new ushort[ushort.MaxValue + 1];
         int span = white - black;
@@ -284,6 +286,12 @@ internal sealed partial class HighDepthPng
             lookup[i] = (ushort)Math.Round(ushort.MaxValue * Math.Pow((double)(i - black) / span, 1 / gamma),
                 MidpointRounding.AwayFromZero);
         lookup.AsSpan(white).Fill(ushort.MaxValue);
+        if (selected != null)
+            return ApplyEffectCoverage(selected, (x, y) =>
+            {
+                var p = Pixel(x, y);
+                return (lookup[p.R], lookup[p.G], lookup[p.B], p.A);
+            }, blendAlpha: false);
 
         var metadata = CloneMetadata();
         // Resolve keyed transparency against the original colors. The tone curve can merge

@@ -11,7 +11,8 @@ internal sealed partial class HighDepthPng
     /// <summary>Original 16-bit opacity texture samples, tiled in document coordinates.</summary>
     internal sealed class PaintTexture
     {
-        private const int MaxTextureBytes = 2 * 1024 * 1024, MaxTextureSide = 256;
+        private const int MaxTextureBytes = 2 * 1024 * 1024;
+        internal const int MaxTextureSide = 256;
         private readonly ushort[] values;
 
         internal int Width { get; }
@@ -21,6 +22,16 @@ internal sealed partial class HighDepthPng
             (Width, Height, this.values) = (width, height, values);
 
         internal ushort Sample(int x, int y) => values[(y % Height) * Width + x % Width];
+
+        // The portable preset stores the exact coverage already decoded from
+        // its original grayscale texture. Never convert through RGBA display pixels.
+        internal static PaintTexture FromExactCoverage(int width, int height, ReadOnlySpan<ushort> coverage)
+        {
+            if (width is < 1 or > MaxTextureSide || height is < 1 or > MaxTextureSide ||
+                coverage.Length != width * height)
+                throw new ArgumentException("Invalid exact brush texture coverage.", nameof(coverage));
+            return new PaintTexture(width, height, coverage.ToArray());
+        }
 
         internal static PaintTexture ReadPng(Stream input)
         {

@@ -46,8 +46,8 @@ edit them. The layer limit is 12 and their total storage is bounded at about
 its raw samples, while the preview shows the visible stack. Blending defaults to stored sample space. Enable **Linear sRGB** to blend
 in linear light for sRGB-tagged or untagged artwork. Files with their own ICC
 profile, or with gamma/chromaticities but no sRGB tag, keep stored-space blending;
-GMPDT does not convert those encodings in this workspace. Mirror and rotation
-currently require one layer and transform its mask alongside the image.
+GMPDT does not convert those encodings in this workspace. Mirror and rotation transform the entire canvas, keeping all layers and
+masks aligned.
 
 ### Paint a nondestructive 16-bit mask
 
@@ -62,8 +62,8 @@ layer's color or alpha pixels.
 
 Save an editable mask in a .gmp16 project. Current GMPDT still reads
 old projects; masked and linear-light projects use a newer format that older
-builds do not open. When not editing the mask, single-layer mirror and rotate
-transform the image and mask together.
+builds do not open. Leave **Edit Mask** before mirroring or rotating. The operation
+transforms every layer and mask together and can be undone in one step.
 
 ### Make a selection and adjust exact samples
 
@@ -75,8 +75,8 @@ selection is a temporary editing aid rather than part of the saved project.
 
 **Adjust 16-bit…** offers Invert, Saturation, and Exposure. These work at
 16-bit depth and honor an active selection. They leave alpha unchanged.
-Levels and Gaussian Blur remain whole-layer operations; clear the selection
-before using them.
+Levels and Gaussian Blur also honor selections. Blur samples from the full
+neighborhood, but only writes where the selection allows it.
 
 ### Paint a soft or textured stroke at 16-bit precision
 
@@ -92,9 +92,30 @@ project file; hardness and texture are settings for this precision pane.
 The layer mask brush and ordinary 8-bit Brush Lab are separate.
 
 With a supported pen backend, the precision paint and eraser tools also use
-**Edit → Pen Pressure** for size, opacity, and sensitivity. Mouse input is
-unchanged; mask pressure, native Wayland and physical tablet behavior have
-not been verified for this mode.
+**Edit → Pen Pressure** for size, opacity, and sensitivity. Mouse input is unchanged and mask strokes do not use pressure.
+Native Wayland and physical tablet behavior remain unverified.
+
+### Use the precision viewport and gradients
+
+Use **Zoom %**, **Fit**, or Ctrl+wheel. Zoom and scroll change the display
+only; paint and inspection still address the original pixels. Each tab
+keeps its own viewport. At high zoom, the bounded preview is magnified,
+not used to generate image detail.
+
+Choose **Gradient**, enter start and end 16-bit RGB and alpha values, and
+drag between the stops. The drag guide is display-only. Releasing adds one
+selection-aware gradient edit, preserving the layer mask. Press Escape
+to cancel before release.
+
+**Clip to Layer Below** limits the selected layer to its base group's alpha.
+Consecutive clipped layers use the same nearest unclipped layer below.
+A hidden or missing base cannot reveal its clipped layers. Clipped .gmp16
+projects use a newer revision; current builds still read older unmasked
+projects.
+
+Use **Open Brush Preset…** and **Save Brush Preset…** to exchange exact width,
+opacity, hardness, and optional embedded texture in a bounded .gmp16brush
+file. Presets do not modify any document pixels or store external paths.
 
 A precision tab uses the main workspace and its File Save, Export, and Edit
 Undo/Redo commands. Its own drawing tools are available in the tab; ordinary

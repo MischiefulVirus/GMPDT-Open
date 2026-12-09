@@ -271,4 +271,37 @@ public sealed class PrecisionLayerMaskTests
         Assert.True(HighDepthProject.Read(old).LinearLight);
     }
 
+    [Fact]
+    public void WholeCanvasGeometryMovesEachPrecisionLayerAndMaskAsOneRevision()
+    {
+        var bottomStroke = new HighDepthPng.PaintStroke(HighDepthPng.Blank(9, 5),
+            (0x1234, 0x2345, 0x3456), 65535, 1, erase: false);
+        bottomStroke.DrawSegment(2.5, 1.5, 2.5, 1.5);
+        var topStroke = new HighDepthPng.PaintStroke(HighDepthPng.Blank(9, 5),
+            (0x1235, 0xABCD, 0x6789), 65535, 1, erase: false);
+        topStroke.DrawSegment(7.5, 3.5, 7.5, 3.5);
+        var mask = PrecisionTileRaster.Blank(9, 5, 1).Edit();
+        mask.Set(7, 3, 0, 0x2401);
+        var original = new HighDepthProject(bottomStroke.Image, "Bottom")
+            .Add(topStroke.Image, "Top")
+            .UpdateMask(1, mask.Freeze())
+            .WithLinearLight(true);
+        original = original.Update(1, original[1] with { Opacity = 0xEF34, Visible = false, Mode = HighDepthProject.Blend.Screen });
+
+        var turned = original.TransformCanvas(image => image.RotateClockwise());
+        Assert.Equal((5, 9), (turned.Width, turned.Height));
+        Assert.Equal(2, turned.Count);
+        Assert.Equal("Bottom", turned[0].Name);
+        Assert.Equal("Top", turned[1].Name);
+        Assert.True(turned.LinearLight);
+        Assert.False(turned[1].Visible);
+        Assert.Equal(0xEF34, turned[1].Opacity);
+        Assert.Equal(HighDepthProject.Blend.Screen, turned[1].Mode);
+        Assert.Equal(bottomStroke.Image.Pixel(2, 1), turned[0].Image.Pixel(3, 2));
+        Assert.Equal(topStroke.Image.Pixel(7, 3), turned[1].Image.Pixel(1, 7));
+        Assert.Equal(0x2401, turned[1].Mask!.Get(1, 7, 0));
+        Assert.Equal((9, 5), (original.Width, original.Height));
+        Assert.Equal(0x2401, original[1].Mask!.Get(7, 3, 0));
+    }
+
 }

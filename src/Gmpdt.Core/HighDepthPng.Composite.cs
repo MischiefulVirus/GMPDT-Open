@@ -48,8 +48,10 @@ internal sealed partial class HighDepthPng
 
     internal static HighDepthPng Composite(HighDepthProject.Layer[] layers, bool linearLight)
     {
-        var visible = layers.Where(layer => layer.Visible && layer.Opacity > 0).ToArray();
-        if (visible.Length == 1 && visible[0].Opacity == ushort.MaxValue && !visible[0].HasEnabledMask)
+        bool hasClipping = layers.Any(layer => layer.Clipped);
+        // Hidden layers still define where their clipping groups begin and end.
+        var visible = hasClipping ? layers : layers.Where(layer => layer.Visible && layer.Opacity > 0).ToArray();
+        if (!hasClipping && visible.Length == 1 && visible[0].Opacity == ushort.MaxValue && !visible[0].HasEnabledMask)
             return visible[0].Image;
         var first = layers[0].Image;
         bool gray = first.IsGrayscale;
@@ -76,43 +78,75 @@ internal sealed partial class HighDepthPng
         double alpha = 0, r = 0, g = 0, b = 0;
         (ushort R, ushort G, ushort B, ushort A) hidden = default;
         bool recorded = false;
-        foreach (var layer in layers)
+        for (int i = 0; i < layers.Length;)
         {
-            if (!layer.Visible || layer.Opacity == 0) continue;
-            var c = layer.Image.Pixel(x, y);
-            if (!recorded) { hidden = (c.R, c.G, c.B, 0); recorded = true; }
-            int sourceAlpha = c.A;
-            if (layer.HasEnabledMask && sourceAlpha != 0)
-            {
-                int coverage = ushort.MaxValue - layer.Mask!.Get(x, y, 0);
-                sourceAlpha = (int)(((long)sourceAlpha * coverage + 32767) / ushort.MaxValue);
-            }
-            double strength = (sourceAlpha / max) * (layer.Opacity / max);
-            if (strength <= 0) continue;
-            r = Combine(r, c.R);
-            g = Combine(g, c.G);
-            b = Combine(b, c.B);
+            var basis = layers[i++];
+            // A clip moved below every base is dormant rather than painted independently.
+            if (basis.Clipped) continue;
+            int first = i;
+            while (i < layers.Length && layers[i].Clipped) i++;
+            if (!basis.Visible || basis.Opacity == 0) continue;
 
-            double Combine(double backdrop, ushort incoming)
+            var c = basis.Image.Pixel(x, y);
+            if (!recorded) { hidden = (c.R, c.G, c.B, 0); recorded = true; }
+            double strength = SourceStrength(basis, c.A, x, y);
+            if (strength <= 0) continue;
+            double rr = Decode(c.R), gg = Decode(c.G), bb = Decode(c.B);
+
+            // Isolate the clipping group. Its members tint the straight group
+            // color but do not add any coverage, even over partially opaque bases.
+            for (int k = first; k < i; k++)
             {
-                double value = linearLight ? SrgbCurve.Linear[incoming] : incoming / max;
-                if (alpha <= 0 || layer.Mode == HighDepthProject.Blend.Normal)
-                    return value * strength + backdrop * (1 - strength);
-                double channel = backdrop / alpha;
-                double blended = layer.Mode switch
-                {
-                    HighDepthProject.Blend.Multiply => channel * value,
-                    HighDepthProject.Blend.Screen => 1 - (1 - channel) * (1 - value),
-                    HighDepthProject.Blend.Overlay => channel <= 0.5 ? 2 * channel * value : 1 - 2 * (1 - channel) * (1 - value),
-                    HighDepthProject.Blend.Darken => Math.Min(channel, value),
-                    HighDepthProject.Blend.Lighten => Math.Max(channel, value),
-                    _ => value,
-                };
-                return (value * (1 - alpha) + blended * alpha) * strength + backdrop * (1 - strength);
+                var clip = layers[k];
+                if (!clip.Visible || clip.Opacity == 0) continue;
+                var foreground = clip.Image.Pixel(x, y);
+                double amount = SourceStrength(clip, foreground.A, x, y);
+                if (amount <= 0) continue;
+                rr = Tint(rr, Decode(foreground.R), amount, clip.Mode);
+                gg = Tint(gg, Decode(foreground.G), amount, clip.Mode);
+                bb = Tint(bb, Decode(foreground.B), amount, clip.Mode);
             }
+
+            r = Combine(r, rr);
+            g = Combine(g, gg);
+            b = Combine(b, bb);
             alpha = strength + alpha * (1 - strength);
+
+            double Decode(ushort value) => linearLight ? SrgbCurve.Linear[value] : value / max;
+            double Combine(double backdrop, double incoming)
+            {
+                if (alpha <= 0 || basis.Mode == HighDepthProject.Blend.Normal)
+                    return incoming * strength + backdrop * (1 - strength);
+                double blended = BlendChannel(backdrop / alpha, incoming, basis.Mode);
+                return (incoming * (1 - alpha) + blended * alpha) * strength + backdrop * (1 - strength);
+            }
         }
         return alpha > 0 ? (SrgbCurve.End(r / alpha, linearLight), SrgbCurve.End(g / alpha, linearLight),
             SrgbCurve.End(b / alpha, linearLight), SrgbCurve.End(alpha, false)) : hidden;
     }
+
+    private static double SourceStrength(HighDepthProject.Layer layer, ushort alpha, int x, int y)
+    {
+        const double max = ushort.MaxValue;
+        int sourceAlpha = alpha;
+        if (layer.HasEnabledMask && sourceAlpha != 0)
+        {
+            int coverage = ushort.MaxValue - layer.Mask!.Get(x, y, 0);
+            sourceAlpha = (int)(((long)sourceAlpha * coverage + 32767) / ushort.MaxValue);
+        }
+        return (sourceAlpha / max) * (layer.Opacity / max);
+    }
+
+    private static double Tint(double backdrop, double foreground, double strength, HighDepthProject.Blend mode) =>
+        BlendChannel(backdrop, foreground, mode) * strength + backdrop * (1 - strength);
+
+    private static double BlendChannel(double backdrop, double foreground, HighDepthProject.Blend mode) => mode switch
+    {
+        HighDepthProject.Blend.Multiply => backdrop * foreground,
+        HighDepthProject.Blend.Screen => 1 - (1 - backdrop) * (1 - foreground),
+        HighDepthProject.Blend.Overlay => backdrop <= .5 ? 2 * backdrop * foreground : 1 - 2 * (1 - backdrop) * (1 - foreground),
+        HighDepthProject.Blend.Darken => Math.Min(backdrop, foreground),
+        HighDepthProject.Blend.Lighten => Math.Max(backdrop, foreground),
+        _ => foreground,
+    };
 }

@@ -64,11 +64,12 @@ internal sealed partial class HighDepthPngPane
     private Control CreatePrecisionSelectionSurface()
     {
         selectionOverlay = new PrecisionSelectionOverlay { IsHitTestVisible = false };
+        gradientGuide = new GradientGuide { IsHitTestVisible = false };
         return new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Children = { preview, selectionOverlay },
+            Children = { preview, selectionOverlay, gradientGuide },
         };
     }
 

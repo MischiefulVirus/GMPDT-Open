@@ -18,11 +18,25 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def call_bridge(bridge, pid, tool, args=None, optional=False):
-    result = subprocess.run(
-        [bridge, "--pid", str(pid), "call", tool, json.dumps(args or {})],
-        text=True, capture_output=True, timeout=15,
-    )
+def call_bridge(bridge, pid, tool, args=None, optional=False, timeout=15, expected_error=None):
+    try:
+        result = subprocess.run(
+            [bridge, "--pid", str(pid), "call", tool, json.dumps(args or {})],
+            encoding="utf-8", errors="replace", capture_output=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        if optional:
+            return None  # The pipe may exist before startup finishes on the UI thread.
+        raise
+    if expected_error is not None:
+        if result.returncode:
+            try:
+                reply = json.loads(result.stdout)
+            except json.JSONDecodeError:
+                reply = {}
+            if reply.get("ok") is False and expected_error in reply.get("error", ""):
+                return reply["error"]
+        raise RuntimeError(f"{tool} did not reject the precision target: {result.stderr.strip()} {result.stdout[:600]}")
     if optional and result.returncode:
         return None
     if result.returncode:
@@ -31,6 +45,31 @@ def call_bridge(bridge, pid, tool, args=None, optional=False):
     if not reply.get("ok"):
         raise RuntimeError(f"{tool} did not succeed")
     return reply["value"]
+
+
+def wait_for_precision(bridge, editor, expected, deadline_seconds=40):
+    deadline = time.monotonic() + deadline_seconds
+    last_state = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        if editor.poll() is not None:
+            raise RuntimeError(f"The packaged editor exited during startup (code {editor.returncode})")
+        state = call_bridge(bridge, editor.pid, "get_state", optional=True, timeout=min(3, remaining))
+        if state is not None:
+            last_state = state
+            actual = state.get("activePrecision")
+            if actual is not None:
+                if any(actual.get(key) != value for key, value in expected.items()):
+                    raise RuntimeError(f"Packaged editor returned unexpected precision state: {actual}")
+                tabs = state.get("tabs")
+                if ("layers" not in state or state["layers"] is not None or not isinstance(tabs, list)
+                        or len(tabs) > 1 or any(tab.get("active") or tab.get("path") for tab in tabs)):
+                    raise RuntimeError("Precision startup left an active raster or opened a rounded raster copy")
+                return
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(.25, remaining))
+    hint = "no MCP response" if last_state is None else "MCP responded but no precision tab became active"
+    raise RuntimeError(f"The packaged editor did not expose the masked 16-bit project: {hint}")
 
 
 def precision_fixture(path):
@@ -66,7 +105,7 @@ def smoke(staging, rid):
         data = base / "data"
         data.mkdir()
         env = dict(os.environ, XDG_CONFIG_HOME=str(settings), XDG_DATA_HOME=str(data),
-                   LOCALAPPDATA=str(settings), APPDATA=str(settings))
+                   XDG_STATE_HOME=str(data), LOCALAPPDATA=str(settings), APPDATA=str(settings))
         env.pop("GMPDT_BACKEND", None)
         fixture = base / "Precision smoke.gmp16"
         expected_precision = precision_fixture(fixture)
@@ -74,20 +113,9 @@ def smoke(staging, rid):
             editor = subprocess.Popen([app, "--enable-mcp", str(fixture)], cwd=staging, env=env,
                                       stdout=log, stderr=subprocess.STDOUT)
             try:
-                for attempt in range(20):
-                    if editor.poll() is not None:
-                        break
-                    state = call_bridge(bridge, editor.pid, "get_state", optional=True)
-                    if state and state.get("activePrecision") is not None:
-                        actual_precision = state["activePrecision"]
-                        if any(actual_precision.get(key) != value for key, value in expected_precision.items()):
-                            raise RuntimeError(f"Packaged editor returned unexpected precision state: {actual_precision}")
-                        break
-                    time.sleep(.25)
-                else:
-                    raise RuntimeError("The packaged editor never exposed the expected active masked 16-bit project over MCP")
-                if editor.poll() is not None:
-                    raise RuntimeError("The packaged editor exited before startup")
+                wait_for_precision(bridge, editor, expected_precision)
+                call_bridge(bridge, editor.pid, "sample_pixel", {"x": 0, "y": 0},
+                            expected_error="uses 16-bit precision")
                 call_bridge(bridge, editor.pid, "new_image",
                             {"width": 32, "height": 24, "transparent": True, "name": "release-smoke"})
                 call_bridge(bridge, editor.pid, "paint_stroke",
@@ -145,13 +173,32 @@ def main():
     if args.run_editor and os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Native package smoke runs only on the dedicated GitHub Actions runner")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if args.run_editor:
+        if os.environ.get("GITHUB_SHA") != sha:
+            raise RuntimeError("Checked-out commit does not match the Actions candidate SHA")
+        expected_os = "Windows" if args.rid == "win-x64" else "Linux"
+        if os.environ.get("RUNNER_OS") != expected_os:
+            raise RuntimeError(f"Cannot smoke-test a {args.rid} package on this Actions runner")
     if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
                                cwd=ROOT, text=True).strip():
         raise RuntimeError("Release candidates require a clean tracked source tree")
+    # SDK default source discovery can compile an untracked .cs or .axaml file
+    # that git archive will omit. The exact workflow only creates lockfiles and
+    # the two test result sets before assembly.
+    unexpected = subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z", "--", ".",
+         ":(exclude,glob)**/packages.candidate.lock.json",
+         ":(exclude,glob)artifacts/test-results/*.trx",
+         ":(exclude,glob)artifacts/portable-test-results/*.trx"], cwd=ROOT)
+    if unexpected:
+        first = unexpected.split(b"\0", 1)[0].decode("utf-8", errors="replace")
+        raise RuntimeError(f"Release candidate checkout contains an unexpected untracked file: {first}")
     if not args.notices.is_dir() or not any(p.is_file() for p in args.notices.rglob("*")):
         raise RuntimeError("Distribution-specific dependency notices are missing")
-    args.output.resolve().mkdir(parents=True, exist_ok=True)
     output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise RuntimeError("Release candidate output directory must be empty")
     stem = "GMPDT-" + args.rid
     with tempfile.TemporaryDirectory(prefix="gmpdt-candidate-") as tmp:
         staging = Path(tmp) / "GMPDT"
@@ -173,10 +220,8 @@ def main():
         shutil.copytree(args.notices, staging / "third-party-notices")
         shutil.copy2(ROOT / "Mcp/LICENSE", staging / "MCP-LICENSE.txt")
         shutil.copy2(ROOT / "PluginSdk/LICENSE", staging / "PLUGIN-SDK-LICENSE.txt")
-        (staging / "BUILD-INFO.txt").write_text(
-            f"Commit: {sha}\nRuntime: {args.rid}\nConfiguration: framework-dependent unified distribution\n",
-            encoding="utf-8",
-        )
+        build_info = f"Commit: {sha}\nRuntime: {args.rid}\nConfiguration: framework-dependent unified distribution\n"
+        (staging / "BUILD-INFO.txt").write_text(build_info, encoding="utf-8")
         if windows:
             archive = output / (stem + ".zip")
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
@@ -191,7 +236,14 @@ def main():
         unpacked = Path(tmp) / "extracted"
         shutil.unpack_archive(archive, unpacked)
         payload = unpacked / "GMPDT"
-        assert (payload / launcher.name).is_file() and (payload / "mcp/GMPDT.Mcp.dll").is_file()
+        packaged_bridge = payload / "mcp" / ("GMPDT.Mcp" + extension)
+        if not all(path.is_file() for path in (
+            payload / launcher.name, packaged_bridge, payload / "mcp/GMPDT.Mcp.dll",
+            payload / "BUILD-INFO.txt",
+        )):
+            raise RuntimeError("Extracted archive is missing the launcher, bridge or build provenance")
+        if (payload / "BUILD-INFO.txt").read_text(encoding="utf-8") != build_info:
+            raise RuntimeError("Extracted archive build provenance differs from the checked out commit/RID")
         if args.run_editor:
             smoke(payload, args.rid)
         source = output / "GMPDT-source.zip"
