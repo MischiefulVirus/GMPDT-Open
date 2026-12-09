@@ -172,6 +172,21 @@ def smoke(staging, rid, sha):
                         editor.wait(timeout=5)
 
 
+def check_windows_gui_launcher(path):
+    with path.open("rb") as app:
+        if app.read(2) != b"MZ":
+            raise RuntimeError("Windows launcher is not a PE executable")
+        app.seek(0x3C)
+        pe_offset, = struct.unpack("<I", app.read(4))
+        app.seek(pe_offset)
+        if app.read(4) != b"PE\0\0":
+            raise RuntimeError("Windows launcher PE header is invalid")
+        app.seek(pe_offset + 24 + 68)
+        subsystem, = struct.unpack("<H", app.read(2))
+        if subsystem != 2:  # IMAGE_SUBSYSTEM_WINDOWS_GUI
+            raise RuntimeError("Windows editor apphost opens an unwanted console window")
+
+
 def check_framework_dependent(staging, stem):
     config = json.loads((staging / f"{stem}.runtimeconfig.json").read_text())["runtimeOptions"]
     if config.get("includedFrameworks") or not (config.get("framework") or config.get("frameworks")):
@@ -301,6 +316,7 @@ def main():
         (staging / "BUILD-INFO.txt").write_text(build_info, encoding="utf-8")
         create_inventory(staging)
         if windows:
+            check_windows_gui_launcher(launcher)
             archive = output / (stem + ".zip")
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
                 for file in sorted(staging.rglob("*")):

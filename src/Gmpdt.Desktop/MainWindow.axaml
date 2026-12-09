@@ -244,6 +244,7 @@
       </MenuItem>
       <MenuItem Header="_Help">
         <MenuItem Header="Graphics Diagnostics…" Click="OnGraphicsDiagnostics" />
+        <MenuItem x:Name="UpdateCheckStatusMenu" Header="Updates: not checked" IsEnabled="False" />
         <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
         <MenuItem x:Name="CheckUpdatesAtStartupMenu" Header="Check for Updates at _Startup"
                   ToggleType="CheckBox" Click="OnCheckUpdatesAtStartup" />

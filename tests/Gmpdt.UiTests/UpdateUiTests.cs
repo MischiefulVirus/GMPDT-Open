@@ -36,6 +36,60 @@ public sealed class UpdateUiTests
     }
 
     [AvaloniaFact]
+    public async Task Startup_Check_Actually_Runs_While_Recovery_Dialog_Is_Open()
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var window = new MainWindow
+        {
+            ResolveInstalledUpdateBuild = () => new InstalledUpdateBuild(new string('a', 40), "linux-x64"),
+            FetchUpdateRelease = (_, _) =>
+            {
+                calls++;
+                signal.TrySetResult();
+                return Task.FromResult<UpdateRelease>(null);
+            }
+        };
+        var recovery = new Window { Title = "Recovery prompt", Width = 180, Height = 80 };
+        window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked = true;
+        try
+        {
+            window.Show();
+            _ = recovery.ShowDialog(window);
+            await signal.Task.WaitAsync(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
+            Assert.Equal(1, calls);
+            Assert.StartsWith("Updates: No newer release", window.FindControl<MenuItem>("UpdateCheckStatusMenu").Header as string);
+            Assert.Same(recovery, Assert.Single(window.OwnedWindows));
+        }
+        finally
+        {
+            recovery.Close();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Startup_Opt_Out_Does_Not_Call_The_Network()
+    {
+        int calls = 0;
+        var window = new MainWindow
+        {
+            ResolveInstalledUpdateBuild = () => new InstalledUpdateBuild(new string('a', 40), "linux-x64"),
+            FetchUpdateRelease = (_, _) => { calls++; return Task.FromResult<UpdateRelease>(null); },
+        };
+        window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked = false;
+        try
+        {
+            window.Show();
+            await Task.Delay(TimeSpan.FromMilliseconds(1200), TestContext.Current.CancellationToken);
+            Assert.Equal(0, calls);
+            Assert.Equal("Updates: Startup checks off", window.FindControl<MenuItem>("UpdateCheckStatusMenu").Header);
+            Assert.True(window.FindControl<MenuItem>("CheckForUpdatesMenu").IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void Manual_Check_Remains_Available_With_Startup_Off_And_Offers_Official_Download_On_Dev_Build()
     {
         var window = new MainWindow();

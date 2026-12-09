@@ -23,6 +23,10 @@ public sealed partial class MainWindow
     private readonly CancellationTokenSource updateUiLifetime = new();
     private bool updateStartupCheckScheduled;
     private bool updateUiBusy;
+    internal Func<InstalledUpdateBuild> ResolveInstalledUpdateBuild { get; set; } =
+        () => InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
+    internal Func<InstalledUpdateBuild, CancellationToken, Task<UpdateRelease>> FetchUpdateRelease { get; set; } =
+        (installed, token) => new UpdateFeed().CheckAsync(installed, token);
 
     private void InitializeUpdateUi()
     {
@@ -36,29 +40,52 @@ public sealed partial class MainWindow
     {
         if (updateStartupCheckScheduled) return;
         updateStartupCheckScheduled = true;
-        if (!ShouldCheckForUpdatesAtStartup()) return;
+        if (!StartupUpdatesEnabled())
+        {
+            if (!windowClosed) SetUpdateCheckStatus("Startup checks off");
+            return;
+        }
 
-        // Do not block the first frame or take focus while workspace recovery is open.
         try
         {
+            // A recovery or Save dialog can defer the offer, not the background check.
             await Task.Delay(TimeSpan.FromSeconds(1), updateUiLifetime.Token);
-            if (ShouldCheckForUpdatesAtStartup())
-                await CheckForUpdatesAsync(automatic: true);
+            if (StartupUpdatesEnabled()) await CheckForUpdatesAsync(automatic: true);
         }
         catch (OperationCanceledException) when (updateUiLifetime.IsCancellationRequested) { }
     }
 
-    private bool ShouldCheckForUpdatesAtStartup() =>
+    private bool StartupUpdatesEnabled() =>
         !windowClosed && Program.PortableUpdateOutcome != "failed" &&
         Environment.GetEnvironmentVariable("GMPDT_DISABLE_UPDATE_CHECKS") != "1" &&
-        this.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked &&
-        !tabDialogOpen && !OwnedWindows.Any();
+        this.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked;
+
+    private void SetUpdateCheckStatus(string status, bool showInStatusBar = false)
+    {
+        this.FindControl<MenuItem>("UpdateCheckStatusMenu").Header = $"Updates: {status}";
+        if (showInStatusBar) this.FindControl<TextBlock>("StatusLeft").Text = $"Updates: {status}";
+    }
+
+    private async Task<bool> CanShowStartupOfferAsync()
+    {
+        // Keep the checked result visible if the user stays in a modal a long time.
+        for (int i = 0; i < 120 && StartupUpdatesEnabled(); i++)
+        {
+            if (!tabDialogOpen && !OwnedWindows.Any()) return true;
+            await Task.Delay(TimeSpan.FromMilliseconds(250), updateUiLifetime.Token);
+        }
+        return false;
+    }
 
     private async void OnCheckUpdatesAtStartup(object sender, RoutedEventArgs e)
     {
         var item = (MenuItem)sender;
         bool desired = item.IsChecked;
-        try { UpdateStartupPreference.Save(UpdateStartupPreference.SettingsPath, desired); }
+        try
+        {
+            UpdateStartupPreference.Save(UpdateStartupPreference.SettingsPath, desired);
+            SetUpdateCheckStatus(desired ? "Startup checks on" : "Startup checks off");
+        }
         catch (Exception error) when (IsExpectedUpdateFailure(error))
         {
             item.IsChecked = !desired;
@@ -79,9 +106,10 @@ public sealed partial class MainWindow
         bool installing = false;
         try
         {
-            var installed = InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
+            var installed = ResolveInstalledUpdateBuild();
             if (installed == null)
             {
+                SetUpdateCheckStatus("Not a portable release");
                 if (!automatic)
                     await ShowUpdateMessageAsync("GMPDT updates",
                         "This build isn’t an official portable package. You can download the current release from GitHub.",
@@ -89,20 +117,22 @@ public sealed partial class MainWindow
                 return;
             }
 
-            var feed = new UpdateFeed();
+            SetUpdateCheckStatus("Checking…", showInStatusBar: automatic);
             release = automatic
-                ? await feed.CheckAsync(installed, updateUiLifetime.Token)
+                ? await FetchUpdateRelease(installed, updateUiLifetime.Token)
                 : await RunUpdateOperationAsync<UpdateRelease>("Checking for updates",
-                    "Looking for a newer official GMPDT release…", (_, token) => feed.CheckAsync(installed, token));
-            if (windowClosed) return;
-            if (automatic && !ShouldCheckForUpdatesAtStartup()) return;
+                    "Looking for a newer official GMPDT release…", (_, token) => FetchUpdateRelease(installed, token));
+            if (windowClosed || (automatic && !StartupUpdatesEnabled())) return;
             if (release == null)
             {
+                SetUpdateCheckStatus($"No newer release ({DateTime.Now:t})", showInStatusBar: automatic);
                 if (!automatic)
                     await Dialogs.Info(this, "GMPDT updates", $"No newer update is available for this build ({installed.Tag}).");
                 return;
             }
 
+            SetUpdateCheckStatus($"{release.Tag} available", showInStatusBar: automatic);
+            if (automatic && !await CanShowStartupOfferAsync()) return;
             if (!await CreateUpdateOfferDialog(installed, release, CanInstallPortableUpdate).ShowDialog<bool>(this))
                 return;
 
@@ -115,10 +145,15 @@ public sealed partial class MainWindow
             if (!await ShowRestartForUpdateAsync()) return;
             await TryInstallStagedUpdateAsync(installed, release, staged);
         }
-        catch (UpdateOperationCanceledException) { }
+        catch (UpdateOperationCanceledException)
+        {
+            if (!windowClosed) SetUpdateCheckStatus(release is null ? "Check canceled" : $"{release.Tag} available");
+        }
         catch (OperationCanceledException) when (updateUiLifetime.IsCancellationRequested) { }
         catch (Exception error) when (IsExpectedUpdateFailure(error))
         {
+            if (!windowClosed && (!automatic || StartupUpdatesEnabled()))
+                SetUpdateCheckStatus(installing ? "Install not completed" : "Couldn’t check", showInStatusBar: automatic);
             if (!windowClosed && (!automatic || installing))
             {
                 string message = error is PortableUpdatePreflightException preflight
