@@ -31,9 +31,8 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// F4 Layer Properties, matching the WinForms dialog contract: blend changes preview
-        /// on the composited canvas and layer row; name, visibility and opacity are assigned
-        /// only on OK. The preview never writes history or the dirty flag.
+        /// Layer Properties previews blend and opacity on the canvas and layer row.
+        /// Name and visibility are assigned only on OK. Preview changes never write history.
         /// </summary>
         private async Task ShowLayerPropertiesCore()
         {
@@ -79,6 +78,20 @@ namespace PaintClone
                 ClipValueToMinMax = true,
             };
             AutomationProperties.SetName(opacity, "Layer opacity");
+            var opacitySlider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                SmallChange = 1,
+                LargeChange = 10,
+                Value = (double)shownOpacity,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetName(opacitySlider, "Layer opacity slider");
+            var opacityControls = new Grid { ColumnDefinitions = new ColumnDefinitions("*,100"), ColumnSpacing = 8 };
+            Grid.SetColumn(opacity, 1);
+            opacityControls.Children.Add(opacitySlider);
+            opacityControls.Children.Add(opacity);
             var blend = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(blend, "Layer blend mode");
             OptionPreview.ApplyBlend(blend);
@@ -102,7 +115,7 @@ namespace PaintClone
             }
             AddField(0, "Name", name);
             AddField(1, "", visible);
-            AddField(2, "Layer opacity (%)", opacity);
+            AddField(2, "Layer opacity (%)", opacityControls);
             AddField(3, "Blend mode", blend);
 
             var ok = new Button
@@ -129,14 +142,39 @@ namespace PaintClone
             panel.Children.Add(buttons);
             window.Content = panel;
 
+            // The formatted number represents the exact original until it actually changes.
+            float ReadOpacity() => opacity.Value is { } percent && percent != shownOpacity
+                ? (float)(percent / 100m) : originalOpacity;
+
             bool accepted = false, closed = false, syncing = true;
-            blend.SelectionChanged += (_, _) =>
+            void RefreshPreview()
             {
-                if (syncing || closed || blend.SelectedIndex < 0 || !StillValid()) return;
-                layer.Blend = (BlendMode)blend.SelectedIndex;
+                if (syncing || closed || !StillValid()) return;
+                var nextBlend = blend.SelectedIndex >= 0 ? (BlendMode)blend.SelectedIndex : originalBlend;
+                float nextOpacity = ReadOpacity();
+                if (nextBlend == layer.Blend && nextOpacity == layer.Opacity) return;
+                layer.Blend = nextBlend;
+                layer.Opacity = nextOpacity;
                 document.InvalidateComposite();
                 view.Refresh();
                 RebuildLayerList();
+            }
+            blend.SelectionChanged += (_, _) => RefreshPreview();
+            opacity.ValueChanged += (_, _) =>
+            {
+                if (syncing || closed || !StillValid() || opacity.Value is not { } percent) return;
+                syncing = true;
+                try { opacitySlider.Value = (double)percent; }
+                finally { syncing = false; }
+                RefreshPreview();
+            };
+            opacitySlider.ValueChanged += (_, _) =>
+            {
+                if (syncing || closed || !StillValid()) return;
+                syncing = true;
+                try { opacity.Value = Math.Round((decimal)opacitySlider.Value, 2); }
+                finally { syncing = false; }
+                RefreshPreview();
             };
             ok.Click += (_, _) => { accepted = true; window.Close(); };
             cancel.Click += (_, _) => window.Close();
@@ -165,11 +203,9 @@ namespace PaintClone
             {
                 string nextName = name.Text ?? layer.Name;
                 bool nextVisible = visible.IsChecked == true;
-                decimal enteredOpacity = opacity.Value ?? shownOpacity;
-                // Display formatting must not round an existing opacity simply by opening the dialog.
-                float nextOpacity = enteredOpacity == shownOpacity ? originalOpacity : (float)(enteredOpacity / 100m);
+                float nextOpacity = ReadOpacity();
                 var nextBlend = blend.SelectedIndex >= 0 ? (BlendMode)blend.SelectedIndex : originalBlend;
-                // layer.Blend can contain the live preview, so compare to its pre-dialog value.
+                // Compare previewed properties to their pre-dialog values.
                 if (nextName == layer.Name && nextVisible == layer.Visible &&
                     nextOpacity == originalOpacity && nextBlend == originalBlend) return;
 
@@ -182,8 +218,9 @@ namespace PaintClone
             }
 
             // Cancelled, or the document/layer/history changed while the dialog was open:
-            // never leave the live blend preview behind.
+            // never leave the live preview behind.
             layer.Blend = originalBlend;
+            layer.Opacity = originalOpacity;
             if (!windowClosed && documents.Contains(tab) && ReferenceEquals(tab.Document, document))
             {
                 document.InvalidateComposite();

@@ -105,7 +105,7 @@ public class LayerPropertiesTests
     }
 
     [AvaloniaFact]
-    public void Cancel_Restores_Blend_And_Drops_Pending_Name_Visibility_And_Opacity_Edits()
+    public void Cancel_Restores_Previewed_Blend_And_Opacity_And_Drops_Pending_Name_And_Visibility()
     {
         using var session = new Session();
         var window = session.Window;
@@ -131,10 +131,12 @@ public class LayerPropertiesTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.False(baseline.SequenceEqual(Px.Get(document.Composite())));
-        // Only blend previews live; the other three fields stay unassigned until OK.
         Assert.Equal("Paint", layer.Name);
-        Assert.Equal(1f, layer.Opacity);
+        Assert.Equal(0.3f, layer.Opacity);
         Assert.True(layer.Visible);
+        Assert.Equal(30d, dialog.GetVisualDescendants().OfType<Slider>().Single().Value);
+        Assert.Equal(baselineHistory, document.HI);
+        Assert.False(document.Dirty);
 
         DialogButton(dialog, "Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         PumpUntil(window, () => !window.OwnedWindows.Contains(dialog));
@@ -147,6 +149,42 @@ public class LayerPropertiesTests
         Assert.True(document.Active.Visible);
         Assert.Equal(BlendMode.Normal, document.Active.Blend);
         Assert.Contains("Normal", LayerRowProperties(window)[0]);
+    }
+
+    [AvaloniaFact]
+    public void Opacity_Slider_Live_Previews_The_Canvas_And_Ok_Adds_One_Undo()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var view = session.View;
+        var document = session.Document;
+        PrepareDocument(document);
+        using var baseline = Capture(window);
+        int baselinePixel = FramePixel(baseline, view, window, 400, 300);
+        int before = document.HI;
+
+        var dialog = OpenLayerProperties(session);
+        var slider = dialog.GetVisualDescendants().OfType<Slider>().Single();
+        var number = dialog.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        slider.Value = 75;
+        using (var preview = Capture(window))
+            Assert.NotEqual(baselinePixel, FramePixel(preview, view, window, 400, 300));
+        Assert.Equal(0.75f, document.Active.Opacity);
+        Assert.Contains("75%", LayerRowProperties(window)[0]);
+        slider.Value = 25.5;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(25.5m, number.Value);
+        Assert.Equal(0.255f, document.Active.Opacity);
+        Assert.Equal(before, document.HI);
+        Assert.False(document.Dirty);
+
+        DialogButton(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpUntil(window, () => document.HI == before + 1 && !window.OwnedWindows.Contains(dialog));
+        Assert.Equal(0.255f, document.Active.Opacity);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(before, document.HI);
+        Assert.Equal(1f, document.Active.Opacity);
     }
 
     [AvaloniaFact]
