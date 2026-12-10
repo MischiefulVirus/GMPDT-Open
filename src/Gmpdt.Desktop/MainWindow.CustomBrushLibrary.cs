@@ -307,6 +307,7 @@ namespace PaintClone
                 customBrushPresetsLoaded = false;
                 customBrushPresets.Clear();
                 brushCatalog = null;
+                brushFavorites = null;
             }
         }
 

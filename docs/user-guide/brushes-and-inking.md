@@ -60,6 +60,13 @@ reference; **Color Picker** can sample its color.
 | Soft shadows that build up gradually | **Soft Airbrush** on a separate layer |
 | A crisp single-pixel correction | **Pencil**, not Paintbrush |
 
+Use **Find a brush** in the Brushes pane to search built-in and custom
+presets across collections. Search by name or by the descriptions of the
+Anime / VN presets. Press **Enter** to select the first match and **Esc**
+to return to your collection. Click the star next to the search field to
+save the active preset, then choose **Favorites** in the collection dropdown
+to reach it again. Favorites are saved on this computer.
+
 In the Colors pane, open **Palette → Full-size palettes**. Each preset fills
 one 48-swatch page. Try **Portrait Studio** for skin and shadow ramps,
 **Terrain Atlas** for backgrounds, or **Night Signal** for dark neutrals and
