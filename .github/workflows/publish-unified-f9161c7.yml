@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Publish verified unified-f9161c7
+on:
+  push:
+    branches: [release-unified-f9161c7]
+    paths: [.github/workflows/publish-unified-f9161c7.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-unified-f9161c7
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    if: github.repository == 'lowonopsec/GMPDT-Open' && github.ref == 'refs/heads/release-unified-f9161c7'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: lowonopsec/GMPDT-Open
+      RELEASE_SHA: f9161c7f06d5b3b1bc4441943d342738cf37c93d
+      RELEASE_TAG: unified-f9161c7
+      CANDIDATE_RUN: '48437550734'
+    steps:
+      - name: Verify and publish the exact tested candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh run view "$CANDIDATE_RUN" --json headSha,conclusion,jobs | jq -e --arg sha "$RELEASE_SHA" '.headSha==$sha and .conclusion=="success" and (.jobs | length==2 and all(.conclusion=="success"))'
+          work=$(mktemp -d)
+          cd "$work"
+          mkdir win-x64 linux-x64 assets
+          gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-win-x64-$RELEASE_SHA" --dir win-x64
+          gh run download "$CANDIDATE_RUN" --name "gmpdt-candidate-linux-x64-$RELEASE_SHA" --dir linux-x64
+          gh api "$base/git/trees/$RELEASE_SHA?recursive=1" > git-tree.json
+          python3 - <<'PY'
+          import hashlib, json, os, tarfile, zipfile
+          from pathlib import Path
+          sha=os.environ['RELEASE_SHA']
+          assets=Path('assets')
+          def digest(path):
+              with path.open('rb') as handle: return hashlib.file_digest(handle,'sha256').hexdigest()
+          for rid,ext in [('linux-x64','.tar.gz'),('win-x64','.zip')]:
+              folder=Path(rid)
+              binary='GMPDT-'+rid+ext
+              sums='GMPDT-'+rid+'-SHA256SUMS.txt'
+              source='GMPDT-source.zip'
+              assert sorted(x.name for x in folder.iterdir())==sorted([binary,sums,source])
+              checksums={key:value for value,key in (row.split('  ') for row in (folder/sums).read_text().splitlines())}
+              assert checksums=={p:digest(folder/p) for p in [binary,source]}
+              with zipfile.ZipFile(folder/source) as z:
+                  assert z.comment.decode()==sha
+              expected=f'Commit: {sha}\nRuntime: {rid}\nConfiguration: framework-dependent unified distribution\n'
+              if rid=='win-x64':
+                  with zipfile.ZipFile(folder/binary) as z:
+                      assert z.read('GMPDT/BUILD-INFO.txt').decode().splitlines()==expected.splitlines()
+                      assert 'GMPDT/GMPDT.exe' in z.namelist()
+                      assert 'GMPDT/mcp/GMPDT.Mcp.exe' in z.namelist()
+              else:
+                  with tarfile.open(folder/binary,'r:gz') as t:
+                      assert t.extractfile('GMPDT/BUILD-INFO.txt').read().decode().splitlines()==expected.splitlines()
+                      assert t.getmember('GMPDT/GMPDT').mode & 0o111
+                      assert t.getmember('GMPDT/mcp/GMPDT.Mcp').mode & 0o111
+              (folder/binary).rename(assets/binary)
+              if rid=='linux-x64':
+                  (folder/source).rename(assets/source)
+          # The Linux source is canonical. Verify every member against Git
+          # rather than sharing Git-for-Windows checkout newline conversions.
+          tree=json.loads(Path('git-tree.json').read_text())
+          assert tree['truncated'] is False
+          blobs={entry['path']:entry['sha'] for entry in tree['tree'] if entry['type']=='blob'}
+          with zipfile.ZipFile(assets/'GMPDT-source.zip') as z:
+              members={n.removeprefix('GMPDT-source/'):n for n in z.namelist() if not n.endswith('/')}
+              assert all(n.startswith('GMPDT-source/') for n in members.values())
+              assert members.keys()==blobs.keys(), 'Source file inventory differs from Git'
+              for path,member in members.items():
+                  data=z.read(member)
+                  header=f'blob {len(data)}'.encode()+bytes([0])
+                  assert hashlib.sha1(header+data).hexdigest()==blobs[path], f'Source blob differs from Git: {path}'
+          (assets/'SHA256SUMS.txt').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(assets.iterdir())),encoding='ascii')
+          PY
+          (cd assets; sha256sum --check SHA256SUMS.txt)
+          cat > release-notes.md <<'NOTES'
+          # GMPDT Unified: Settings, themes, and a brush crash fix
+
+          - **Settings:** One window for appearance, shortcuts, pen pressure, graphics diagnostics, updates, recovery, plugins, and local automation.
+          - **Themes:** Ten new MIT-sourced presets, including Nord, Dracula, Tokyo Night Storm, and Catppuccin. The seven original palettes keep their colors and now use just their English names.
+          - **Brush stability:** Releasing the pointer after history replaces the active canvas no longer draws into the discarded bitmap.
+          - **Menus:** Studio and common editor commands now have icons. Existing checkmarks, shortcuts, and effect artwork stay in place.
+
+          ## Downloads
+
+          On the previous release, choose **Help → Check for Updates**. In this release, app updates live under **Settings → Updates**. For a manual install, extract to a fresh folder rather than overwriting the old copy.
+
+          - **Windows x64:** extract `GMPDT-win-x64.zip`, then run `GMPDT.exe`.
+          - **Linux x64:** extract `GMPDT-linux-x64.tar.gz`, then run `./GMPDT`. If .NET is installed in your home directory, set `DOTNET_ROOT="$HOME/.dotnet"`.
+          - Both need **.NET 10 Runtime 10.0.15 or newer**. Matching source and SHA-256 checksums are included.
+
+          [Illustrated user guide](https://github.com/lowonopsec/GMPDT-Open/blob/unified-f9161c7/docs/user-guide/README.md) · [Theme credits](https://github.com/lowonopsec/GMPDT-Open/blob/unified-f9161c7/docs/THEME-NOTICES.md) · [Changes since the last release](https://github.com/lowonopsec/GMPDT-Open/compare/unified-39433d1...unified-f9161c7)
+          NOTES
+          release_title='GMPDT Unified — Settings, Themes, and Brush Fix'
+          lookup() {
+            gh api --paginate "$base/releases?per_page=100" |
+              jq -cs --arg tag "$RELEASE_TAG" --arg title "$release_title" '[.[][] | select(.tag_name==$tag or (.draft and .name==$title and ((.body//"") | contains("/blob/"+$tag+"/docs/user-guide/README.md"))))] | if length>1 then error("Duplicate matching release; refusing to publish") else .[0] end'
+          }
+          release=$(lookup)
+          if [ "$release" = null ]; then
+            release=$(gh api -X POST "$base/releases" -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" -f name="$release_title" -F draft=true -F prerelease=false -F body=@release-notes.md)
+          fi
+          jq -e --arg n "$release_title" '.draft==true and .name==$n and (.id|type=="number")' <<< "$release"
+          release_id=$(jq -r .id <<< "$release")
+          canonical=$(gh api -X PATCH "$base/releases/$release_id" -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" -F draft=true)
+          jq -c '{id,tag_name,draft,target_commitish}' <<< "$canonical"
+          jq -e --arg tag "$RELEASE_TAG" '.draft==true and .tag_name==$tag' <<< "$canonical"
+          upload=$(jq -r '.upload_url | split("{")[0]' <<< "$canonical")
+          test "$upload" = "https://uploads.github.com/$base/releases/$release_id/assets"
+          url="$base/releases/$release_id/assets"
+          for file in assets/*; do
+            name=$(basename "$file")
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            existing=$(gh api "$url" | jq -c --arg name "$name" 'map(select(.name==$name)) | .[0]')
+            if [ "$existing" = null ]; then
+              printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
+                curl --silent --show-error --fail-with-body --connect-timeout 15 --max-time 120 -H @- -H 'Content-Type: application/octet-stream' --data-binary "@$file" "$upload?name=$name" |
+                jq -e --arg n "$name" '.name==$n and .state=="uploaded"'
+            else
+              jq -e --arg d "sha256:$digest" '.state=="uploaded" and .digest==$d' <<< "$existing"
+            fi
+          done
+          (cd assets; sha256sum *) | jq -Rn '[inputs | split("  ") | {name:.[1], digest:("sha256:"+.[0])}] | sort_by(.name)' > expected-assets.json
+          for try in 1 2 3 4 5; do
+            gh api "$url" | jq '[.[] | select(.state=="uploaded") | {name,digest}] | sort_by(.name)' > actual-assets.json
+            cmp -s expected-assets.json actual-assets.json && break
+            sleep 3
+          done
+          cmp expected-assets.json actual-assets.json
+          test "$(gh api "$base/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          if ! existing_ref=$(gh api "$base/git/ref/tags/$RELEASE_TAG" --jq .object.sha); then
+            existing_ref=$(gh api -X POST "$base/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_SHA" --jq .object.sha)
+          fi
+          test "$existing_ref" = "$RELEASE_SHA"
+          gh api -X PATCH "$base/releases/$release_id" -f tag_name="$RELEASE_TAG" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
+          gh api "$base/releases/latest" | jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft==false and (.assets|length)==4'
+          test "$(gh api "$base/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$RELEASE_SHA"
