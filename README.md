@@ -4,8 +4,8 @@
 A desktop raster editor for Windows and Linux.</p>
 
 <p align="center">
-  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip">Download for Windows</a> ·
-  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz">Download for Linux</a> ·
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe">Download for Windows</a> ·
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64-with-runtime.tar.gz">Download for Linux</a> ·
   <a href="#downloads">Setup</a> ·
   <a href="docs/user-guide/README.md">Illustrated guide</a>
 </p>
@@ -65,48 +65,42 @@ interface. See [graphics setup and diagnostics](docs/UI-RENDERER.md).
 
 ### Linux (x86_64)
 
-1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) **10.0.15 or later**.
-   You don't need the SDK. Run `dotnet --list-runtimes` to check for `Microsoft.NETCore.App 10.0.x`.
-2. Download [`GMPDT-linux-x64.tar.gz`](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz),
-   then extract and launch it from the folder where you saved the download:
-
-   ```sh
-   tar -xzf GMPDT-linux-x64.tar.gz
-   cd GMPDT
-   ./GMPDT
-   ```
-
-   Or run these commands in a new folder to download and launch directly:
-
-   ```sh
-   curl -fLO https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz
-   tar -xzf GMPDT-linux-x64.tar.gz
-   cd GMPDT
-   ./GMPDT
-   ```
-
-3. If you installed .NET under `~/.dotnet` and the launcher can't find it, use
-   `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT` from the extracted folder.
-
-The default launcher chooses the normal desktop backend. To opt into native Wayland from
-a Wayland session, run `env GMPDT_BACKEND=wayland ./GMPDT`. If you also installed .NET
-in your home directory (for example, on CachyOS), set both in the same command:
+Download [GMPDT for Linux with .NET included](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64-with-runtime.tar.gz).
+Extract it into a new folder and run the top-level launcher:
 
 ```sh
-env DOTNET_ROOT="$HOME/.dotnet" GMPDT_BACKEND=wayland ./GMPDT
+tar -xzf GMPDT-linux-x64-with-runtime.tar.gz
+cd GMPDT
+./GMPDT
 ```
 
+No separate .NET installation is needed. You still need a glibc-based Linux
+desktop with its usual graphics and font libraries. From a Wayland session,
+run `env GMPDT_BACKEND=wayland ./GMPDT` to opt into native Wayland.
 To start with local MCP enabled, run `./GMPDT --enable-mcp`.
 
 ### Windows (x64)
 
-Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
-10.0.15 or later, fully extract [`GMPDT-win-x64.zip`](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip),
-and run `GMPDT.exe`.
+Download the [GMPDT installer for Windows](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe),
+run it, then open **GMPDT** from Start. No admin rights or separate .NET setup
+are required. To skip the installer, [download the portable ZIP with .NET
+included](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64-with-runtime.zip),
+extract all files to a new folder, and run the top-level `GMPDT.exe`.
+See the [Windows code signing policy](docs/WINDOWS-SIGNING.md).
 
-Both archives bundle the MCP bridge in `mcp/`. See
-[supported formats and packaging](docs/AVALONIA-PACKAGING.md) and the
-[Windows code signing policy](docs/WINDOWS-SIGNING.md). Runtime-included test builds and setup are described in [offline distribution](docs/OFFLINE-DISTRIBUTION.md).
+### Smaller downloads if .NET is already installed
+
+Choose the [Windows ZIP](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip)
+or [Linux tarball](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz).
+These require [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+10.0.15 or newer, not the SDK. If you installed .NET in `~/.dotnet` on Linux,
+launch from the extracted folder with `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT`.
+Add `GMPDT_BACKEND=wayland` to the same command if you want native Wayland.
+
+See [packaging and formats](docs/AVALONIA-PACKAGING.md) and the
+[runtime-included layout and MCP setup](docs/OFFLINE-DISTRIBUTION.md).
+If a direct download isn’t attached to the latest release, check the
+[release’s Assets list](https://github.com/lowonopsec/GMPDT-Open/releases/latest).
 
 ### Updates
 
@@ -116,10 +110,13 @@ The startup check does not download or install an update. When one is available,
 choose **Download Update**, then **Restart and Install** when the download has
 been verified. Save open work before restarting. The updater downloads only the
 official portable package for your platform and checks its SHA-256 checksum.
+For a runtime-included install, this updates the editor but not its private
+.NET runtime. To refresh that runtime, use a newly released runtime-included
+package. [Runtime update details](docs/OFFLINE-DISTRIBUTION.md#runtime-included-downloads)
 
 If your build does not have the updater yet, or its installation folder is
-protected or contains extra files, download the portable archive above and
-extract it into a new folder. Keep artwork outside the app folder; your normal
+protected or contains extra files, download the package you prefer above and
+use a new folder. Keep artwork outside the app folder; your normal
 user settings and projects outside that folder are not replaced by an update.
 
 See [launch and update troubleshooting](docs/LAUNCH-AND-UPDATES.md) if Windows opens a terminal, startup checking is silent, or Linux cannot find .NET.
@@ -131,10 +128,10 @@ Those are separate from the unified application and the original source remains 
 ## Connect an MCP client
 
 1. Start GMPDT and enable **Settings → Automation → Enable local MCP control**.
-2. Configure your client to launch the packaged bridge (`mcp/GMPDT.Mcp.exe` on Windows or `mcp/GMPDT.Mcp` on Linux) by absolute path. Pass the editor's explicit PID with `--pid`.
+2. For the smaller downloads, use the full path of `mcp/GMPDT.Mcp.exe` (Windows) or `mcp/GMPDT.Mcp` (Linux). For runtime-included installs, use the [bundled .NET launcher and bridge path](docs/OFFLINE-DISTRIBUTION.md#runtime-included-downloads). Pass the editor's explicit PID with `--pid`.
 3. Call `get_state` before editing. Start with a scratch image and export to an explicit local path.
 
-For Qoder IDE, open **Settings → MCP → My Servers → Add** and use the following configuration. Open a project and use Agent mode. [Qoder MCP documentation](https://docs.qoder.com/user-guide/chat/model-context-protocol)
+For Qoder IDE, open **Settings → MCP → My Servers → Add**. This example uses the smaller Windows ZIP. If you installed the runtime-included edition, use its launcher and DLL paths from step 2 instead. Open a project and use Agent mode. [Qoder MCP documentation](https://docs.qoder.com/user-guide/chat/model-context-protocol)
 
 ```json
 {
