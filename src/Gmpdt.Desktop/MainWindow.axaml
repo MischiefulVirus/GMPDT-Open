@@ -206,6 +206,7 @@
           <MenuItem Header="_Edit Adjustment Layer…" Click="OnEditAdjustmentLayer" />
           <MenuItem Header="Edit _Text Layer…" Click="OnEditTextLayer" />
           <MenuItem Header="Edit _Vector Layer…" Click="OnEditVectorLayer" />
+          <MenuItem Header="Add Editable _Ink Layer" Click="OnNewVectorInkLayer" />
           <MenuItem Header="_Set Editable Effect on Layer…" Click="OnSetEditableLayerEffect" />
           <MenuItem Header="_Remove Editable Layer Effect" Click="OnRemoveEditableLayerEffect" />
           <MenuItem Header="Toggle _Clip to Layer Below" Click="OnToggleClipping" />
@@ -336,9 +337,14 @@
                   ToolTip.Tip="Decrease brush size ([)" AutomationProperties.Name="Decrease brush size" />
           <Button x:Name="BrushSizeIncrease" Classes="workspaceAction" Width="22" Content="+" Click="OnIncreaseBrushSize"
                   ToolTip.Tip="Increase brush size (])" AutomationProperties.Name="Increase brush size" />
+          <ToggleButton x:Name="VectorInkBrush" Content="Editable ink" Classes="brushOption"
+                        ToolTip.Tip="Draw centerlines you can resize or trim later" AutomationProperties.Name="Editable ink" />
+          <ToggleButton x:Name="VectorInkWidthPicker" IsVisible="False" Content="Set ink width" Classes="brushOption"
+                        Click="OnVectorInkWidthPicker" ToolTip.Tip="Click a stroke to apply the brush size shown here"
+                        AutomationProperties.Name="Set ink stroke width" />
           <CheckBox x:Name="EraseAllLayers" Content="All layers" IsVisible="False" Margin="6,0,0,0"
                     AutomationProperties.Name="Erase across visible layers"
-                    ToolTip.Tip="Erase across visible, unlocked pixel layers. Does not erase masks, editable text, shapes, comic panels, or adjustments." />
+                    ToolTip.Tip="Erase across visible, unlocked pixel layers. Does not erase masks, editable text, shapes, ink, comic panels, or adjustments." />
         </StackPanel>
         <StackPanel x:Name="RetouchOptions" IsVisible="False" Orientation="Horizontal" Spacing="4">
           <TextBlock Text="Strength %" VerticalAlignment="Center" />

@@ -59,6 +59,7 @@
     <Compile Include="../../SelectionMask.cs" Link="Linked/SelectionMask.cs" />
     <Compile Include="../../StudioEffects.cs" Link="Linked/StudioEffects.cs" />
     <Compile Include="../../TextLayerData.cs" Link="Linked/TextLayerData.cs" />
+    <Compile Include="../../VectorInkLayerData.cs" Link="Linked/VectorInkLayerData.cs" />
     <Compile Include="../../TimelapseFrames.cs" Link="Linked/TimelapseFrames.cs" />
   </ItemGroup>
 

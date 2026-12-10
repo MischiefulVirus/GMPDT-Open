@@ -177,8 +177,9 @@ namespace PaintClone
                             throw new InvalidOperationException("This offset would cut off an editable comic panel border.");
                         settings = settings with { ComicPanels = translated };
                     }
-                    var bitmap = Px.Make(document.W, document.H);
+                    var bitmap = settings.VectorInk?.Render(document.W, document.H) ?? Px.Make(document.W, document.H);
                     prepared.Add((layer, bitmap, settings, mask));
+                    if (settings.VectorInk != null) continue;
                     using var graphics = SD.Graphics.FromImage(bitmap);
                     graphics.CompositingMode = SD2D.CompositingMode.SourceCopy;
                     graphics.DrawImageUnscaled(layer.Bmp, dx, dy);
@@ -215,6 +216,9 @@ namespace PaintClone
         {
             var text = settings.Text;
             if (text != null) settings = settings with { Text = text with { X = text.X + dx, Y = text.Y + dy } };
+            if (settings.VectorInk is { } ink)
+                settings = settings with { VectorInk = ink.Offset(dx, dy) ??
+                    throw new InvalidOperationException("The editable ink offset is out of range.") };
             var shape = settings.Shape;
             if (shape == null) return settings;
 

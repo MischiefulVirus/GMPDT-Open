@@ -280,7 +280,7 @@ namespace PaintClone
             foreach (var layer in Layers)
             {
                 layer.Dirty = true;
-                if (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null) layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null };
+                if (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null) layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null, VectorInk = null };
             }
             InvalidateComposite();
         }
@@ -569,7 +569,7 @@ namespace PaintClone
                 if (l.Ink != null)
                 {
                     // Editable text/shape/adjustment explicitly replaces a raster ink layer.
-                    if (l.Settings.Text != null || l.Settings.Shape != null || l.Settings.Adjustment != null || l.Settings.ComicPanels != null)
+                    if (l.Settings.Text != null || l.Settings.Shape != null || l.Settings.Adjustment != null || l.Settings.ComicPanels != null || l.Settings.VectorInk != null)
                     {
                         l.Ink = null;
                         l.Dirty = true;
@@ -621,8 +621,8 @@ namespace PaintClone
                         Px.Set(layer.Bmp, result);
                     }
                 }
-                if (!keepText && (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null))
-                    layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null };
+                if (!keepText && (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null))
+                    layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null, VectorInk = null };
                 layer.Dirty = true;
             }
             var discarded = new List<Snapshot>();
@@ -881,7 +881,7 @@ namespace PaintClone
             top.Bmp.Dispose();
             Layers[Cur - 1] = new Layer(bmp, bottom.Name)
             {
-                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, LayerEffect = null }
+                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, VectorInk = null, LayerEffect = null }
             };
             Layers.RemoveAt(Cur);
             Cur--;

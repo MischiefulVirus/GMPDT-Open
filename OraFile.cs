@@ -195,7 +195,7 @@ namespace PaintClone
         {
             // Other ORA editors can still read the ordinary RGBA projections.
             if (x != 0 || y != 0 || layer.Settings.Text != null || layer.Settings.Shape != null ||
-                layer.Settings.Adjustment != null || layer.Settings.ComicPanels != null) return;
+                layer.Settings.Adjustment != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null) return;
             var path = (string)element.Attribute(EditorNamespace + "ink");
             if (string.IsNullOrEmpty(path)) return;
             var entry = archive.GetEntry(path);
@@ -301,6 +301,9 @@ namespace PaintClone
                                 // Keep the flattened layer if optional editable metadata is malformed.
                                 if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
                                     l.Settings = l.Settings with { ComicPanels = null };
+                                if (l.Settings.VectorInk is { } ink && (x != 0 || y != 0 || !ink.IsValid() ||
+                                    l.Settings.Text != null || l.Settings.Shape != null || l.Settings.ComicPanels != null ||
+                                    l.Settings.Adjustment != null)) l.Settings = l.Settings with { VectorInk = null };
                                 if (l.Settings.Adjustment is { } adjustment &&
                                     !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
                                 if (l.Settings.LayerEffect is { } layerEffect &&
