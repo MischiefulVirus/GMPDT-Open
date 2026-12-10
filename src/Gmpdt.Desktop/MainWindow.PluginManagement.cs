@@ -29,10 +29,10 @@ namespace PaintClone
         internal const string PluginDetectHint =
             "Detect scans the plugins folder. Apply enables checked packages immediately.";
         internal const string PluginEnableConsent =
-            "Enable code from this package? Only enable plugins you trust. " +
-            "Plugins run with your account permissions.";
+            "Trust and run this version of the plugin? Its code runs inside GMPDT with your account permissions. " +
+            "Any changed package needs new approval. Disabling it prevents future loads; restart to end this session.";
         internal const string PluginInstallConsentFormat =
-            "Install and enable {0} ({1})? Plugins run with your account permissions.";
+            "Install {0} ({1}) without enabling it? Review it in Manage Plugins before granting code your account permissions.";
 
         /// <summary>
         /// Raised after <see cref="RefreshPlugins"/> reloads the trusted catalog. The root
@@ -224,10 +224,8 @@ namespace PaintClone
                 PluginHost.InstallFolder(folder, manifest);
                 RefreshPlugins();
 
-                var package = PluginHost.Packages.FirstOrDefault(p => p.Manifest?.Id == manifest.Id);
-                if (package?.Status != "Loaded")
-                    await Dialogs.Info(owner ?? this, "Plugin installed",
-                        package?.Status ?? "Open Manage Plugins for details.");
+                await Dialogs.Info(owner ?? this, "Plugin installed",
+                    "Installed, not enabled. Open Manage Plugins to review and enable this package.");
             }
             catch (Exception error)
             {
@@ -373,7 +371,7 @@ namespace PaintClone
                     bool isChecked;
                     if (canToggle && id != null)
                         isChecked = staged != null && staged.TryGetValue(id, out bool pending)
-                            ? pending
+                            ? pending && package.ReviewDigest != null
                             : enabled.Contains(id);
                     else
                         isChecked = package.Enabled;
@@ -421,11 +419,26 @@ namespace PaintClone
                     Revert();
                     return;
                 }
-                if (newValue && !oldValue &&
-                    !await Dialogs.Confirm(window, "Enable plugin", PluginEnableConsent))
+                if (newValue && !oldValue)
                 {
-                    Revert();
-                    return;
+                    var reviewed = packages[index];
+                    try
+                    {
+                        string digest = PluginHost.Review(reviewed);
+                        if (!await Dialogs.Confirm(window, "Enable plugin", PluginEnableConsent +
+                            Environment.NewLine + reviewed.Manifest.Name + " " + reviewed.Manifest.Version + " (" + reviewed.Manifest.Id + ")"))
+                        {
+                            Revert();
+                            return;
+                        }
+                        reviewed.ReviewDigest = digest;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+                    {
+                        Revert();
+                        await Dialogs.Info(window, "Could not review plugin", error.Message);
+                        return;
+                    }
                 }
                 previous[index] = newValue;
                 UpdateApplyState();
@@ -492,7 +505,7 @@ namespace PaintClone
                     context.RefreshCatalog();
                     window.Close();
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
                 {
                     await Dialogs.Info(window, "Could not save plugin settings", error.Message);
                 }
@@ -501,7 +514,7 @@ namespace PaintClone
                     .Where(CanToggle).Where(i => packages[i].Manifest != null)
                     .Select(i => packages[i].Manifest.Id);
                 IEnumerable<string> CheckedIds() => Enumerable.Range(0, packages.Length)
-                    .Where(CanToggle).Where(i => packages[i].Manifest != null && rows[i].IsChecked == true)
+                    .Where(CanToggle).Where(i => packages[i].Manifest != null && previous[i] && rows[i].IsChecked == true)
                     .Select(i => packages[i].Manifest.Id);
             };
 

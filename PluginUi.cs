@@ -17,13 +17,12 @@ namespace PaintClone
             try
             {
                 var manifest = PluginHost.InspectFolder(folder);
-                if (MessageBox.Show(this, $"Install and enable {manifest.Name} ({manifest.Id})? Plugins run with your account permissions.",
+                if (MessageBox.Show(this, $"Install {manifest.Name} ({manifest.Id}) without enabling it? Review it in Manage Plugins before granting code your account permissions.",
                     "Install GMPDT plugin", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
                 RefreshPlugins();
                 PluginHost.InstallFolder(folder, manifest);
                 RefreshPlugins();
-                var package = PluginHost.Packages.FirstOrDefault(p => p.Manifest?.Id == manifest.Id);
-                if (package?.Status != "Loaded") ShowInfo("Plugin installed", package?.Status ?? "Open Manage Plugins for details.");
+                ShowInfo("Plugin installed", "Installed, not enabled. Open Manage Plugins to review and enable this package.");
             }
             catch (Exception error) { ShowInfo("Could not install plugin", error.Message); }
         }
@@ -97,10 +96,24 @@ namespace PaintClone
             {
                 if (populating) return;
                 if (!CanToggle(args.Index)) args.NewValue = args.CurrentValue;
-                else if (args.NewValue == CheckState.Checked && MessageBox.Show(this,
-                    "Enable code from this package? Only enable plugins you trust. Plugins run with your Windows account permissions.",
-                    "Enable plugin", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
-                    args.NewValue = args.CurrentValue;
+                else if (args.NewValue == CheckState.Checked)
+                {
+                    var reviewed = packages[args.Index];
+                    try
+                    {
+                        string digest = PluginHost.Review(reviewed);
+                        if (MessageBox.Show(this, $"Trust and run {reviewed.Manifest.Name} {reviewed.Manifest.Version} ({reviewed.Manifest.Id})? " +
+                            "Plugins run with your Windows account permissions. Changed packages need new approval. Restart after disabling a plugin.",
+                            "Enable plugin", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK)
+                            reviewed.ReviewDigest = digest;
+                        else args.NewValue = args.CurrentValue;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+                    {
+                        args.NewValue = args.CurrentValue;
+                        ShowInfo("Could not review plugin", error.Message);
+                    }
+                }
             };
             list.SelectedIndexChanged += (_, _) =>
             {
@@ -156,7 +169,7 @@ namespace PaintClone
                     var package = packages[i];
                     list.Items.Add(package.Manifest?.Name ?? Path.GetFileName(package.Folder));
                     if (CanToggle(i) ? (staged != null && staged.TryGetValue(package.Manifest.Id, out bool pending)
-                        ? pending : enabled.Contains(package.Manifest.Id)) : package.Enabled)
+                        ? pending && package.ReviewDigest != null : enabled.Contains(package.Manifest.Id)) : package.Enabled)
                         list.SetItemChecked(i, true);
                 }
                 if (packages.Length > 0) list.SelectedIndex = 0;
@@ -185,7 +198,7 @@ namespace PaintClone
                         list.CheckedIndices.Cast<int>().Where(CanToggle).Select(i => packages[i].Manifest.Id));
                     RefreshPlugins();
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
                 {
                     args.Cancel = true;
                     MessageBox.Show(dialog, error.Message, "Could not save plugin settings", MessageBoxButtons.OK, MessageBoxIcon.Error);

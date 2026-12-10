@@ -1537,7 +1537,7 @@ The script publishes a framework-dependent Release package and prints:
 
 ### Development launch
 
-Use a separate editor instance with an isolated plugin root:
+In the archived WinForms editor, use a separate development instance with an isolated plugin root:
 
 ```powershell
 $editor = 'C:\path\to\GMPDT.exe'
@@ -1546,11 +1546,11 @@ $root = Join-Path $PWD '.plugins'
 & $editor --enable-mcp --plugins-dir "$root" --enable-plugin example.starter
 ```
 
-A custom `--plugins-dir` loads only IDs explicitly enabled on the command line. Repeat `--enable-plugin` to test multiple packages.
+These two developer overrides are WinForms-only. A session grant covers the initial local build. After rebuilding, restart with the same explicit command. In the unified Windows/Linux app use **Manage Plugins** and review the changed package instead.
 
 Launch with `--no-plugins` to bypass startup plugins during recovery.
 
-After rebuilding, use:
+To inspect changed packages, use:
 
 ```text
 Settings → Plugins → Manage Plugins… → Detect Plugins
@@ -1560,26 +1560,22 @@ Close the editor before replacing a native dependency if Windows keeps it open.
 
 ### Regular installation
 
-Copy the entire package folder under:
-
-```text
-%LOCALAPPDATA%\PaintClone\Plugins
-```
+Use **Manage Plugins… → Open Plugins Folder** to find the running account's plugin catalog on Windows or Linux. Copy the whole package into one direct child of that folder. The Windows path is `%LOCALAPPDATA%\PaintClone\Plugins`.
 
 Then:
 
 1. Open **Settings → Plugins → Manage Plugins…**
 2. Click **Detect Plugins**
-3. Check the package
+3. Review the package, check its box, and confirm the code-execution warning
 4. Click **Apply**
 
-The package appears under Effects immediately. A checked package ID remains trusted across restarts and updates.
+Successfully loaded effects appear under **Effects**. Approval covers these exact package contents across restarts, not every future version with the same ID. After an update or migration from ID-only approvals, review and enable the package again.
 
-You can also drop a package folder onto the canvas, confirm the trust warning, and GMPDT will copy, enable, and list it. Packages with an already installed ID are left in place rather than overwritten.
+Installing through the plugin folder picker (or package-folder drop where supported) copies and lists the package but leaves it disabled. Approve it separately in **Manage Plugins**. A package with an already installed ID is not overwritten.
 
 ### Plugin security
 
-Plugins are executable C# code running with your Windows account permissions.
+Plugins run inside the editor with your account permissions on both Windows and Linux. Content approvals are not signatures or a sandbox. Disabling a plugin stops future loads; close and restart the app to end the current session.
 
 - Review source and dependencies before enabling a package.
 - Treat AI-generated plugins as untrusted until inspected.
@@ -1691,7 +1687,7 @@ Use `get_preview` for visual checks and `sample_pixel` for exact color assertion
 | Startup palette | `%LOCALAPPDATA%\PaintClone\startup-palette.json` |
 | Imported palette library | `%LOCALAPPDATA%\PaintClone\Palettes` |
 | Plugins | `%LOCALAPPDATA%\PaintClone\Plugins` |
-| Enabled plugin IDs | `%LOCALAPPDATA%\PaintClone\Plugins\enabled.json` |
+| Exact-version plugin approvals | `%LOCALAPPDATA%\PaintClone\Plugins\enabled.json` |
 
 ---
 
@@ -1707,8 +1703,8 @@ GMPDT.exe [--enable-mcp] [--no-plugins] [--plugins-dir <folder>] [--enable-plugi
 | --- | --- |
 | `--enable-mcp` | Enable the local automation pipe for this launch |
 | `--no-plugins` | Disable startup plugin enablement |
-| `--plugins-dir <folder>` | Use an alternate plugin catalog root |
-| `--enable-plugin <id>` | Enable a specific package in the session; repeatable |
+| `--plugins-dir <folder>` | Archived WinForms editor only: use an alternate plugin catalog root |
+| `--enable-plugin <id>` | Archived WinForms editor only: explicitly trust one local build for the session; repeatable |
 | `image paths...` | Open one or more images at startup |
 
 Flags are case-insensitive. Unrecognized arguments are treated as image paths.

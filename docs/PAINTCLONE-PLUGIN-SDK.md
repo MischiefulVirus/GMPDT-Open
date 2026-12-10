@@ -10,7 +10,15 @@ Extract `GMPDT.PluginStarter.zip` next to the editor or into a development folde
 .\Build-Plugin.ps1
 ```
 
-The script prints the package folder and its plugin ID. Use the paths printed by the script and the folder containing your installed GMPDT executables to start a separate development instance:
+The script prints the package folder and plugin ID. In the **unified Windows/Linux editor**, open **Settings → Plugins → Manage Plugins… → Open Plugins Folder** to find your catalog. On Windows this is `%LOCALAPPDATA%\PaintClone\Plugins`; on Linux the button shows the location for the running account. Keep the whole published package together.
+
+1. Use **Settings → Plugins → Install Plugin Folder…** if available, or copy the package into a direct child of the displayed catalog and click **Detect Plugins**. Installing/detecting a package does **not** run it.
+2. Confirm you trust the author, source and dependencies. In **Manage Plugins…**, check the package, read the code-execution warning, then click **Apply**. Look under **Effects → Example Plugin** for the starter's tint and checkerboard. The manager reports loading or rendering errors.
+3. Rebuilt, updated or otherwise changed packages need fresh consent, even if their ID and version text stayed the same. **Detect Plugins**, review the new contents, check the package and **Apply** again. Older saved ID-only approvals are not carried forward. Removing a checked package prevents future loads; restart GMPDT to end the current session of previously loaded code. Launch with `--no-plugins` to bypass discovery and execution during recovery.
+
+A .NET plugin runs **inside GMPDT with the current user's permissions**. The approval records a fingerprint of that exact package; it neither verifies the author nor sandboxes trusted code. Do not enable untrusted downloads. The MCP bridge may run installed effects but cannot install or authorize plugin packages.
+
+Developers testing the **archived WinForms editor** can explicitly opt into a separate local package at launch:
 
 ```powershell
 $editor = 'C:\path\to\GMPDT.exe'
@@ -18,9 +26,7 @@ $root = Join-Path $PWD '.plugins'
 & $editor --enable-mcp --plugins-dir "$root" --enable-plugin example.starter
 ```
 
-Choose **Effects → Example Plugin → Color → Example Tint** or **Effects → Example Plugin → Render → Example Checkerboard**. After rebuilding, use **Settings → Plugins → Manage Plugins… → Detect Plugins** to reload the managed DLLs and refresh the menu. If Windows holds a native dependency open, close the editor before replacing that native file. A separate `--plugins-dir` loads only IDs explicitly enabled on that command line. Pass `--enable-plugin` more than once to test several packages. Launch with `--no-plugins` to bypass startup plugins during recovery.
-
-For regular use, copy the entire package folder under `%LOCALAPPDATA%\PaintClone\Plugins`. Open **Settings → Plugins → Manage Plugins…**, click **Detect Plugins**, check the package, and click **Apply**. The package appears in its own category under **Effects** immediately. The manager shows load and render errors. A checked package ID is trusted across restarts, including after updates. A plugin is executable C# code with your Windows account permissions. Review AI-generated source and dependencies before enabling it. The MCP bridge has read and editing tools for installed effects and has no tool to install or enable DLL packages.
+These developer overrides are not implemented by the unified editor. In WinForms a session opt-in covers the current build only; after rebuilding, restart with the same explicit command to test the new build. Use normal **Manage Plugins** approval for the unified editor.
 
 ## Package layout
 

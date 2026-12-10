@@ -11,6 +11,13 @@ namespace PaintClone
 {
     public sealed class App : Application
     {
+        internal static void RestoreStartupPlugins(string[] args)
+        {
+            // Recovery must be decided before any user plugin can be loaded.
+            bool disabled = args?.Contains("--no-plugins", StringComparer.OrdinalIgnoreCase) == true;
+            PluginHost.Load(null, disabled, null);
+        }
+
         public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
         public override void OnFrameworkInitializationCompleted()
@@ -18,7 +25,7 @@ namespace PaintClone
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 // Only real desktop startup restores the per-user trusted plugin catalog.
-                PluginHost.Refresh();
+                RestoreStartupPlugins(desktop.Args);
                 var window = new MainWindow();
                 desktop.MainWindow = window;
                 if (desktop.Args?.Contains("--enable-mcp", StringComparer.OrdinalIgnoreCase) == true)

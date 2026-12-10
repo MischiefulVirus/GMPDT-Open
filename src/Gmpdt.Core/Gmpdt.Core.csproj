@@ -58,6 +58,7 @@
     <Compile Include="../../PaletteFiles.cs" Link="Linked/PaletteFiles.cs" />
     <Compile Include="../../PaletteLibrary.cs" Link="Linked/PaletteLibrary.cs" />
     <Compile Include="../../PlatformPaths.cs" Link="Linked/PlatformPaths.cs" />
+    <Compile Include="../../PluginTrust.cs" Link="Linked/PluginTrust.cs" />
     <Compile Include="../../PluginHost.cs" Link="Linked/PluginHost.cs" />
     <Compile Include="../../SelectionMask.cs" Link="Linked/SelectionMask.cs" />
     <Compile Include="../../StudioEffects.cs" Link="Linked/StudioEffects.cs" />

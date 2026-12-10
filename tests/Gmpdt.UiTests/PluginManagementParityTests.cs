@@ -328,7 +328,7 @@ public class PluginManagementParityTests
             var task = session.Window.InstallPluginFolderAsync(package);
             var consent = PumpForDialog(session.Window, "Install GMPDT plugin");
             var text = DialogText(consent);
-            Assert.Contains("Install and enable", text);
+            Assert.Contains("without enabling", text);
             Assert.Contains("permissions", text.ToLowerInvariant());
             Click(consent, "OK");
 
@@ -432,6 +432,7 @@ public class PluginManagementParityTests
             ["description"] = description,
         };
         File.WriteAllText(Path.Combine(directory, "plugin.json"), JsonSerializer.Serialize(manifest));
+        File.WriteAllBytes(Path.Combine(directory, assembly), Array.Empty<byte>()); // Inert data; no plugin code.
     }
 
     private static void WriteRaw(string root, string folder, string json)

@@ -11,7 +11,7 @@ using PaintClone.PluginSdk;
 
 namespace PaintClone
 {
-    internal static class PluginHost
+    internal static partial class PluginHost
     {
         public const int ApiVersion = 1;
         static readonly Regex PluginId = new(@"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$", RegexOptions.CultureInvariant);
@@ -26,7 +26,7 @@ namespace PaintClone
         public static IReadOnlyList<Package> Packages { get; private set; } = Array.Empty<Package>();
         static string launchPath;
         static bool launchDisabled;
-        static IReadOnlySet<string> launchEnabled;
+        static Dictionary<string, string> launchPins = new(StringComparer.Ordinal);
         public static IEnumerable<Effect> Effects => Packages.SelectMany(p => p.Effects);
         static string Preferences => Path.Combine(Root, "enabled.json");
 
@@ -49,6 +49,7 @@ namespace PaintClone
             public string Status = "Disabled";
             public Effect[] Effects = Array.Empty<Effect>();
             internal AssemblyLoadContext Context;
+            internal string ReviewDigest;
             string renderError;
             public string RenderError { get => Volatile.Read(ref renderError); set => Volatile.Write(ref renderError, value); }
 
@@ -57,18 +58,40 @@ namespace PaintClone
 
         public static void Load(string path, bool noPlugins, IReadOnlySet<string> sessionEnabled)
         {
-            launchPath = path;
+            Start(path ?? UserRoot, path == null && !noPlugins, noPlugins, sessionEnabled);
+        }
+
+        // A custom startup path never reads another catalog's approvals. The named root is
+        // explicit so the production preference path can also be exercised in temp fixtures.
+        internal static void Start(string root, bool preferences, bool noPlugins, IReadOnlySet<string> sessionEnabled)
+        {
+            launchPath = Path.GetFullPath(root);
             launchDisabled = noPlugins;
-            launchEnabled = sessionEnabled;
+            UsePreferences = preferences && !noPlugins;
+            launchPins.Clear();
+            Discover(sessionEnabled, preserveReview: false);
+        }
+
+        private static void Discover(IReadOnlySet<string> explicitSession, bool preserveReview)
+        {
             var previous = Packages;
-            Root = path == null ? UserRoot : Path.GetFullPath(path);
-            UsePreferences = path == null && !noPlugins;
-            var enabled = new HashSet<string>(sessionEnabled, StringComparer.Ordinal);
+            Root = launchPath ?? UserRoot;
             var packages = new List<Package>();
+            var pins = new Dictionary<string, string>(StringComparer.Ordinal);
             CatalogError = null;
+            if (launchDisabled)
+            {
+                Packages = packages.AsReadOnly();
+                foreach (var old in previous) old.Context?.Unload();
+                return;
+            }
             try
             {
-                if (UsePreferences) enabled.UnionWith(ReadEnabled());
+                if (UsePreferences)
+                {
+                    pins = ReadPins(out bool legacy);
+                    if (legacy) CatalogError = "Legacy ID-only approvals are inactive. Review and enable each trusted plugin again.";
+                }
             }
             catch (Exception error)
             {
@@ -81,6 +104,7 @@ namespace PaintClone
                     RequireUnlinkedDirectory(Root);
                     foreach (var folder in Directory.EnumerateDirectories(Root).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                     {
+                        if (Path.GetFileName(folder).StartsWith(".install-", StringComparison.OrdinalIgnoreCase)) continue;
                         string manifest = Path.Combine(folder, "plugin.json");
                         var package = new Package(folder);
                         try
@@ -89,7 +113,6 @@ namespace PaintClone
                             if (!File.Exists(manifest)) continue;
                             package.Manifest = ReadJson<Manifest>(manifest);
                             Validate(package.Manifest);
-                            package.Enabled = !noPlugins && enabled.Contains(package.Manifest.Id);
                         }
                         catch (Exception error)
                         {
@@ -116,13 +139,25 @@ namespace PaintClone
                     continue;
                 }
                 var entry = group.First();
-                if (entry.Enabled) LoadPackage(entry);
+                bool explicitGrant = explicitSession?.Contains(group.Key) == true;
+                string pin = launchPins.GetValueOrDefault(group.Key) ?? pins.GetValueOrDefault(group.Key);
+                if (explicitGrant || pin != null)
+                {
+                    LoadPackage(entry, explicitGrant ? null : pin);
+                    if (explicitGrant && entry.ReviewDigest != null) launchPins[group.Key] = entry.ReviewDigest;
+                }
+                else if (preserveReview &&
+                    previous.FirstOrDefault(p => p.Folder == entry.Folder && p.Manifest == entry.Manifest)?.ReviewDigest is { } staged)
+                {
+                    try { if (Review(entry) == staged) entry.ReviewDigest = staged; }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { }
+                }
             }
             Packages = packages.AsReadOnly();
             foreach (var package in previous) package.Context?.Unload();
         }
 
-        public static void Refresh() => Load(launchPath, launchDisabled, launchEnabled ?? new HashSet<string>());
+        public static void Refresh() => Discover(null, preserveReview: true);
 
         internal static Manifest InspectFolder(string folder)
         {
@@ -153,40 +188,12 @@ namespace PaintClone
             {
                 PluginPackageIntake.CopyTree(folder, staging);
                 if (InspectFolder(staging) != manifest) throw new InvalidDataException("The package changed while copying.");
+                // Installing is not consent to execute. Reinstalling an absent package
+                // must not revive a stale approval, even when the bytes are identical.
+                SaveEnabled(new[] { manifest.Id }, Array.Empty<string>());
                 Directory.Move(staging, destination);
-                SaveEnabled(new[] { manifest.Id }, new[] { manifest.Id });
             }
             finally { PluginPackageIntake.CleanupStaging(Root, staging); }
-        }
-
-        public static HashSet<string> ReadEnabled()
-        {
-            var result = new HashSet<string>(StringComparer.Ordinal);
-            if (!Directory.Exists(Root)) return result;
-            RequireUnlinkedDirectory(Root);
-            if (File.Exists(Preferences))
-                result.UnionWith((ReadJson<string[]>(Preferences) ?? Array.Empty<string>())
-                    .Where(id => id != null && id.Length <= 96 && PluginId.IsMatch(id)));
-            return result;
-        }
-
-        public static void SaveEnabled(IEnumerable<string> displayedIds, IEnumerable<string> checkedIds)
-        {
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            try { ids = ReadEnabled(); }
-            catch (JsonException) { }
-            catch (InvalidDataException) { }
-            ids.ExceptWith(displayedIds);
-            ids.UnionWith(checkedIds);
-            Directory.CreateDirectory(Root);
-            RequireUnlinkedDirectory(Root);
-            string temp = Path.Combine(Root, Guid.NewGuid().ToString("N") + ".tmp");
-            try
-            {
-                File.WriteAllText(temp, JsonSerializer.Serialize(ids.OrderBy(id => id, StringComparer.Ordinal), Json));
-                File.Move(temp, Preferences, overwrite: true);
-            }
-            finally { File.Delete(temp); }
         }
 
         static void RequireUnlinkedDirectory(string path)
@@ -226,7 +233,7 @@ namespace PaintClone
         static T ReadJson<T>(string path)
         {
             RequireUnlinkedFile(path);
-            using var file = File.OpenRead(path);
+            using var file = PluginPackageIntake.OpenRegularRead(path);
             long length = file.Length;
             if (length > 64 * 1024) throw new InvalidDataException("Plugin JSON exceeds 64 KB.");
             // Keep actual reads within the same cap even if the source grows during a read.
@@ -252,15 +259,19 @@ namespace PaintClone
                 throw new InvalidDataException($"This package requests API {manifest.ApiVersion}. This editor supports API {ApiVersion}.");
         }
 
-        static void LoadPackage(Package package)
+        static void LoadPackage(Package package, string approvedDigest)
         {
             var manifest = package.Manifest;
+            VerifiedPackage snapshot = null;
             try
             {
-                string path = Path.Combine(package.Folder, manifest.Assembly);
-                if (!File.Exists(path)) throw new FileNotFoundException("Entry DLL is missing: " + manifest.Assembly);
-                path = CheckedPackageFile(package.Folder, path);
+                snapshot = VerifiedPackage.Capture(package, approvedDigest);
+                package.ReviewDigest = snapshot.Digest;
+                package.Enabled = true;
+                string path = CheckedPackageFile(snapshot.Folder, Path.Combine(snapshot.Folder, manifest.Assembly));
                 var context = new PackageLoadContext(path);
+                var runtimeFiles = snapshot;
+                context.Unloading += _ => runtimeFiles.Dispose();
                 package.Context = context;
                 var assembly = context.LoadManagedFile(path);
                 var type = assembly.GetType(manifest.EntryType, throwOnError: true);
@@ -274,9 +285,10 @@ namespace PaintClone
             }
             catch (Exception error)
             {
-                package.Context?.Unload();
+                if (package.Context is { } context) context.Unload();
+                else snapshot?.Dispose();
                 package.Context = null;
-                package.Status = "Load failed. " + error.GetBaseException().Message;
+                package.Status = !package.Enabled && error.Message == Changed ? Changed : "Load failed. " + error.GetBaseException().Message;
             }
         }
 
