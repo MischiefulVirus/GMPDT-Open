@@ -536,7 +536,8 @@ namespace PaintClone
             {
                 var layer = doc.Layers[i];
                 var settings = layer.Settings;
-                if (settings.Text != null || settings.Shape != null || settings.Adjustment != null || settings.LayerEffect != null)
+                if (settings.Text != null || settings.Shape != null || settings.Adjustment != null ||
+                    settings.LayerEffect != null || settings.EffectStack != null)
                     throw Unsupported("live text, shapes, adjustment layers, or layer effects on export; save as OpenRaster or rasterize a copy");
                 if (!PsdBlendModes.ContainsKey(layer.Blend)) throw Unsupported($"GMPDT blend mode '{layer.Blend}'");
                 if (layer.Bmp.Width != doc.W || layer.Bmp.Height != doc.H ||

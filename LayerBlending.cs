@@ -20,6 +20,11 @@ namespace PaintClone
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public ComicPanelLayout ComicPanels { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public EffectRecipe EffectStack { get; init; }
+
+        internal bool HasLayerEffects => EffectStack?.HasEnabledSteps ?? (LayerEffect != null);
+
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public ClippedCoverage ClippedCoverage { get; init; }
     }

@@ -85,6 +85,7 @@ public sealed partial class MainWindow
             ["Edit Adjustment Layer"] = "Adjust",
             ["Edit Text Layer"] = "Edit Text Layer",
             ["Edit Vector Layer"] = "Edit Vector Layer",
+            ["Effect Stack"] = "Layer Effect",
             ["Set Editable Effect on Layer"] = "Layer Effect",
             ["Remove Editable Layer Effect"] = "Remove Layer Effect",
             ["Toggle Clip to Layer Below"] = "Toggle Clip to Layer Below",

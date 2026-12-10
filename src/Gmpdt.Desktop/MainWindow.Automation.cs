@@ -198,6 +198,7 @@ namespace PaintClone
                 alphaLock = layer.Settings.AlphaLock, clipped = layer.Settings.Clipped,
                 folder = layer.Settings.FolderName, text = layer.Settings.Text?.Content,
                 vector = layer.Settings.Shape != null, adjustment = layer.Settings.Adjustment?.Effect,
+                effectStack = layer.Settings.EffectStack,
                 layerEffect = layer.Settings.LayerEffect?.Effect
             }).ToArray(),
             history = doc?.Hist.Select(snapshot => snapshot.Name).ToArray(),

@@ -335,7 +335,7 @@ namespace PaintClone
         }
 
         static bool IsIndependentRaster(Layer layer) =>
-            !layer.IsClipped && layer.Settings.Adjustment == null && layer.Settings.LayerEffect == null;
+            !layer.IsClipped && layer.Settings.Adjustment == null && !layer.Settings.HasLayerEffects;
 
         void RebuildComposite()
         {
@@ -362,7 +362,7 @@ namespace PaintClone
                     {
                         if (basis.Settings.Adjustment != null)
                             ApplyAdjustment(result, basis, w, h, false);
-                        else if (basis.Settings.LayerEffect == null &&
+                        else if (!basis.Settings.HasLayerEffects &&
                             (end == i || !Enumerable.Range(i, end - i).Any(k => stack[k].Visible && stack[k].Opacity > 0)))
                             DrawLayer(result, basis, w, h);
                         else
@@ -433,11 +433,20 @@ namespace PaintClone
 
         private static Bitmap MakeLayerEffect(Layer layer, int width, int height)
         {
-            var settings = layer.Settings.LayerEffect;
-            var effect = settings?.Resolve();
-            if (effect == null) return null;
-            var result = Fx.RenderLiveEffect(effect, Px.Get(layer.Bmp), width, height, settings.Values);
-            if (result == null) return null;
+            int[] result;
+            if (layer.Settings.EffectStack is { } stack)
+            {
+                if (!stack.HasEnabledSteps) return null;
+                result = stack.Render(Px.Get(layer.Bmp), width, height, copySource: false);
+            }
+            else
+            {
+                var settings = layer.Settings.LayerEffect;
+                var effect = settings?.Resolve();
+                if (effect == null) return null;
+                result = Fx.RenderLiveEffect(effect, Px.Get(layer.Bmp), width, height, settings.Values);
+                if (result == null) return null;
+            }
             var bitmap = Px.Make(width, height);
             try { Px.Set(bitmap, result); return bitmap; }
             catch { bitmap.Dispose(); throw; }
@@ -881,7 +890,7 @@ namespace PaintClone
             top.Bmp.Dispose();
             Layers[Cur - 1] = new Layer(bmp, bottom.Name)
             {
-                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, LayerEffect = null }
+                Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, LayerEffect = null, EffectStack = null }
             };
             Layers.RemoveAt(Cur);
             Cur--;
@@ -1003,6 +1012,7 @@ namespace PaintClone
         public string Name, Cat, Special; public Param[] Ps = new Param[0];
         public Func<int[], int, int, double[], int[]> Run;
         internal string PluginEffectId, PluginPackageId, PluginKind, Description;
+        internal Func<int[], int, int, double[], int, int[]> RunSeeded;
         internal bool SupportsLiveLayers = true;
         internal bool OwnsSelection;
         internal bool DrawsOnEmptyLayer;
@@ -1031,6 +1041,24 @@ namespace PaintClone
                 if (!IsValidParameter(effect.Ps[i], values[i])) return null;
             try { return RenderEffect(effect, source, width, height, values, null, default); }
             catch (PluginRenderException) { return null; }
+        }
+
+        private static int[] FilmGrain(int[] source, int width, int height, double[] values, Random random)
+        {
+            var result = new int[source.Length];
+            double grain = values[0] / 100.0 * 60, vignette = values[1] / 100.0;
+            double cx = width / 2.0, cy = height / 2.0, radius = Math.Sqrt(cx * cx + cy * cy);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = source[y * width + x];
+                double noise = (random.NextDouble() - .5) * grain;
+                double t = Math.Min(1, Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / radius);
+                double factor = 1 - vignette * t * t;
+                result[y * width + x] = Pk(A(pixel), (R(pixel) + noise) * factor,
+                    (G(pixel) + noise) * factor, (B(pixel) + noise) * factor);
+            }
+            return result;
         }
 
         internal static bool IsValidParameter(Param parameter, double value) =>
@@ -1441,15 +1469,8 @@ namespace PaintClone
             new Effect { Name = "Remove Noise", Cat = "Noise", Ps = new[] { P("Strength", 1, 10, 3) },
                 Run = (s, w, h, p) => MedianFilter(s, w, h, Math.Max(1, (int)p[0])) },
             new Effect { Name = "Film Grain", Cat = "Noise", Ps = new[] { P("Grain", 0, 100, 40), P("Vignette", 0, 100, 30) },
-                Run = (s, w, h, p) => { var rnd = new Random(); var d = new int[s.Length]; double g = p[0] / 100.0 * 60;
-                    double cx = w / 2.0, cy = h / 2.0, vg = p[1] / 100.0, mr = Math.Sqrt(cx * cx + cy * cy);
-                    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
-                        {
-                            int c = s[y * w + x]; double n = (rnd.NextDouble() - .5) * g;
-                            double t = Math.Min(1, Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / mr); double f = 1 - vg * t * t;
-                            d[y * w + x] = Pk(A(c), (R(c) + n) * f, (G(c) + n) * f, (B(c) + n) * f);
-                        }
-                    return d; } },
+                Run = (s, w, h, p) => FilmGrain(s, w, h, p, new Random()),
+                RunSeeded = (s, w, h, p, seed) => FilmGrain(s, w, h, p, new Random(seed)) },
 
             new Effect { Name = "Chalk & Charcoal", Cat = "Artistic", Ps = new[] { P("Softness", 1, 20, 6) },
                 Run = (s, w, h, p) => { var bl = Blur(s, w, h, (int)p[0]); var d = new int[s.Length];

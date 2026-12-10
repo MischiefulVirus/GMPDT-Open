@@ -305,6 +305,8 @@ namespace PaintClone
                                     !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
                                 if (l.Settings.LayerEffect is { } layerEffect &&
                                     !ValidAdjustment(layerEffect)) l.Settings = l.Settings with { LayerEffect = null };
+                                if (l.Settings.EffectStack is { } effectStack && !effectStack.IsValid())
+                                    l.Settings = l.Settings with { EffectStack = null };
                             }
                             catch (FormatException) { }
                             catch (System.Text.Json.JsonException) { }

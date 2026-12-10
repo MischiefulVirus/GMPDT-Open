@@ -392,7 +392,8 @@ namespace PaintClone
         /// Composites the previewed layer with every other layer into the view's edit frame.
         /// Only the viewport-sized overlay is written; document bitmaps stay read-only.
         /// </summary>
-        private void ShowEffectPreviewFrame(Document document, Layer layer, int[] pixels, int width, int height)
+        private void ShowEffectPreviewFrame(Document document, Layer layer, int[] pixels, int width, int height,
+            bool pixelsIncludeLayerEffects = false)
         {
             if (!view.TryEditPreviewViewport(out var bounds, out var size))
             {
@@ -408,7 +409,10 @@ namespace PaintClone
                     var sample = current == layer
                         ? EffectPreviewArgbSampler.Sample(pixels, width, height, bounds, size)
                         : CanvasViewport.Sample(current.Bmp, bounds, size);
-                    previewLayers.Add(current.View(sample, bounds));
+                    var previewLayer = current.View(sample, bounds);
+                    if (pixelsIncludeLayerEffects && current == layer)
+                        previewLayer.Settings = previewLayer.Settings with { LayerEffect = null, EffectStack = null };
+                    previewLayers.Add(previewLayer);
                 }
                 using var frame = Document.Compose(previewLayers, size.Width, size.Height);
                 view.SetEditFrame(frame, bounds);

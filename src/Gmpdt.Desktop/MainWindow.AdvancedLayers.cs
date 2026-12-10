@@ -64,14 +64,18 @@ namespace PaintClone
         /// parameter dialog. Neither dialog previews the canvas; the result is only applied
         /// after confirmation.
         /// </summary>
-        private async Task<LiveAdjustment> ChooseAdjustment(string title, LiveAdjustment current, string defaultEffect)
+        private async Task<LiveAdjustment> ChooseAdjustment(string title, LiveAdjustment current, string defaultEffect,
+            Window owner = null, Effect[] allowed = null, Effect fixedEffect = null,
+            Action<LiveAdjustment> preview = null)
         {
-            var options = AdjustmentChoices();
+            var options = allowed ?? AdjustmentChoices();
             if (options.Length == 0) return null;
 
             int initial = Array.FindIndex(options,
                 fx => string.Equals(fx.Key, current?.Effect ?? defaultEffect, StringComparison.Ordinal));
-            int selected = await ShowEffectSelector(title, options, Math.Max(0, initial));
+            int selected = fixedEffect == null
+                ? await ShowEffectSelector(title, options, Math.Max(0, initial), owner)
+                : Array.IndexOf(options, fixedEffect);
             if (selected < 0) return null;
 
             var effect = options[selected];
@@ -89,12 +93,18 @@ namespace PaintClone
             dialog.Apply.Content = "OK";
             dialog.Apply.IsEnabled = true;
             dialog.Status.IsVisible = false;
-            await dialog.Window.ShowDialog(this);
+            if (preview != null)
+            {
+                void EmitPreview() => preview(new LiveAdjustment(effect.Key, dialog.ReadValues()));
+                dialog.Window.Opened += (_, _) => EmitPreview();
+                dialog.Changed += EmitPreview;
+            }
+            await dialog.Window.ShowDialog(owner ?? this);
             if (!dialog.Accepted) return null;
             return new LiveAdjustment(effect.Key, dialog.ReadValues());
         }
 
-        private async Task<int> ShowEffectSelector(string title, Effect[] options, int selected)
+        private async Task<int> ShowEffectSelector(string title, Effect[] options, int selected, Window owner)
         {
             var window = new Window
             {
@@ -164,7 +174,7 @@ namespace PaintClone
             };
             window.Opened += (_, _) => selector.Focus();
 
-            await window.ShowDialog(this);
+            await window.ShowDialog(owner ?? this);
             return result;
         }
 
@@ -222,6 +232,8 @@ namespace PaintClone
             var layer = document.Active;
             if (layer.Settings.Adjustment != null) return;
 
+            if (layer.Settings.EffectStack != null) { await EditLayerEffectStack(); return; }
+
             var selected = await ChooseAdjustment("Editable effect on layer", layer.Settings.LayerEffect, "Outer Glow");
             if (selected == null) return;
             if (!ActiveLayerStillCurrent(tab, document, layer, layerIndex)) return;
@@ -240,8 +252,8 @@ namespace PaintClone
             if (document == null) return;
             FinishCanvasDraft();
             document = doc;
-            if (document == null || document.Active.Settings.LayerEffect == null) return;
-            document.Active.Settings = document.Active.Settings with { LayerEffect = null };
+            if (document == null || (document.Active.Settings.LayerEffect == null && document.Active.Settings.EffectStack == null)) return;
+            document.Active.Settings = document.Active.Settings with { LayerEffect = null, EffectStack = null };
             document.Commit("Remove Editable Layer Effect", false);
             view.Refresh();
         }

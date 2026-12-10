@@ -203,7 +203,7 @@ namespace PaintClone
                 }
 
                 layers = visible.ToArray();
-                singleLayer = layers.Length == 1 && !active.Settings.Clipped && active.Settings.Adjustment == null && active.Settings.LayerEffect == null && active.Blend == BlendMode.Normal && active.Opacity >= 0.999f && !active.HasEnabledRasterMask;
+                singleLayer = layers.Length == 1 && !active.Settings.Clipped && active.Settings.Adjustment == null && !active.Settings.HasLayerEffects && active.Blend == BlendMode.Normal && active.Opacity >= 0.999f && !active.HasEnabledRasterMask;
                 raster = new GradientRaster(active.Bmp, bounds, SampleMask(doc, bounds, size));
             }
             catch

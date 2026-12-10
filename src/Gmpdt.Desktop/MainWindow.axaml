@@ -200,6 +200,7 @@
         <Separator />
         <MenuItem Header="Move Layer _Up" Click="OnLayerUp" />
         <MenuItem Header="Move Layer _Down" Click="OnLayerDown" />
+        <MenuItem x:Name="LayerEffectStackMenu" Header="Effect Stac_k…" Click="OnEditLayerEffectStack" />
         <MenuItem x:Name="LayerPropertiesMenu" Header="Layer _Properties…" InputGesture="F4" Click="OnLayerProperties" />
         <MenuItem Header="Illustration _layers">
           <MenuItem Header="_Add Adjustment Layer…" Click="OnAddAdjustmentLayer" />
