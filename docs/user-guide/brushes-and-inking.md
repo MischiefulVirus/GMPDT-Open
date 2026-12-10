@@ -112,16 +112,20 @@ pressure is on by default; opacity is off. A curve of 1 is linear; below 1
 makes lighter input produce a stronger response, and above 1 makes you
 press harder. A mouse or touch pointer does not supply variable pressure
 to the canvas; speed response can still vary as you draw. These pressure
-controls apply to Paintbrush only.
+controls apply to the regular Paintbrush, not Pencil or Eraser. Native
+16-bit documents use a separate brush library (`.gmp16brush`); the Anime / VN
+collections and `.gmpbrushes` packs are for the regular Paintbrush.
 
 Actual tablet pressure requires the OS and desktop backend to deliver pen
-events with pressure. Physical-tablet behavior is not verified on both
-platforms. On Linux, if native Wayland does not vary the stroke, compare the
+events with pressure. Automated pen tests simulate those events and do not
+validate a physical tablet or its driver. On Linux, if native Wayland does
+not vary the stroke, compare the
 regular launcher without `GMPDT_BACKEND=wayland` (X11, or XWayland in a
 Wayland session). Try the same thin-to-thick stroke on a plain
 **Fine Inker** preset with size pressure enabled before changing drivers or
 editing a custom curve. The test pad’s simulated pressure is a way to
 design a preset, not a check that your tablet is sending pressure.
+Brush dynamics don't use stylus tilt, rotation, or the inverted eraser tip.
 
 ## Brush recipes
 

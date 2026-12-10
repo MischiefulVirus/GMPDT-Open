@@ -390,12 +390,22 @@ namespace PaintClone
                 }
                 remaining = d - distance;
             }
-            else if (sample > lastPressure)
+            else if ((sample != lastPressure || speed != lastSpeed) && StationaryMarkGrows(sample, speed))
             {
                 Stamp(point, 0, traveled, sample, speed);
             }
             if (started) traveled += distance;
             last = point; lastPressure = sample; lastSpeed = speed; started = true;
+        }
+
+        // A response curve (or a script) can turn lighter pressure into a wider or
+        // more opaque mark. Repeated identical samples must not accumulate flow.
+        private bool StationaryMarkGrows(float sample, float speed)
+        {
+            var before = ScriptAt(traveled, lastPressure, lastSpeed);
+            var after = ScriptAt(traveled, sample, speed);
+            return SizeAt(sample, speed) * after.Size > SizeAt(lastPressure, lastSpeed) * before.Size ||
+                OpacityAt(sample, speed) * after.Opacity > OpacityAt(lastPressure, lastSpeed) * before.Opacity;
         }
 
         private bool KeepRawPressure => usesRawPressure || scriptProgram != null;
@@ -606,7 +616,8 @@ namespace PaintClone
                             if (nx < 0 || ny < 0 || nx >= material.Width || ny >= material.Height) continue;
                             int tint = SampleMaterial(material, nx, ny, aa);
                             coverage = tint >>> 24;
-                            if (!material.Tint) stampColor = tint;
+                            // The tip supplies RGB and coverage, not the foreground's opacity.
+                            if (!material.Tint) stampColor = (tint & 0xFFFFFF) | (color & unchecked((int)0xFF000000));
                         }
                         else if (bitmapTip)
                         {

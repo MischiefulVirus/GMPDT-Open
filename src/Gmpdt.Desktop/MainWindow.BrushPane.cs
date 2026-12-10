@@ -146,6 +146,19 @@ namespace PaintClone
             UpdateBrushDetails();
         }
 
+        // A remote selection can stay in the same collection, so no collection change
+        // will rebuild the list for us. Moving only its highlight must not reload defaults.
+        private void SyncVisibleBrushRow(BrushPreset preset)
+        {
+            if (syncingBrushList || this.FindControl<ListBox>("BrushPaneList") is not { } list ||
+                list.SelectedItem is ListBoxItem current && ReferenceEquals(current.Tag, preset)) return;
+            var target = list.Items.OfType<ListBoxItem>().FirstOrDefault(row => ReferenceEquals(row.Tag, preset));
+            if (target == null) return;
+            syncingBrushList = true;
+            try { list.SelectedItem = target; }
+            finally { syncingBrushList = false; }
+        }
+
         private ListBoxItem CreateBrushRow(BrushPreset preset)
         {
             var row = new DockPanel { Height = 48, Margin = new Thickness(5, 0, 2, 0) };

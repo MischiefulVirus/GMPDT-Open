@@ -96,6 +96,72 @@ public sealed class PenPressureTests
     }
 
     [AvaloniaFact]
+    public void Deselect_During_Pen_Stroke_Clips_Using_The_Starting_Selection()
+    {
+        using var s = new Session(new(true, true, 1));
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        var selection = new byte[s.Document.W * s.Document.H];
+        for (int y = 0; y < s.Document.H; y++)
+            Array.Fill(selection, (byte)255, y * s.Document.W, 400);
+        s.Document.SetSelection(selection, SelMode.Replace);
+        s.Document.Commit("Select", pixels: false, selectionOnly: true);
+
+        s.Press(pen, 325, 300, 1);
+        s.Move(pen, 475, 300, 1);
+        s.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        s.Release(pen, 475, 300, 0);
+
+        Assert.False(s.Document.HasSel);
+        Assert.Equal(White, s.Sample(450, 300));
+        Assert.NotEqual(White, s.Sample(350, 300));
+        Assert.Equal("Deselect All", s.Document.Hist[s.Document.HI].Name);
+        s.Document.Undo();
+        Assert.True(s.Document.HasSel);
+        Assert.NotEqual(White, s.Sample(350, 300));
+        s.Document.Undo();
+        Assert.Equal(White, s.Sample(350, 300));
+    }
+
+    [AvaloniaFact]
+    public void White_Brush_On_White_Background_Does_Not_Discard_Redo()
+    {
+        using var s = new Session(new(true, true, 1));
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        typeof(MainWindow).GetField("primary", Private)!.SetValue(s.Window, SD.Color.White);
+        s.Document.Commit("Redo target", pixels: false);
+        s.Document.Undo();
+        int historyPosition = s.Document.HI;
+
+        s.Press(pen, 325, 300, 1);
+        s.Release(pen, 325, 300, 0);
+
+        Assert.Equal(White, s.Sample(325, 300));
+        Assert.Equal(historyPosition, s.Document.HI);
+        Assert.Equal("Redo target", s.Document.Hist[historyPosition + 1].Name);
+    }
+
+    [AvaloniaFact]
+    public void Brush_Outside_Selection_Does_Not_Discard_Redo()
+    {
+        using var s = new Session(new(true, true, 1));
+        using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);
+        var selection = new byte[s.Document.W * s.Document.H];
+        selection[0] = 255;
+        s.Document.SetSelection(selection, SelMode.Replace);
+        s.Document.Commit("Select", pixels: false, selectionOnly: true);
+        s.Document.Commit("Redo target", pixels: false);
+        s.Document.Undo();
+        int historyPosition = s.Document.HI;
+
+        s.Press(pen, 325, 300, 1);
+        s.Release(pen, 325, 300, 0);
+
+        Assert.Equal(White, s.Sample(325, 300));
+        Assert.Equal(historyPosition, s.Document.HI);
+        Assert.Equal("Redo target", s.Document.Hist[historyPosition + 1].Name);
+    }
+
+    [AvaloniaFact]
     public void Mouse_Remains_Full_Size_And_Opacity_When_Pressure_Is_Enabled()
     {
         using var s = new Session(new(true, true, 3));

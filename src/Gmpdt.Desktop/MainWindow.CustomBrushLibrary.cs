@@ -365,9 +365,18 @@ namespace PaintClone
         {
             error = null;
             if (!CustomBrushImport.TryLoad(path, out var preset, out error)) return false;
-            RememberCustomBrush(preset);
-            PersistCustomBrush(preset);
-            SelectCustomBrushPreset(preset);
+            BrushPreset imported;
+            try
+            {
+                imported = SaveNewCustomBrush(RequireBrushLibrary(), preset, "import");
+            }
+            catch (Exception exception) when (CustomBrushLibrary.IsBrushFileError(exception))
+            {
+                error = "Could not save the imported brush to your library: " + exception.Message;
+                return false;
+            }
+            RememberCustomBrush(imported);
+            SelectCustomBrushPreset(imported);
             return true;
         }
 
@@ -507,10 +516,15 @@ namespace PaintClone
         public BrushPreset ApplyBrushDynamics(BrushPreset source, BrushDynamicsValues values)
         {
             var edited = ComposeBrushDynamics(source, values);
-            RememberCustomBrush(edited);
-            PersistCustomBrush(edited);
-            SelectCustomBrushPreset(edited);
-            return edited;
+            var store = RequireBrushLibrary();
+            // Only editing the selected custom brush under its own name may replace a file.
+            // Editing a factory brush, or saving under a different name, makes a fresh copy.
+            bool inPlace = StringComparer.OrdinalIgnoreCase.Equals(source.Name, edited.Name) &&
+                CustomBrushPresets.Any(item => ReferenceEquals(item, source));
+            var saved = inPlace ? store.Save(edited) : SaveNewCustomBrush(store, edited, "copy");
+            RememberCustomBrush(saved);
+            SelectCustomBrushPreset(saved);
+            return saved;
         }
 
         /// <summary>Shows the ported Brush dynamics dialog; returns null when cancelled.</summary>
@@ -519,13 +533,15 @@ namespace PaintClone
             brush ??= brushPreset;
             if (brush == null) return null;
 
+            BrushPreset applied = null;
             var dialog = CreateBrushDynamicsDialog(brush, BrushDynamicsValues.From(
-                brush, Math.Max(1, brush.DefaultSpacing)));
+                brush, Math.Max(1, brush.DefaultSpacing)), values => applied = ApplyBrushDynamics(brush, values));
             await dialog.Window.ShowDialog(this);
-            return dialog.Accepted ? ApplyBrushDynamics(brush, dialog.ReadValues()) : null;
+            return applied;
         }
 
-        internal BrushDynamicsDialog CreateBrushDynamicsDialog(BrushPreset brush, BrushDynamicsValues values)
+        internal BrushDynamicsDialog CreateBrushDynamicsDialog(BrushPreset brush, BrushDynamicsValues values,
+            Action<BrushDynamicsValues> save = null)
         {
             var window = new Window
             {
@@ -713,8 +729,11 @@ namespace PaintClone
             var feedbackScroll = new ScrollViewer { Content = feedback };
             Grid.SetColumn(feedbackScroll, 1);
             layout.Children.Add(feedbackScroll);
-            var frame = new DockPanel { Margin = new Thickness(16), LastChildFill = true, Children = { buttons, layout } };
-            DockPanel.SetDock(buttons, Dock.Bottom);
+            var saveError = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap };
+            AutomationProperties.SetName(saveError, "Brush save error");
+            var footer = new StackPanel { Children = { saveError, buttons } };
+            var frame = new DockPanel { Margin = new Thickness(16), LastChildFill = true, Children = { footer, layout } };
+            DockPanel.SetDock(footer, Dock.Bottom);
             window.Content = frame;
 
             BrushDynamicsValues Read() => new(
@@ -816,7 +835,19 @@ namespace PaintClone
                 }
 
             var dialog = new BrushDynamicsDialog(window, ok, Read);
-            ok.Click += (_, _) => { if (proceduralEditor.Error == null) { dialog.Accept(); window.Close(); } };
+            ok.Click += (_, _) =>
+            {
+                if (proceduralEditor.Error != null) return;
+                try { save?.Invoke(Read()); }
+                catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+                {
+                    saveError.Text = "Could not save this brush. " + error.Message + " You can correct the problem and try again.";
+                    saveError.IsVisible = true;
+                    return;
+                }
+                dialog.Accept();
+                window.Close();
+            };
             cancel.Click += (_, _) => window.Close();
             window.Closed += (_, _) => { closed = true; sample.Dispose(); pad.Dispose(); };
             Refresh();
@@ -837,17 +868,16 @@ namespace PaintClone
             else customBrushPresets.Add(preset);
         }
 
-        private void PersistCustomBrush(BrushPreset preset)
+        private static BrushPreset SaveNewCustomBrush(CustomBrushLibrary store, BrushPreset preset, string suffix)
         {
-            if (EnsureCustomBrushStore() is not { } store) return;
-            try
-            {
-                store.Save(preset);
-            }
-            catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
-            {
-                System.Diagnostics.Trace.WriteLine(error);
-            }
+            if (!CustomBrushLibrary.TryValidate(preset, out var normalized, out string error))
+                throw new InvalidDataException(error);
+            // Read the on-disk names too: another window can add brushes after this one opens.
+            var names = store.Load().Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
+                .Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var copy = normalized with { Name = BrushCatalog.UniqueName(normalized.Name, names, suffix) };
+            store.SaveCatalogCopy(copy);
+            return copy;
         }
 
         private static TextBlock Label(string text) => new() { Text = text, FontSize = 12 };

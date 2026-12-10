@@ -139,7 +139,7 @@ namespace PaintClone
             maskStroke = stroke;
             view.Focus();
             e.Pointer.Capture(view);
-            PaintMaskSegment(stroke, point, properties);
+            RefreshMaskRegion(PaintMaskSegment(stroke, point, properties));
         }
 
         private void OnMaskPointerMoved(object sender, PointerEventArgs e)
@@ -153,7 +153,21 @@ namespace PaintClone
             }
             var position = e.GetPosition(view);
             UpdateCursorStatus(position);
-            PaintMaskSegment(stroke, view.ToImageUnclamped(position), e.GetCurrentPoint(view).Properties);
+            if (stroke.Pointer.Type != PointerType.Pen)
+            {
+                RefreshMaskRegion(PaintMaskSegment(stroke, view.ToImageUnclamped(position), e.GetCurrentPoint(view).Properties));
+                return;
+            }
+
+            // The last intermediate point is the current point: replay once, in order.
+            // Painting only the endpoint cuts corners and discards short pressure changes.
+            var dirty = SD.Rectangle.Empty;
+            foreach (var sample in e.GetIntermediatePoints(view))
+            {
+                var region = PaintMaskSegment(stroke, view.ToImageUnclamped(sample.Position), sample.Properties);
+                if (!region.IsEmpty) dirty = dirty.IsEmpty ? region : SD.Rectangle.Union(dirty, region);
+            }
+            RefreshMaskRegion(dirty);
         }
 
         private void OnMaskPointerReleased(object sender, PointerReleasedEventArgs e)
@@ -163,13 +177,13 @@ namespace PaintClone
             if (properties.PointerUpdateKind != stroke.ReleaseButton) return;
             e.Handled = true;
             var point = view.ToImageUnclamped(e.GetPosition(view));
-            if (point != stroke.Last) PaintMaskSegment(stroke, point, properties, releasing: true);
+            if (point != stroke.Last) RefreshMaskRegion(PaintMaskSegment(stroke, point, properties, releasing: true));
             EndMaskStroke(true);
         }
 
-        private void PaintMaskSegment(MaskStroke stroke, SD.PointF point, PointerPointProperties properties, bool releasing = false)
+        private SD.Rectangle PaintMaskSegment(MaskStroke stroke, SD.PointF point, PointerPointProperties properties, bool releasing = false)
         {
-            if (doc != stroke.Document || doc.Active != stroke.Layer || !float.IsFinite(point.X) || !float.IsFinite(point.Y)) return;
+            if (doc != stroke.Document || doc.Active != stroke.Layer || !float.IsFinite(point.X) || !float.IsFinite(point.Y)) return SD.Rectangle.Empty;
             double radius = stroke.Radius, strength = stroke.Opacity;
             if (penPressureSettings.Enabled && stroke.Pointer.Type == PointerType.Pen)
             {
@@ -180,7 +194,7 @@ namespace PaintClone
             }
             var from = stroke.Last;
             stroke.Last = point;
-            if (radius <= 0 || strength <= 0) return;
+            if (radius <= 0 || strength <= 0) return SD.Rectangle.Empty;
             if (tool == PaintTool.Pencil)
             {
                 from = new SD.PointF((float)Math.Floor(from.X) + .5f, (float)Math.Floor(from.Y) + .5f);
@@ -228,9 +242,15 @@ namespace PaintClone
                     changedBottom = Math.Max(changedBottom, y);
                 }
             }
-            if (changedRight < changedLeft) return;
+            if (changedRight < changedLeft) return SD.Rectangle.Empty;
             stroke.Changed = true;
-            doc.InvalidateComposite(SD.Rectangle.FromLTRB(changedLeft, changedTop, changedRight + 1, changedBottom + 1));
+            return SD.Rectangle.FromLTRB(changedLeft, changedTop, changedRight + 1, changedBottom + 1);
+        }
+
+        private void RefreshMaskRegion(SD.Rectangle region)
+        {
+            if (region.IsEmpty) return;
+            doc.InvalidateComposite(region);
             view.Refresh();
         }
 

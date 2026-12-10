@@ -111,6 +111,7 @@ namespace PaintClone
                     if (AnimeBrushPresets.CollectionFor(selected) is { } collection &&
                         brushCollectionBox != null)
                         brushCollectionBox.SelectedItem = AnimeBrushPresets.Collections.Single(item => item.Name == collection);
+                    if (tool != PaintTool.Recolor) SyncVisibleBrushRow(selected);
                     result = new { name = selected.Name };
                     return true;
                 }

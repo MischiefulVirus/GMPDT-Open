@@ -140,7 +140,9 @@ internal sealed class BrushLabSurface : Control, IDisposable
     {
         base.OnPointerPressed(e);
         if (!interactive || pixels == null || preset == null || strokePointer != null ||
-            !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            !e.Properties.IsLeftButtonPressed ||
+            (e.Pointer.Type == PointerType.Pen && e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)) return;
+        if (e.Pointer.Type == PointerType.Pen) e.PreventGestureRecognition();
         Focus();
         var point = ToImage(e.GetPosition(this));
         stroke = CreateRaster();
@@ -149,7 +151,7 @@ internal sealed class BrushLabSurface : Control, IDisposable
         previous = filtered = point;
         previousTimestamp = e.Timestamp;
         speed = 0;
-        lastPressure = GetPressure(e);
+        lastPressure = e.Pointer.Type == PointerType.Pen ? e.Properties.Pressure : MousePressure;
         stroke.Add(point, lastPressure, 0);
         if (stroke.UsesInkDwell)
             dwell = new BrushDwellTimer(point, stroke.InkDwellLimit, elapsed =>
@@ -164,28 +166,46 @@ internal sealed class BrushLabSurface : Control, IDisposable
     {
         base.OnPointerMoved(e);
         if (stroke == null || e.Pointer != strokePointer) return;
-        var point = ToImage(e.GetPosition(this));
-        float dx = point.X - previous.X, dy = point.Y - previous.Y;
-        if (e.Timestamp > previousTimestamp && point != previous)
+        double elapsed = e.Timestamp > previousTimestamp ? e.Timestamp - previousTimestamp : 0;
+        if (e.Pointer.Type == PointerType.Pen)
         {
-            float elapsed = (float)Math.Max(8UL, e.Timestamp - previousTimestamp);
-            float relative = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy) / elapsed, 0, 1);
+            // A move can contain a whole curve. Avalonia includes the endpoint
+            // once and gives the batch one timestamp rather than timing each point.
+            var samples = e.GetIntermediatePoints(this);
+            double interval = elapsed / samples.Count;
+            foreach (var sample in samples)
+                AddMoveSample(sample.Position, sample.Properties.Pressure, interval);
+        }
+        else
+        {
+            AddMoveSample(e.GetPosition(this), MousePressure, elapsed);
+        }
+        previousTimestamp = Math.Max(previousTimestamp, e.Timestamp);
+        Refresh();
+        e.Handled = true;
+    }
+
+    private void AddMoveSample(Point position, float samplePressure, double elapsed)
+    {
+        var point = ToImage(position);
+        if (elapsed > 0 && point != previous)
+        {
+            float dx = point.X - previous.X, dy = point.Y - previous.Y;
+            float relative = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy) / (float)Math.Max(8, elapsed), 0, 1);
             speed = speed * .4f + relative * .6f;
         }
-        lastPressure = GetPressure(e);
+        lastPressure = samplePressure;
         filtered = MainWindow.BrushFilterPoint(filtered, point, preset, smoothing: true);
         stroke.Add(filtered, lastPressure, speed);
         dwell?.Observe(point);
         previous = point;
-        previousTimestamp = e.Timestamp;
-        Refresh();
-        e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (stroke == null || e.Pointer != strokePointer) return;
+        if (stroke == null || e.Pointer != strokePointer ||
+            (e.Pointer.Type == PointerType.Pen && e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased)) return;
         var point = ToImage(e.GetPosition(this));
         if (point != filtered) stroke.Add(point, lastPressure, speed);
         FinishStroke();
@@ -200,9 +220,6 @@ internal sealed class BrushLabSurface : Control, IDisposable
         FinishStroke();
         Refresh();
     }
-
-    private float GetPressure(PointerEventArgs e) => e.Pointer.Type == PointerType.Pen
-        ? e.GetCurrentPoint(this).Properties.Pressure : MousePressure;
 
     private SD.PointF ToImage(Point point) => new(
         (float)Math.Clamp(point.X * pixelWidth / Math.Max(1, Bounds.Width), 0, pixelWidth - 1),

@@ -16,10 +16,11 @@ $ErrorActionPreference = 'Stop'
 # a replacement for the exhaustive development and package checks in CI.
 $areas = [ordered]@{
     brushes = @(
-        'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
-        'BrushCurveSvgTests', 'BrushLabTests', 'BrushLibraryTests', 'BrushProceduralTests',
+        'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
+        'BrushCurveSvgTests', 'BrushInputContractTests', 'BrushLabPenInputTests', 'BrushLabTests', 'BrushLibraryTests',
+        'BrushPaneAutomationSelectionTests', 'BrushPersistenceTests', 'BrushProceduralTests',
         'BrushSizeLayoutTests', 'CloneStampParityTests', 'CustomBrushLibraryParityTests',
-        'IndependentBrushPassTests', 'InkDwellTests', 'PencilBrushParityTests', 'PenPressureTests',
+        'IndependentBrushPassTests', 'InkDwellTests', 'LayerMaskPenSampleTests', 'PencilBrushParityTests', 'PenPressureTests',
         'PrecisionBrushPresetTests', 'PrecisionBrushPressureTests', 'PrecisionBrushStyleTests',
         'PrecisionSmudgePaneTests', 'PrecisionSmudgeStrokeTests', 'RecolorParityTests',
         'RetouchToolsTests', 'RibbonBrushTests', 'WetPigmentTests'

@@ -64,6 +64,7 @@ namespace PaintClone
         private SD.PointF brushFiltered;
         private SColor strokeColor = SColor.Black;
         private int[] strokeOriginal;
+        private byte[] strokeSelection;
         private Document strokeDocument;
         private Layer strokeLayer;
         private SD.Bitmap strokeBitmap;
@@ -826,7 +827,9 @@ namespace PaintClone
             strokeLayer = doc.Active;
             strokeBitmap = strokeLayer.Bmp;
             bool eraseAcrossLayers = tool == PaintTool.Eraser && allLayerErasePointer != null;
-            strokeOriginal = !eraseAcrossLayers && doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
+            // Document selection operations replace this buffer instead of mutating it.
+            strokeSelection = eraseAcrossLayers ? null : doc.Mask;
+            strokeOriginal = strokeSelection != null ? Px.Get(strokeLayer.Bmp) : null;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
             brushFiltered = at;
             if (tool is PaintTool.Brush or PaintTool.Eraser)
@@ -837,7 +840,7 @@ namespace PaintClone
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
                     pressure: penStrokePointer != null ? penPressureSettings : default,
                     usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1,
-                    pigmentSelection: doc.Mask);
+                    pigmentSelection: strokeSelection);
                 brushRaster = MakeRaster();
                 brushRateTime = 0;
                 brushRate = 0;
@@ -1082,6 +1085,8 @@ namespace PaintClone
                 if (rulerBrushRasters != null)
                     foreach (var pass in rulerBrushRasters) pass.Finish();
             }
+            bool isBrushStroke = brushRaster != null;
+            bool changed = brushRaster?.Modified == true || rulerBrushRasters?.Any(pass => pass.Modified) == true;
             brushDwell?.Stop();
             brushDwell = null;
             brushRaster = null;
@@ -1106,22 +1111,33 @@ namespace PaintClone
             }
             else if (currentTarget)
             {
-                if (strokeOriginal != null && doc.Mask != null)
+                if (strokeOriginal != null && (!isBrushStroke || changed))
                 {
                     var current = Px.Get(layer.Bmp);
+                    bool restored = false;
+                    changed = false;
                     for (int i = 0; i < current.Length; i++)
                     {
-                        int m = doc.Mask[i];
-                        if (m == 255) continue;
-                        current[i] = m == 0 ? strokeOriginal[i] : Px.Lerp(strokeOriginal[i], current[i], m);
+                        int m = strokeSelection[i], before = strokeOriginal[i], painted = current[i];
+                        int clipped = m == 255 ? painted : m == 0 ? before : Px.Lerp(before, painted, m);
+                        restored |= clipped != painted;
+                        changed |= clipped != before;
+                        current[i] = clipped;
                     }
-                    Px.Set(layer.Bmp, current);
+                    if (restored)
+                    {
+                        Px.Set(layer.Bmp, current);
+                        doc.Touch();
+                    }
                 }
-                layer.Dirty = true;
-                doc.Touch();
-                doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
+                if (!isBrushStroke || changed)
+                {
+                    doc.Touch();
+                    doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
+                }
             }
             strokeOriginal = null;
+            strokeSelection = null;
             if (pen?.Captured == view) pen.Capture(null);
             view.Refresh();
         }
@@ -1269,6 +1285,7 @@ namespace PaintClone
             view.SelectionPolygon = null;
             view.InvalidateVisual();
             if (doc == null || !doc.HasSel) return;
+            if (painting) FinishStroke();
             doc.SetSelection(null, SelMode.Replace);
             doc.Commit("Deselect All", pixels: false, selectionOnly: true);
         }

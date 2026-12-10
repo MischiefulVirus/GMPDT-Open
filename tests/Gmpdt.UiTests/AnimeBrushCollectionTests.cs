@@ -44,6 +44,44 @@ public sealed class AnimeBrushCollectionTests
             ExportReviewFiles(output);
     }
 
+    [Fact]
+    public void Native_pack_round_trip_preserves_all_42_recipes_and_their_groups()
+    {
+        var pack = CreateReviewPack();
+        var scratch = Directory.CreateTempSubdirectory("gmpdt-anime-pack-");
+        try
+        {
+            var initialPath = Path.Combine(scratch.FullName, "review.gmpbrushes");
+            File.WriteAllText(initialPath, JsonSerializer.Serialize(pack));
+            var first = new CustomBrushLibrary(Path.Combine(scratch.FullName, "import"));
+            Assert.Equal(42, BrushCatalog.ImportPack(first, initialPath));
+
+            // Export the persisted library and import into a fresh one, not the in-memory recipes.
+            var exportedPath = Path.Combine(scratch.FullName, "export.gmpbrushes");
+            BrushCatalog.ExportPack(new CustomBrushLibrary(first.Folder), exportedPath);
+            var second = new CustomBrushLibrary(Path.Combine(scratch.FullName, "reimport"));
+            Assert.Equal(42, BrushCatalog.ImportPack(second, exportedPath));
+            var reopened = new CustomBrushLibrary(second.Folder);
+            var stored = reopened.Load().ToDictionary(preset => preset.Name, StringComparer.Ordinal);
+            var catalog = BrushCatalog.ReadSettings(reopened);
+            Assert.Equal(42, stored.Count);
+            Assert.Equal(pack.Catalog.Groups, catalog.Groups);
+            Assert.Equal(pack.Catalog.Sizes, catalog.Sizes);
+            Assert.Equal(42, catalog.Assignments.Count);
+            foreach (var original in pack.Presets)
+            {
+                // Built-ins keep their names; only the first import should add a suffix.
+                var name = original.Name + " (import)";
+                Assert.True(stored.TryGetValue(name, out var actual), "Missing imported brush: " + name);
+                Assert.Equal(pack.Catalog.Assignments[original.Name], catalog.Assignments[name]);
+                // Compare the complete serialized contract, including nested dynamics and tip pixels.
+                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(original with { Name = name }),
+                    JsonSerializer.SerializeToElement(actual)), "Preset changed in the round trip: " + name);
+            }
+        }
+        finally { scratch.Delete(recursive: true); }
+    }
+
     [AvaloniaFact]
     public void New_collections_show_seven_rows_and_MCP_selects_a_builtin_without_an_undo()
     {
@@ -82,14 +120,20 @@ public sealed class AnimeBrushCollectionTests
         }
     }
 
-    private static void ExportReviewFiles(string folder)
+    private static BrushPack CreateReviewPack()
     {
-        Directory.CreateDirectory(folder);
         var families = AnimeBrushPresets.Collections;
         var groups = families.Select(family => family.Name).ToArray();
         var assignments = families.SelectMany(family => family.Entries.Select(entry => (entry.Preset.Name, Group: family.Name)))
             .ToDictionary(entry => entry.Name, entry => entry.Group, StringComparer.OrdinalIgnoreCase);
-        var pack = new BrushPack(1, AnimeBrushPresets.All, new BrushCatalogSettings(1, groups, assignments, []));
+        return new BrushPack(1, AnimeBrushPresets.All, new BrushCatalogSettings(1, groups, assignments, []));
+    }
+
+    private static void ExportReviewFiles(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var families = AnimeBrushPresets.Collections;
+        var pack = CreateReviewPack();
         var packPath = Path.Combine(folder, "GMPDT-Anime-VN-Brushes.gmpbrushes");
         File.WriteAllText(packPath, JsonSerializer.Serialize(pack));
         var library = new CustomBrushLibrary(Path.Combine(folder, "validation-library-" + Guid.NewGuid().ToString("N")));

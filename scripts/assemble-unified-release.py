@@ -148,6 +148,17 @@ def smoke(staging, rid, sha):
                             expected_error="uses 16-bit precision")
                 call_bridge(bridge, editor.pid, "new_image",
                             {"width": 32, "height": 24, "transparent": True, "name": "release-smoke"})
+                brushes = call_bridge(bridge, editor.pid, "list_brushes")
+                collections = {"Anime / VN: " + name for name in (
+                    "Inking", "Cels", "Eyes & Hair", "Rendering", "Backgrounds", "Accents",
+                )}
+                anime = [brush for brush in brushes if (brush.get("collection") or "").startswith("Anime / VN: ")]
+                if (len(anime) != 42 or len({brush["name"].casefold() for brush in anime}) != 42
+                        or {brush["collection"] for brush in anime} != collections
+                        or any(sum(brush["collection"] == group for brush in anime) != 7 for group in collections)
+                        or any(not brush.get("useCase") or brush.get("custom") for brush in anime)):
+                    raise RuntimeError("The packaged editor did not expose all 42 built-in Anime / VN brushes")
+                print(f"{rid}: verified all 42 Anime / VN brushes in the extracted editor", flush=True)
                 call_bridge(bridge, editor.pid, "paint_stroke",
                             {"points": [{"x": 10, "y": 10}], "size": 8, "hardness": 100,
                              "color": "#FF0000", "antialias": False})
