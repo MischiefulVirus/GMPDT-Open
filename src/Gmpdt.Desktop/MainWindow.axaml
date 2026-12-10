@@ -348,6 +348,9 @@
           <ToggleButton x:Name="VectorInkWidthPicker" IsVisible="False" Content="Set ink width" Classes="brushOption"
                         Click="OnVectorInkWidthPicker" ToolTip.Tip="Click a stroke to apply the brush size shown here"
                         AutomationProperties.Name="Set ink stroke width" />
+          <CheckBox x:Name="CloneStampHeal" Content="Heal" IsVisible="False" Margin="6,0,0,0"
+                    AutomationProperties.Name="Heal sampled texture"
+                    ToolTip.Tip="Ctrl-click a clean source, then paint the blemish. Heal transfers texture while matching the surrounding color and preserving transparency." />
           <CheckBox x:Name="EraseAllLayers" Content="All layers" IsVisible="False" Margin="6,0,0,0"
                     AutomationProperties.Name="Erase across visible layers"
                     ToolTip.Tip="Erase across visible, unlocked pixel layers. Does not erase masks, editable text, shapes, ink, comic panels, or adjustments." />

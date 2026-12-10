@@ -11,6 +11,13 @@ namespace PaintClone
         int Style, int Alignment, int Color, bool Antialias, float OutlineWidth, int OutlineColor,
         float LetterSpacing, float LineSpacing, bool Vertical)
     {
+        // Older editable layers omit this flag and keep the original left-to-right columns.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool RightToLeftColumns { get; init; }
+
+        internal float ColumnX(int index, float advance) => X + (RightToLeftColumns ? -index : index) * advance;
+        internal float ColumnsLeft(int count, float advance) => RightToLeftColumns ? ColumnX(count - 1, advance) : X;
+
         internal Font OpenFont()
         {
             float size = Math.Clamp(float.IsFinite(Size) ? Size : 24, 1, 500);
@@ -39,7 +46,7 @@ namespace PaintClone
                 {
                     if (Vertical)
                     {
-                        float x = X + i * step, y = Y;
+                        float x = ColumnX(i, step), y = Y;
                         foreach (string element in Elements(lines[i]))
                         {
                             DrawRun(element, x, y);
@@ -69,7 +76,7 @@ namespace PaintClone
                     width = Math.Max(width, measured);
                     height = Math.Max(height, (i + 1) * step);
                 }
-                float left = Vertical ? X : X - (Alignment == 1 ? width / 2 : Alignment == 2 ? width : 0);
+                float left = Vertical ? ColumnsLeft(lines.Length, step) : X - (Alignment == 1 ? width / 2 : Alignment == 2 ? width : 0);
                 return new RectangleF(left, Y, Math.Max(width, 12), Math.Max(height, 14));
 
                 void DrawRun(string value, float x, float y)

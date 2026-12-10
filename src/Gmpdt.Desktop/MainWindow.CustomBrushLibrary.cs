@@ -357,13 +357,19 @@ namespace PaintClone
         // ------------------------------------------------------------ import/export
 
         /// <summary>
-        /// Imports a picked local brush file (JSON preset or raster tip). Size and image
+        /// Imports a picked local brush file (JSON preset, raster tip, or a sampled ABR set). Size and image
         /// dimensions are rejected before pixels are decoded, and the imported brush is
         /// persisted to the per-user library before becoming the active brush.
         /// </summary>
         public bool TryImportBrushFile(string path, out string error)
         {
             error = null;
+            if (IsAbrBrushFile(path))
+            {
+                try { ActivateAbrTips(SaveAbrTips(path, RequireBrushLibrary())); return true; }
+                catch (Exception exception) when (CustomBrushLibrary.IsBrushFileError(exception))
+                { error = exception.Message; return false; }
+            }
             if (!CustomBrushImport.TryLoad(path, out var preset, out error)) return false;
             BrushPreset imported;
             try
@@ -422,13 +428,13 @@ namespace PaintClone
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Import tip or brush preset",
+                Title = "Import brush preset or sampled tips",
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
                     new FilePickerFileType("Brush preset or tip")
                     {
-                        Patterns = new[] { "*.json", "*.png", "*.bmp", "*.gif" },
+                        Patterns = new[] { "*.json", "*.png", "*.bmp", "*.gif", "*.abr", "*.ABR" },
                     },
                     new FilePickerFileType("All files") { Patterns = new[] { "*" } },
                 },
@@ -440,6 +446,11 @@ namespace PaintClone
             if (string.IsNullOrEmpty(path))
             {
                 await Dialogs.Info(this, "Could not load brush", "Choose a brush file stored on this computer.");
+                return;
+            }
+            if (IsAbrBrushFile(path))
+            {
+                if (!windowClosed) await ImportPickedAbrFileAsync(path);
                 return;
             }
             if (!windowClosed && !TryImportBrushFile(path, out string error))

@@ -68,7 +68,9 @@ namespace PaintClone
             document.Layers.Add(new Layer(Px.Clone(image), Path.GetFileName(path)));
             document.Cur = 0;
             document.Commit("Open Image");
-            document.FilePath = path;
+            // Lossy JPEG re-encoding is not a metadata round trip. A protected
+            // original starts with Save As, just like a lossy PSD import.
+            document.FilePath = JpegSourceProtection.Track(document, path) ? null : path;
             document.Name = Path.GetFileName(path);
             document.MarkSaved();
             return document;
@@ -76,6 +78,7 @@ namespace PaintClone
 
         public static void Save(Document document, string path)
         {
+            JpegSourceProtection.RequireDifferentPath(document, path);
             if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
             if (document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata) &&
@@ -96,6 +99,12 @@ namespace PaintClone
             document.FilePath = path;
             document.Name = Path.GetFileName(path);
             document.MarkSaved();
+        }
+
+        internal static void Export(Document document, Bitmap image, string path)
+        {
+            JpegSourceProtection.RequireDifferentPath(document, path);
+            Export(image, path);
         }
 
         public static void Export(Bitmap image, string path)

@@ -49,6 +49,24 @@ public sealed class PrecisionPsdFileRoutingTests
     }
 
     [AvaloniaFact]
+    public async Task File_Open_Routes_PackBits_16_Bit_Psd_To_An_Editable_Precision_Tab()
+    {
+        using var files = new Fixture();
+        using var ui = new IntakeWindow();
+        string path = Path.Combine(files.Folder, "RLE exact RGB.psd");
+        Fixture.Write(path, 16, Array.Empty<byte>(), packBits: true);
+        byte[] original = File.ReadAllBytes(path);
+
+        Assert.True(await ui.Window.TryOpenPrecisionPathAsync(path));
+        var pane = VerifyNativePane(ui.Window);
+        string exported = Path.Combine(files.Folder, "rle-export.png");
+        pane.CurrentProject!.Composite().SaveNewFile(exported);
+        Assert.Equal(((ushort)0x1235, (ushort)0xABCE, (ushort)0xFEDC, ushort.MaxValue),
+            HighDepthPng.Load(exported).Pixel(1, 0));
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [AvaloniaFact]
     public async Task Unsupported_Psd_Stays_On_Precision_Error_Path_And_Does_Not_Block_Later_Startup_File()
     {
         using var files = new Fixture();
@@ -190,7 +208,7 @@ public sealed class PrecisionPsdFileRoutingTests
             Write(Unsupported, 16, new byte[8]);
         }
 
-        private static void Write(string path, ushort depth, byte[] layerData)
+        internal static void Write(string path, ushort depth, byte[] layerData, bool packBits = false)
         {
             using var output = File.Create(path);
             output.Write("8BPS"u8);
@@ -205,8 +223,18 @@ public sealed class PrecisionPsdFileRoutingTests
             Write32(0);
             Write32((uint)layerData.Length);
             output.Write(layerData);
-            Write16(0);
-            if (depth == 8) output.Write(new byte[] { 0x12, 0x13, 0x34, 0x35, 0x56, 0x57 });
+            Write16((ushort)(packBits ? 1 : 0));
+            if (packBits)
+            {
+                foreach (var _ in new[] { 0, 1, 2 }) Write16(5);
+                foreach (ushort first in new ushort[] { 0x1234, 0xABCD, 0xFEDB })
+                {
+                    output.WriteByte(3); // Four literal bytes for two RGB16 samples.
+                    Write16(first);
+                    Write16((ushort)(first + 1));
+                }
+            }
+            else if (depth == 8) output.Write(new byte[] { 0x12, 0x13, 0x34, 0x35, 0x56, 0x57 });
             else
                 foreach (ushort value in new ushort[] { 0x1234, 0x1235, 0xABCD, 0xABCE, 0xFEDB, 0xFEDC })
                     Write16(value);

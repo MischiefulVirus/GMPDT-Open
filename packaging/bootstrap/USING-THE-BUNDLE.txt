@@ -1,0 +1,25 @@
+GMPDT with a private .NET runtime
+
+Open GMPDT.exe (Windows) or ./GMPDT (Linux) at the TOP of this folder. The
+whole folder is required. No separate .NET 10 install, administrator rights,
+or PATH changes are needed. Linux still needs a glibc-based x64 desktop with
+the usual font/display libraries. This is not a macOS, mobile, or Alpine build.
+
+Keep projects outside this folder. The in-app updater updates the editor
+under app/. It does not update the copy of Microsoft's .NET runtime in
+runtime/. For .NET security patches, download a freshly packaged
+runtime-included build and extract or install it into a NEW folder. Check
+RUNTIME-INFO.txt to see the exact runtime included. Keep the old copy until
+the new one opens your projects.
+
+For MCP clients, use runtime/dotnet (runtime\dotnet.exe on Windows) as the
+command and the full path to app/mcp/GMPDT.Mcp.dll as the first argument.
+
+Portable uninstall: close the editor and remove only the extracted folder.
+Setup install: use Windows Settings > Apps to uninstall the edition. The
+installer leaves user projects, application preferences, and any unknown
+files alone. Windows editions can be installed side by side.
+
+The archive's runtime/LICENSE.txt and accompanying third-party notices are
+Microsoft's redistributable runtime notices. The editor's own license and
+third-party notices are in app/.

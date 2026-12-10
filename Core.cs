@@ -1238,6 +1238,11 @@ namespace PaintClone
                 Run = (s, w, h, p) => { var lut = new int[256]; double ib = p[0], iw = Math.Max(ib + 1, p[1]);
                     for (int i = 0; i < 256; i++) lut[i] = Cl(255 * Math.Pow(Math.Max(0, Math.Min(1, (i - ib) / (iw - ib))), 1 / p[2]));
                     return Map(s, c => (c & AM) | (lut[R(c)] << 16) | (lut[G(c)] << 8) | lut[B(c)]); } },
+            new Effect { Name = "White Balance", Ps = new[] {
+                Choice("Neutral reference", 0, "None (manual)", "Use sample below"),
+                Ink("Neutral sample (foreground)", 0x808080, 1),
+                P("Temperature (cool / warm)", -100, 100, 0), P("Tint (green / magenta)", -100, 100, 0),
+                P("Strength %", 0, 100, 100) }, Run = ApplyPhotoWhiteBalance },
             new Effect { Name = "Posterize", Ps = new[] { P("Levels", 2, 64, 16) },
                 Run = (s, w, h, p) => { double n = p[0] - 1; Func<int, int> q = v => Cl(Math.Round(v / 255.0 * n) * 255.0 / n);
                     return Map(s, c => (c & AM) | (q(R(c)) << 16) | (q(G(c)) << 8) | q(B(c))); } },

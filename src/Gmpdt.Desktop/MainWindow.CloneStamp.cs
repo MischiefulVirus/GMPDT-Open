@@ -15,20 +15,25 @@ namespace PaintClone
             internal readonly Layer Layer;
             internal readonly SD.Bitmap Snapshot;
             internal readonly int[] Original;
+            internal readonly SampledHealStroke Healing;
             internal readonly SD.PointF Offset;
             internal SD.PointF Last;
 
-            internal CloneStampStroke(Document document, SD.PointF source, SD.PointF destination)
+            internal CloneStampStroke(Document document, SD.PointF source, SD.PointF destination, bool heal)
             {
                 Document = document;
                 Layer = document.Active;
-                Snapshot = Px.Clone(Layer.Bmp);
-                Original = document.HasSel ? Px.Get(Snapshot) : null;
+                if (heal) Healing = new SampledHealStroke(Layer.Bmp, document.Mask);
+                else
+                {
+                    Snapshot = Px.Clone(Layer.Bmp);
+                    Original = document.HasSel ? Px.Get(Snapshot) : null;
+                }
                 Offset = new SD.PointF(source.X - destination.X, source.Y - destination.Y);
                 Last = destination;
             }
 
-            public void Dispose() => Snapshot.Dispose();
+            public void Dispose() => Snapshot?.Dispose();
         }
 
         private CloneStampStroke cloneStampStroke;
@@ -53,7 +58,8 @@ namespace PaintClone
             }
             if (CloneStampSource is not { } source) return;
 
-            cloneStampStroke = new CloneStampStroke(doc, source, at);
+            bool heal = this.FindControl<CheckBox>("CloneStampHeal")?.IsChecked == true;
+            cloneStampStroke = new CloneStampStroke(doc, source, at, heal);
             MoveCloneStamp(at);
         }
 
@@ -64,6 +70,13 @@ namespace PaintClone
 
             var last = stroke.Last;
             float width = (float)brushSize;
+            if (stroke.Healing != null)
+            {
+                bool wrote = stroke.Healing.Draw(stroke.Offset, last, at, width);
+                stroke.Last = at;
+                if (wrote) { doc.Touch(); view.Refresh(); }
+                return;
+            }
             bool antialias = this.FindControl<ToggleButton>("BrushAntialias")?.IsChecked == true;
             DrawCloneStampSegment(stroke.Layer.Bmp, stroke.Snapshot, stroke.Offset, last, at, width, antialias);
             stroke.Last = at;
@@ -87,8 +100,8 @@ namespace PaintClone
             cloneStampStroke = null;
             using (stroke)
             {
-                if (doc == stroke.Document && doc.Active == stroke.Layer)
-                    doc.Commit("Clone Stamp");
+                if (doc == stroke.Document && doc.Active == stroke.Layer && stroke.Healing?.Changed != false)
+                    doc.Commit(stroke.Healing == null ? "Clone Stamp" : "Sampled Healing");
             }
         }
 

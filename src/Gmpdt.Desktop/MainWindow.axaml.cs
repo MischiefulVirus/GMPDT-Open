@@ -369,6 +369,7 @@ namespace PaintClone
             this.FindControl<NumericUpDown>("BrushSize").IsVisible = HasWidthOptions;
             this.FindControl<Button>("BrushSizeDecrease").IsVisible = HasWidthOptions;
             this.FindControl<Button>("BrushSizeIncrease").IsVisible = HasWidthOptions;
+            this.FindControl<CheckBox>("CloneStampHeal").IsVisible = tool == PaintTool.CloneStamp;
             this.FindControl<StackPanel>("RetouchOptions").IsVisible = IsRetouchTool;
             this.FindControl<ComboBox>("LiquifyMode").IsVisible = tool == PaintTool.LiquifyPush;
             UpdateTextToolVisibility();
@@ -1629,7 +1630,7 @@ namespace PaintClone
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
-                    Title = "Save Image",
+                    Title = JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
                     FileTypeChoices = requireOra ? SaveTypes().Take(1).ToArray() : layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
@@ -1661,14 +1662,7 @@ namespace PaintClone
             }
             try
             {
-                if (DocumentIo.IsLayeredFormat(path)) DocumentIo.Save(document, path);
-                else
-                {
-                    DocumentIo.Export(document.Composite(), path);
-                    document.FilePath = path;
-                    document.Name = Path.GetFileName(path);
-                    document.MarkSaved();
-                }
+                DocumentIo.Save(document, path);
                 if (tab == activeTab)
                 {
                     UpdateTitle();
@@ -1696,7 +1690,7 @@ namespace PaintClone
             if (document == null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Export Flattened Image",
+                Title = JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 DefaultExtension = "png",
                 FileTypeChoices = SaveTypes().Skip(2).ToArray(),
@@ -1709,7 +1703,7 @@ namespace PaintClone
             try
             {
                 using var flat = document.CopyExportComposite();
-                await Task.Run(() => DocumentIo.Export(flat, path));
+                await Task.Run(() => DocumentIo.Export(document, flat, path));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }
             catch (Exception error)

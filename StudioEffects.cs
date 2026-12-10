@@ -130,6 +130,50 @@ namespace PaintClone
                 Strength(50), Seed() }, (s,w,h,p) => Rain(s,w,h,Q(p[0]),p[1],p[2],Q(p[3]),C(p[4])));
         }
 
+        // Display-referred sRGB white balance for ordinary photo layers (not a RAW converter).
+        // Gains are applied in linear light, with a neutral reference corrected to its original luminance.
+        private static int[] ApplyPhotoWhiteBalance(int[] pixels, int w, int h, double[] values)
+        {
+            double strength = Math.Clamp(values[4] / 100, 0, 1);
+            if (strength == 0) return (int[])pixels.Clone();
+            double warm = Math.Clamp(values[2] / 100, -1, 1), tint = Math.Clamp(values[3] / 100, -1, 1);
+            double red = Math.Pow(2, .75 * warm + .35 * tint);
+            double green = Math.Pow(2, -.65 * tint);
+            double blue = Math.Pow(2, -.75 * warm + .35 * tint);
+            double brightness = .2126 * red + .7152 * green + .0722 * blue;
+            red /= brightness; green /= brightness; blue /= brightness;
+
+            int sample = (int)(long)values[1];
+            if (values[0] >= .5 && A(sample) != 0 && Math.Min(R(sample), Math.Min(G(sample), B(sample))) >= 4)
+            {
+                double r = Decode(R(sample)), g = Decode(G(sample)), b = Decode(B(sample));
+                double luminance = .2126 * r + .7152 * g + .0722 * b;
+                red *= Math.Clamp(luminance / r, .25, 4);
+                green *= Math.Clamp(luminance / g, .25, 4);
+                blue *= Math.Clamp(luminance / b, .25, 4);
+            }
+            int[] redLut = Table(red), greenLut = Table(green), blueLut = Table(blue);
+            return Map(pixels, c => A(c) == 0 ? c :
+                (c & AM) | (redLut[R(c)] << 16) | (greenLut[G(c)] << 8) | blueLut[B(c)]);
+
+            static double Decode(int value)
+            {
+                double s = value / 255d;
+                return s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
+            }
+            int[] Table(double gain)
+            {
+                gain = 1 + (gain - 1) * strength;
+                var table = new int[256];
+                for (int i = 0; i < table.Length; ++i)
+                {
+                    double linear = Math.Clamp(Decode(i) * gain, 0, 1);
+                    table[i] = Cl(255 * (linear <= .0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - .055));
+                }
+                return table;
+            }
+        }
+
         private static double ColorMatch(int c, int target, double tol, double feather)
         {
             double distance = Math.Max(Math.Abs(R(c) - R(target)),

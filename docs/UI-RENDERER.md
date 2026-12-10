@@ -58,8 +58,17 @@ layers and other synchronous compositing retain the CPU path.
 - Preview staging no longer makes an extra full-size copy for display. This
   is a separate CPU/memory improvement, not a claim of GPU compositing.
 
-Do not infer GPU effects from a Skia graphics-context label, or claim physical
-hardware acceleration from a headless test or software Vulkan run.
+Use **Test effect GPU** in **Graphics Diagnostics** to run a tiny known-image
+Vulkan job and compare the returned pixels against the expected result. A
+passing run reports the device it actually used. A missing or failed device
+continues to use CPU effects; the test is optional, never changes an open
+document, and is not a speed benchmark.
+
+The Skia graphics-context label describes interface rendering, not effect
+compute. Software Vulkan is not evidence of physical hardware acceleration.
+On Linux, the diagnostics note also distinguishes X11/XWayland, where pen
+pressure is available when the driver delivers pen events, from native
+Wayland, where tablet pressure has not been verified.
 
 ### Verification scope
 
@@ -77,5 +86,7 @@ unchanged source pixels.
 One warm RTX 2060 benchmark at 512 × 512 measured Surface Blur (radius 8) at
 about 73 ms on the reference CPU path versus 4 ms on Vulkan. Results vary by
 driver, scene, and setup overhead; small previews and unrelated filters are not
-covered by that measurement. Portable Windows tests verify application and
-package behavior, not a particular physical graphics card.
+covered by that measurement. The Windows diagnostic was also run with an
+RTX 2060: its three test pixels matched on physical Vulkan compute.
+That does not verify the Windows interface renderer on that GPU. Portable
+Windows tests verify package behavior independently of a particular card.

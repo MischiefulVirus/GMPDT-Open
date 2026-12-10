@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 # a replacement for the exhaustive development and package checks in CI.
 $areas = [ordered]@{
     brushes = @(
-        'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
+        'AbrBrushImportTests', 'AdvancedBrushEngineTests', 'AllLayerEraserTests', 'AnimeBrushCollectionTests', 'AreaPaintingToolsTests', 'BrushCatalogTests',
         'BrushCurveSvgTests', 'BrushInputContractTests', 'BrushLabPenInputTests', 'BrushLabTests', 'BrushLibraryTests',
         'BrushPaneAutomationSelectionTests', 'BrushPersistenceTests', 'BrushProceduralTests',
         'BrushSizeLayoutTests', 'CloneStampParityTests', 'CustomBrushLibraryParityTests',
@@ -42,23 +42,26 @@ $areas = [ordered]@{
     effects = @(
         'CustomPixelFilterTests', 'DenpaResizeSimdTests', 'EffectComparisonTests', 'EffectComputeContextTests',
         'EffectDiscoveryTests', 'EffectPreviewArgbSamplingTests', 'EffectPreviewTests', 'EffectRepeatParityTests',
-        'EffectsMenuTests', 'GpuEffectRoutingTests', 'MorphologicalAntialiasTests', 'MotionIllustrationEffectTests',
+        'EffectsMenuTests', 'GpuEffectRoutingTests', 'MorphologicalAntialiasTests', 'MotionIllustrationEffectTests', 'PhotoRetouchWorkflowTests',
         'PackedArgbBoxBlurTests', 'PrecisionEffectSelectionTests', 'PrecisionFilterPreviewCoreTests',
         'PrecisionFilterPreviewPaneTests', 'PrecisionPointAdjustmentTests', 'PrecisionPointPreviewTests',
         'SeaUrchinEmphasisLinesTests', 'SpecialEffectsParityTests', 'VulkanBlurBackendTests', 'WarpParityTests'
     )
     animation = @(
-        'AnimationProjectTests', 'MotionIllustrationEffectTests', 'StudioMotionParityTests'
+        'AnimationProjectTests', 'AnimationVideoExportTests', 'MotionIllustrationEffectTests', 'StudioMotionParityTests'
     )
     imports = @(
-        'FileDropTests', 'FileIntakeTests', 'HighDepthPngTests', 'ImageClipboardTests', 'LayerFileActionsTests',
+        'AbrBrushImportTests', 'FileDropTests', 'FileIntakeTests', 'HighDepthPngTests', 'ImageClipboardTests', 'LayerFileActionsTests',
         'LayeredPsdTests', 'OpenRasterReadValidationTests', 'PaletteTests', 'PortableCodecTests',
         'PrecisionFileIntakeTests', 'PrecisionFileRoutingTests', 'PrecisionPsd16Tests',
         'PrecisionPsdFileRoutingTests', 'TextFontImportSafetyTests', 'WebImageDropUiTests',
         'WebImageImportTests', 'WebImageResponseAccountingTests'
     )
+    text = @(
+        'TextFontImportSafetyTests', 'TextToolParityTests', 'VerticalColumnOrderTests'
+    )
     settings = @(
-        'CommandMenuIconTests', 'CustomShortcutTests', 'EditorThemeParityTests', 'GraphicsDiagnosticReportTests',
+        'CommandMenuIconTests', 'CustomShortcutTests', 'EditorThemeParityTests', 'GraphicsDiagnosticReportTests', 'GraphicsGpuProbeTests',
         'SettingsHubTests', 'StudioLayoutTests', 'StudioProfilesTests', 'UiRendererPreferenceTests',
         'UpdateDeferredNoticeTests', 'UpdateFeedTests', 'UpdateRestartCloseTests', 'UpdateStagingTests',
         'UpdateUiTests', 'UpdaterPreflightPolicyTests', 'WorkspaceDockingTests'

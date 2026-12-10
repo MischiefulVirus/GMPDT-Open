@@ -305,10 +305,12 @@ namespace PaintClone
             else
             {
                 using var export = doc.CopyExportComposite();
-                DocumentIo.Export(export, path);
+                DocumentIo.Export(doc, export, path);
             }
             RefreshAutomationUi();
-            return new { path, exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null) };
+            bool exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null);
+            if (JpegSourceProtection.Applies(doc)) return new { path, exported, metadataWarning = JpegSourceProtection.CopyWarning };
+            return new { path, exported };
         }
 
         private void RefreshAutomationUi()

@@ -25,7 +25,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private static readonly FilePickerFileType PngType = new("PNG image")
         { Patterns = new[] { "*.png", "*.PNG" }, MimeTypes = new[] { "image/png" } };
 
-    private static readonly FilePickerFileType PsdInputType = new("Flattened 16-bit RGB PSD (raw)")
+    private static readonly FilePickerFileType PsdInputType = new("Flattened 16-bit RGB PSD (raw or RLE)")
         { Patterns = new[] { "*.psd", "*.PSD" }, MimeTypes = new[] { "image/vnd.adobe.photoshop" } };
 
     private static readonly FilePickerFileType ProjectType = new("GMPDT 16-bit layered project")
@@ -608,7 +608,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     internal static HighDepthProject ReadProjectPath(string path)
     {
         if (path.EndsWith(".psb", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("16-bit PSB is not supported. Use a flattened, raw 16-bit RGB PSD v1 or a 16-bit PNG.");
+            throw new NotSupportedException("16-bit PSB is not supported. Use a flattened 16-bit RGB PSD v1 with raw or RLE compression, or a 16-bit PNG.");
         if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
         {
             using var input = File.OpenRead(path);

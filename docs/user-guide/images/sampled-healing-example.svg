@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 164" role="img" aria-labelledby="t d">
+  <title id="t">Exact clone versus sampled healing</title>
+  <desc id="d">A cool violet detail on a cool gray donor is compared with a warm blemished target. Cloning transfers the donor color; sampled healing transfers its texture detail but matches the surrounding warm tone.</desc>
+  <rect width="720" height="164" rx="12" fill="#22242b"/>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="#f3f3f3" font-size="16">
+    <text x="96" y="29">Donor texture</text><text x="272" y="29">Target spot</text>
+    <text x="448" y="29">Exact clone</text><text x="624" y="29">Sampled heal</text>
+  </g>
+  <rect x="20" y="44" width="152" height="82" rx="7" fill="#5a646e"/>
+  <g fill="#645a82"><path d="m55 86 19-8 8 5-18 8zM86 76l18-7 8 4-17 8zM98 93l22-9 7 5-18 8z"/></g>
+  <rect x="196" y="44" width="152" height="82" rx="7" fill="#a08c70"/>
+  <path d="M249 88q0-16 17-20 27-3 30 14 1 19-22 20-22 3-25-14z" fill="#e62846"/>
+  <rect x="372" y="44" width="152" height="82" rx="7" fill="#a08c70"/>
+  <ellipse cx="448" cy="85" rx="43" ry="29" fill="#5a646e"/>
+  <g transform="translate(352 0)" fill="#645a82"><path d="m55 86 19-8 8 5-18 8zM86 76l18-7 8 4-17 8zM98 93l22-9 7 5-18 8z"/></g>
+  <rect x="548" y="44" width="152" height="82" rx="7" fill="#a08c70"/>
+  <g transform="translate(528 0)" fill="#aa8284"><path d="m55 86 19-8 8 5-18 8zM86 76l18-7 8 4-17 8zM98 93l22-9 7 5-18 8z"/></g>
+  <text x="360" y="148" font-family="system-ui, sans-serif" text-anchor="middle" fill="#c6c7ce" font-size="12">Illustrated with the source, target, and corrected colors from the healing regression test.</text>
+</svg>

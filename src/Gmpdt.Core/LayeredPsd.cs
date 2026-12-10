@@ -452,6 +452,15 @@ namespace PaintClone
             }
         }
 
+        // Native 16-bit composites encode bytes (not ushort samples) with the same
+        // PackBits row grammar as the 8-bit layered reader. Never cross a row boundary.
+        internal static void ReadPackBitsRow(Stream input, int encodedLength, Span<byte> row)
+        {
+            if (encodedLength <= 0 || encodedLength > input.Length - input.Position)
+                throw new InvalidDataException("Invalid PSD RLE row length.");
+            Unpack(new Reader(input, input.Position + encodedLength), row);
+        }
+
         private static void Unpack(Reader data, Span<byte> row)
         {
             int i = 0;

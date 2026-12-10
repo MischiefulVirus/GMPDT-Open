@@ -77,21 +77,52 @@ internal sealed partial class HighDepthPng
 
         Span<byte> compression = stackalloc byte[2];
         input.ReadExactly(compression);
-        if (BinaryPrimitives.ReadUInt16BigEndian(compression) != 0)
-            throw UnsupportedPsd16("compressed image data; choose raw/uncompressed planar data");
-        long pixelBytes = (long)width * height * channels * sizeof(ushort);
-        long available = input.Length - input.Position;
-        if (available != pixelBytes)
-            throw new InvalidDataException(available < pixelBytes
-                ? "Truncated precision PSD image planes."
-                : "Unexpected data after the three precision PSD image planes.");
+        int compressionMethod = BinaryPrimitives.ReadUInt16BigEndian(compression);
+        if (compressionMethod is not (0 or 1))
+            throw UnsupportedPsd16("this image compression; choose raw or PackBits/RLE planar data");
+        int scanlines = checked(height * channels);
+        byte[]? packedLengths = null;
+        if (compressionMethod == 1)
+        {
+            // PSD v1 stores one big-endian byte count per row, channel by channel.
+            // Validate the whole table before allocating/decompressing any image tiles.
+            int tableSize = checked(scanlines * 2);
+            if (input.Length - input.Position < tableSize)
+                throw new InvalidDataException("Truncated precision PSD RLE scanline table.");
+            packedLengths = new byte[tableSize];
+            input.ReadExactly(packedLengths);
+            long packedBytes = 0;
+            for (int i = 0; i < packedLengths.Length; i += 2)
+            {
+                ushort length = BinaryPrimitives.ReadUInt16BigEndian(packedLengths.AsSpan(i, 2));
+                if (length == 0) throw new InvalidDataException("Empty precision PSD RLE scanline.");
+                packedBytes += length;
+            }
+            if (packedBytes != input.Length - input.Position)
+                throw new InvalidDataException("Precision PSD RLE row sizes do not match the image payload.");
+        }
+        else
+        {
+            long pixelBytes = (long)width * scanlines * sizeof(ushort);
+            long available = input.Length - input.Position;
+            if (available != pixelBytes)
+                throw new InvalidDataException(available < pixelBytes
+                    ? "Truncated precision PSD image planes."
+                    : "Unexpected data after the three precision PSD image planes.");
+        }
 
         var pixels = PrecisionTileRaster.Blank(width, height, channels).Edit();
         byte[] row = new byte[width * sizeof(ushort)];
         for (int channel = 0; channel < channels; channel++)
             for (int y = 0; y < height; y++)
             {
-                input.ReadExactly(row);
+                if (packedLengths is null) input.ReadExactly(row);
+                else
+                {
+                    int index = (channel * height + y) * 2;
+                    int encodedLength = BinaryPrimitives.ReadUInt16BigEndian(packedLengths.AsSpan(index, 2));
+                    LayeredPsd.ReadPackBitsRow(input, encodedLength, row);
+                }
                 for (int x = 0; x < width; x++)
                     pixels.Set(x, y, channel, BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(x * 2, 2)));
             }

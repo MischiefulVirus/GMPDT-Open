@@ -371,6 +371,7 @@ namespace PaintClone
             controls.Children.Add(MakeButton("Export GIF…", ExportGif));
             controls.Children.Add(MakeButton("Play / pause", TogglePlayback));
             controls.Children.Add(MakeButton("Export APNG…", () => _ = ExportApngAsync()));
+            controls.Children.Add(MakeButton("Export video...", () => _ = ShowVideoExportAsync()));
             controls.Children.Add(new TextBlock
             {
                 Text = "Duration (ms)",

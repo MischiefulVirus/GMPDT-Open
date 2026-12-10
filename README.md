@@ -30,7 +30,7 @@ A desktop raster editor for Windows and Linux.</p>
 | Frame animation | Settings and themes |
 | :--- | :--- |
 | <a href="docs/user-guide/images/animation-timeline.png"><img src="docs/user-guide/images/animation-timeline.png" width="400" alt="Timeline showing five frames of a bouncing ball with adjustable frame durations"></a> | <a href="docs/readme/settings.png"><img src="docs/readme/settings.png" width="400" alt="Settings window with categories for appearance, pen pressure, graphics, updates, recovery, plugins, and automation"></a> |
-| Work frame by frame with onion skinning and per-frame timing, then export GIF or APNG. [Animation guide](docs/user-guide/animation-comics-print.md) | Pick a theme, edit shortcuts, or change your pen and update preferences in one place. [Settings guide](docs/user-guide/README.md#change-app-settings) |
+| Work frame by frame with onion skinning and per-frame timing, then export GIF, APNG, MP4, or WebM. Video uses optional FFmpeg. [Animation guide](docs/user-guide/animation-comics-print.md) | Pick a theme, edit shortcuts, or change your pen and update preferences in one place. [Settings guide](docs/user-guide/README.md#change-app-settings) |
 
 | Comic and print tools | 16-bit editing |
 | :--- | :--- |
@@ -38,6 +38,25 @@ A desktop raster editor for Windows and Linux.</p>
 | Lay out panels and cover spreads with print guides, then prepare CMYK exports. [Print workflows](docs/ILLUSTRATION-WORKFLOWS.md) | Paint and adjust layered 16-bit images in a dedicated tab without reducing the stored samples to 8-bit. [High bit depth guide](docs/HIGH-BIT-DEPTH.md) |
 
 [Full feature reference](docs/REFERENCE.md) · [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md)
+
+## Editing workflows
+
+- **Photo editing:** Curves, Levels, hue and saturation, adjustable White Balance,
+  masks, Clone Stamp and sampled healing. [Retouching guide](docs/user-guide/photo-retouch.md)
+- **Photoshop files:** Open and export supported layered 8-bit RGB PSDs.
+  Keep an ORA master for GMPDT-specific layer features.
+  [PSD compatibility limits](docs/LAYERED-PSD.md)
+- **Drawing and comics:** Pen pressure, editable comic panels, screentones,
+  perspective and symmetry guides, and gap closing for fills.
+  [Brush and tablet guide](docs/user-guide/brushes-and-inking.md) ·
+  [Comics and printing](docs/user-guide/animation-comics-print.md)
+- **Color and print:** Native 16-bit editing for supported formats, plus
+  ICC-based CMYK soft proof and print export where Little CMS 2 is available.
+  [16-bit formats](docs/HIGH-BIT-DEPTH.md) · [Print profiles](docs/PRINT-PROFILES.md)
+
+Eligible effects can use Vulkan on both Windows and Linux and fall back to
+the CPU when unavailable. That is separate from how the app draws its
+interface. See [graphics setup and diagnostics](docs/UI-RENDERER.md).
 
 ## Downloads
 
@@ -85,7 +104,9 @@ Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
 10.0.15 or later, fully extract [`GMPDT-win-x64.zip`](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip),
 and run `GMPDT.exe`.
 
-Both archives bundle the MCP bridge in `mcp/`. See [supported formats and packaging](docs/AVALONIA-PACKAGING.md).
+Both archives bundle the MCP bridge in `mcp/`. See
+[supported formats and packaging](docs/AVALONIA-PACKAGING.md) and the
+[Windows code signing policy](docs/WINDOWS-SIGNING.md). Runtime-included test builds and setup are described in [offline distribution](docs/OFFLINE-DISTRIBUTION.md).
 
 ### Updates
 

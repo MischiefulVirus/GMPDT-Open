@@ -63,14 +63,59 @@ public sealed class PrecisionPsd16Tests
         Assert.Equal(Value(0, 0, 0), HighDepthPng.ReadFlattenedRgb16Psd(neutralTag).Pixel(0, 0).R);
     }
 
+    [Fact]
+    public void PackBits_Decodes_Bytes_Per_Row_And_Never_Quantizes_Rgb16_Samples()
+    {
+        using var packed = RleFixture(
+            new byte[] { 128, 5, 0x12, 0x34, 0x12, 0x35, 0x12, 0x36, 128 }, // literal, legal no-ops
+            new byte[] { 251, 0x55 },                                      // six identical bytes
+            new byte[] { 253, 0x2a, 1, 0x2a, 0x2b },                    // four repeated, two literal
+            new byte[] { 251, 0x66 },
+            new byte[] { 251, 0x33 },
+            new byte[] { 251, 0x77 });
+        var image = HighDepthPng.ReadFlattenedRgb16Psd(packed);
+        Assert.Equal(((ushort)0x1234, (ushort)0x2a2a, (ushort)0x3333, ushort.MaxValue), image.Pixel(0, 0));
+        Assert.Equal(((ushort)0x1235, (ushort)0x2a2a, (ushort)0x3333, ushort.MaxValue), image.Pixel(1, 0));
+        Assert.Equal(((ushort)0x1236, (ushort)0x2a2b, (ushort)0x3333, ushort.MaxValue), image.Pixel(2, 0));
+        Assert.Equal(((ushort)0x5555, (ushort)0x6666, (ushort)0x7777, ushort.MaxValue), image.Pixel(2, 1));
+    }
+
+    [Fact]
+    public void PackBits_Rejects_Wrong_Table_Length_And_Packets_That_Do_Not_Fill_Exactly_One_Row()
+    {
+        byte[] good = { 251, 0x33 }; // Each row decodes to six bytes.
+        foreach (byte[] bad in new byte[][] { new byte[] { 250, 1 }, new byte[] { 252, 1 },
+                     new byte[] { 5, 1 }, new byte[] { 251 }, new byte[] { 128 }, Array.Empty<byte>() })
+        {
+            using var packet = RleFixture(bad, good, good, good, good, good);
+            Assert.Throws<InvalidDataException>(() => HighDepthPng.ReadFlattenedRgb16Psd(packet));
+        }
+
+        using var ok = RleFixture(good, good, good, good, good, good);
+        byte[] bytes = ok.ToArray();
+        using var wrongPayload = new MemoryStream(bytes[..^1]);
+        Assert.Throws<InvalidDataException>(() => HighDepthPng.ReadFlattenedRgb16Psd(wrongPayload));
+        using var missingTable = new MemoryStream(bytes[..44]); // Only two of six row lengths.
+        Assert.Throws<InvalidDataException>(() => HighDepthPng.ReadFlattenedRgb16Psd(missingTable));
+    }
+
+    private static MemoryStream RleFixture(params byte[][] rows)
+    {
+        var output = Fixture(compression: 1, includePlanes: false);
+        output.Position = output.Length;
+        foreach (var row in rows) Write16(output, checked((ushort)row.Length));
+        foreach (var row in rows) output.Write(row);
+        output.Position = 0;
+        return output;
+    }
+
     [Theory]
-    [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
     public void Compression_Variants_Are_Rejected_Rather_Than_Interpreted_As_Raw(int compression)
     {
         using var source = Fixture(compression: compression);
-        Assert.Contains("compressed", Assert.Throws<NotSupportedException>(() => HighDepthPng.ReadFlattenedRgb16Psd(source)).Message);
+        Assert.Contains("compression", Assert.Throws<NotSupportedException>(() => HighDepthPng.ReadFlattenedRgb16Psd(source)).Message);
     }
 
     [Theory]

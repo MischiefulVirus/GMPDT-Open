@@ -24,12 +24,16 @@ internal static class UiRendererDiagnostics
     internal static Task ShowAsync(Window owner, Func<string> effectStatus = null) =>
         CreateDialog(Program.RendererPlan, effectStatus?.Invoke()).ShowDialog(owner);
 
-    internal static Window CreateDialog(UiRendererPlan plan, string effectStatus)
+    internal static Window CreateDialog(UiRendererPlan plan, string effectStatus,
+        Func<CancellationToken, Task<string>> runGpuTest = null)
     {
         var observed = new SelectableTextBlock { Text = "Checking the first rendered frame…", TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(observed, "Observed UI renderer");
         var close = new Button { Content = "Close", IsDefault = true, IsCancel = true };
         var copy = new Button { Content = "Copy Diagnostic Report" };
+        var testGpu = new Button { Content = "Test effect GPU", HorizontalAlignment = HorizontalAlignment.Left };
+        var gpuTestStatus = new SelectableTextBlock { Text = "Not tested.", TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(gpuTestStatus, "Effect GPU test result");
         var copyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
         AutomationProperties.SetName(copyStatus, "Diagnostic report copy status");
         var buttons = new StackPanel
@@ -66,6 +70,9 @@ internal static class UiRendererDiagnostics
                     Text = effectStatus ?? "Separate from interface rendering; each effect determines its own compute support.",
                     TextWrapping = TextWrapping.Wrap
                 },
+                testGpu,
+                gpuTestStatus,
+                new SelectableTextBlock { Text = PenInputPath(plan), TextWrapping = TextWrapping.Wrap },
                 copyStatus,
                 buttons
             }
@@ -76,6 +83,33 @@ internal static class UiRendererDiagnostics
             SizeToContent = SizeToContent.Height, CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new Border { Padding = new Thickness(18), Child = grid }
+        };
+        CancellationTokenSource pending = null;
+        dialog.Closed += (_, _) => pending?.Cancel();
+        testGpu.Click += async (_, _) =>
+        {
+            if (pending != null) return;
+            using var request = new CancellationTokenSource();
+            pending = request;
+            testGpu.IsEnabled = false;
+            gpuTestStatus.Text = "Testing a few sample pixels...";
+            try
+            {
+                var result = runGpuTest != null ? await runGpuTest(request.Token)
+                    : await Task.Run(() => EffectGpuProbe.Run(request.Token), request.Token);
+                if (!request.IsCancellationRequested) gpuTestStatus.Text = result;
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is InvalidOperationException or ExternalException
+                or NotSupportedException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                if (!request.IsCancellationRequested) gpuTestStatus.Text = "The Vulkan test could not run. Hardware compute was not verified.";
+            }
+            finally
+            {
+                pending = null;
+                if (!request.IsCancellationRequested) testGpu.IsEnabled = true;
+            }
         };
         copy.Click += async (_, _) =>
         {
@@ -89,7 +123,7 @@ internal static class UiRendererDiagnostics
             try
             {
                 var build = InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
-                await clipboard.SetTextAsync(BuildReport(plan, observed.Text, effectStatus, build));
+                await clipboard.SetTextAsync(BuildReport(plan, observed.Text, effectStatus, build, gpuTestStatus.Text));
                 copyStatus.Text = "Copied. Nothing was sent.";
             }
             catch (Exception error) when (error is InvalidOperationException or
@@ -108,7 +142,7 @@ internal static class UiRendererDiagnostics
     }
 
     internal static string BuildReport(UiRendererPlan plan, string observed, string effectStatus,
-        InstalledUpdateBuild build) => string.Join("\n", new[]
+        InstalledUpdateBuild build, string gpuTest = null) => string.Join("\n", new[]
     {
         "GMPDT Graphics Diagnostics",
         $"Build: {build?.Tag ?? "development or unknown"}",
@@ -117,8 +151,18 @@ internal static class UiRendererDiagnostics
         $"Interface preference: {plan?.PreferenceLabel ?? "not captured"}",
         $"Configured path: {plan?.ConfiguredPath ?? "not captured"}",
         observed ?? "Observed frame: not available.",
-        effectStatus ?? "Image-processing compute: not reported."
+        effectStatus ?? "Image-processing compute: not reported.",
+        $"Effect GPU test: {gpuTest ?? "Not tested."}",
+        PenInputPath(plan)
     });
+
+    private static string PenInputPath(UiRendererPlan plan) => plan?.WindowSystem switch
+    {
+        UiWindowSystem.Win32 => "Pen input: Windows pen events can carry pressure. The GPU test does not test your tablet.",
+        UiWindowSystem.X11 => "Pen input: X11 / XWayland can receive tablet pressure when the driver exposes it, even with software rendering.",
+        UiWindowSystem.Wayland => "Pen input: native Wayland tablet pressure is not verified. If your stylus behaves like a mouse, relaunch with X11 / XWayland.",
+        _ => "Pen input: the display backend was not identified. Tablet pressure was not tested."
+    };
 
     private sealed class RendererProbe(Action<string> report) : Control
     {

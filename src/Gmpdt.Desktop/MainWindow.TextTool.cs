@@ -45,7 +45,7 @@ namespace PaintClone
         private NumericUpDown textFontSize;
         private readonly List<(SD.FontStyle Flag, ToggleButton Toggle)> textStyleToggles = new();
         private readonly HashSet<string> unlistedTextFonts = new(StringComparer.OrdinalIgnoreCase);
-        private ToggleButton editableText, textVertical, textAntialias;
+        private ToggleButton editableText, textVertical, textColumnsRtl, textAntialias;
         private float textCharacterSpacing, textLineSpacing, textOutlineWidth;
         private bool textOptionsUpdating;
 
@@ -130,6 +130,10 @@ namespace PaintClone
 
             editableText = TextToggle("Editable text", "Editable", true, 68);
             textVertical = TextToggle("Vertical text", "Vert", false, 37);
+            textColumnsRtl = TextToggle("Right-to-left vertical columns", "RTL cols", false, 65);
+            ToolTip.SetTip(textColumnsRtl, "Start the first vertical column here and place each new column to its left.");
+            textColumnsRtl.IsVisible = false;
+            textVertical.IsCheckedChanged += (_, _) => textColumnsRtl.IsVisible = textVertical.IsChecked == true;
             var sharedAA = this.FindControl<ToggleButton>("BrushAntialias");
             textAntialias = TextToggle("Text antialiasing", "AA", sharedAA?.IsChecked != false, 34);
             if (sharedAA != null)
@@ -139,6 +143,7 @@ namespace PaintClone
             }
             options.Children.Add(editableText);
             options.Children.Add(textVertical);
+            options.Children.Add(textColumnsRtl);
             options.Children.Add(textAntialias);
 
             var spacing = new Button { Content = "Spacing / outline", Padding = new Thickness(5, 2) };
@@ -306,6 +311,7 @@ namespace PaintClone
                 foreach (var (flag, toggle) in textStyleToggles)
                     toggle.IsChecked = ((SD.FontStyle)data.Style & flag) != 0;
                 textVertical.IsChecked = data.Vertical;
+                textColumnsRtl.IsChecked = data.RightToLeftColumns;
                 textAntialias.IsChecked = data.Antialias;
                 textCharacterSpacing = ClampTextOption(data.LetterSpacing, -10, 100);
                 textLineSpacing = ClampTextOption(data.LineSpacing, -10, 200);
@@ -404,7 +410,8 @@ namespace PaintClone
                 (int)style, Math.Max(0, textAlignment.SelectedIndex),
                 (draft.Reverse ? secondary : primary).ToArgb(), textAntialias.IsChecked == true,
                 textOutlineWidth, (draft.Reverse ? primary : secondary).ToArgb(),
-                textCharacterSpacing, textLineSpacing, textVertical.IsChecked == true);
+                textCharacterSpacing, textLineSpacing, textVertical.IsChecked == true)
+            { RightToLeftColumns = textVertical.IsChecked == true && textColumnsRtl.IsChecked == true };
         }
 
         private void RefreshTextDraft()
@@ -582,7 +589,7 @@ namespace PaintClone
                 {
                     if (data.Vertical)
                     {
-                        float x = data.X + i * lineAdvance;
+                        float x = data.ColumnX(i, lineAdvance);
                         float y = data.Y;
                         foreach (var element in TextElements(lines[i]))
                         {
@@ -610,7 +617,7 @@ namespace PaintClone
                         totalHeight = Math.Max(totalHeight, (i + 1) * lineAdvance);
                     }
                 }
-                Bounds = new SD.RectangleF(data.Vertical ? data.X : Left(width), data.Y,
+                Bounds = new SD.RectangleF(data.Vertical ? data.ColumnsLeft(lines.Length, lineAdvance) : Left(width), data.Y,
                     Math.Max(width, 12), Math.Max(totalHeight, 14));
 
                 void DrawRun(string value, float x, float y)

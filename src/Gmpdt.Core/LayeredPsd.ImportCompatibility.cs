@@ -172,7 +172,7 @@ internal static partial class LayeredPsd
         return destination;
     }
 
-    private static string ResolveKnownLinks(string path)
+    internal static string ResolveKnownLinks(string path)
     {
         // Normalize existing symlinked parent directories, not just a file alias.
         // This also recognizes the original when a folder is reached via a junction.

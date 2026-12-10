@@ -353,3 +353,11 @@ Choose **View → Drawing Guides → 3D Perspective Scene…**. The scene starts
 With snapping enabled, begin a brush or eraser stroke within eight screen pixels of a wireframe or its center. The stroke follows the closest direction from that object's axes and keeps that direction until release. The guides don't appear in exports or change your painting history.
 
 To preserve the setup, use **View → Drawing Guides → Guide Presets… → Save Current Guides** and name it. In that dialog, **Apply** restores the full saved scene; **Apply Camera Only** brings the saved camera into your current scene without replacing its objects. The standalone **3D Perspective Box** remains available. Scenes are wireframe drawing guides, not rendered 3D art; use a guide preset to save one separately from the canvas file.
+
+## Import Photoshop ABR tips
+
+In the **Brushes** pane, choose **Import** and pick a local `.abr`. Open **Custom** to find the imported tips; GMPDT selects the first. A duplicate name gets an **(import)** suffix. The original ABR and your existing brushes stay unchanged.
+
+This imports the **sampled tip shapes**, not the Photoshop brush engine. ABR versions 1 and 2, plus 6 and 10 (subversions 1 and 2), support raw and PackBits-compressed 8- or 16-bit grayscale masks. Names and spacing are retained for legacy records when present. Modern samples use the filename and tip number. Computed brushes, descriptor-only brush presets, textures, and Photoshop dynamics are not transferred. Set pressure, flow, taper and other behavior with the brush pane's **Edit** button (Brush Lab) after selecting a tip.
+
+GMPDT preserves mask proportions and averages larger tips onto its 256-pixel native grid. Each import is limited to 128 sampled tips, 64 MiB on disk, 4096 pixels per source side, and 32 megapixels across the set. A malformed or unsupported sampled tip rejects the batch rather than silently leaving a partial import.

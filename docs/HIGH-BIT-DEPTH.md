@@ -68,10 +68,11 @@ transforms every layer and mask together and can be undone in one step.
 ### Bring in PSD samples or convert an embedded profile
 
 **File → Open** can also read a local, flattened **16-bit RGB PSD** with
-three channels and raw (uncompressed) image data. It opens as one opaque
-precision layer. Save a new **.gmp16** project or export a **16-bit PNG**;
-the source PSD is never overwritten. Layered, compressed, profile-tagged,
-and non-RGB PSDs are outside this import path. Web drag-and-drop does not
+three channels and either raw (uncompressed) or PackBits/RLE composite
+data. It opens as one opaque precision layer. Save a new **.gmp16** project
+or export a **16-bit PNG**; the source PSD is never overwritten. Layered,
+ZIP-compressed, profile-tagged, and non-RGB PSDs are outside this import
+path. Web drag-and-drop does not
 place a 16-bit PSD as an ordinary bitmap: download it and use File → Open.
 
 On a precision document made from PNGs with a supported embedded RGB ICC

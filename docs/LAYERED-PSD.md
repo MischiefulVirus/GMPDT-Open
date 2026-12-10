@@ -18,7 +18,7 @@ opening a PSD asks for a destination so the original isn't silently replaced.
   folders. PSD stores layer opacity with 8-bit precision.
 - Reads raw, PackBits/RLE, ZIP, and ZIP-prediction layer pixels; writes raw
   channels and a merged composite. Windows and Linux share the same codec.
-- Does not support PSB, non-RGB/high-bit-depth documents, nested/isolated/masked
+- The layered codec does not support PSB, non-RGB/high-bit-depth documents, nested/isolated/masked
   folders, off-canvas pixels or masks, custom blend ranges, protected layer
   positions, smart objects, editable Photoshop text/shapes, vector masks,
   mask feathering/density, or live effects. Unsupported editable layer content
@@ -46,6 +46,16 @@ opening a PSD asks for a destination so the original isn't silently replaced.
 - Current guardrails: 256 MiB per PSD, no dimension above 30,000 px, 2,048 layer
   records, up to 48 million expanded canvas-layer pixels. A stack of ten
   1920 × 1080 raster layers uses about 21 million of those pixels.
+
+## Opening 16-bit PSD artwork
+
+**File → Open** automatically opens a flattened, opaque, three-channel RGB16 PSD v1
+in a native 16-bit tab. Raw and PackBits/RLE composite compression retain the
+original 16-bit values. ZIP, 16-bit Photoshop layers or masks, extra channels,
+embedded ICC profiles and PSB are not accepted by this import path. Keep the
+source PSD: this is an import, not a PSD16 round trip. Save the editable result
+as `.gmp16`, or export a flattened 16-bit PNG. The precision PSD import does not
+carry EXIF, XMP or IPTC into the exported PNG.
 
 The format follows [Adobe's PSD specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/).
 GMPDT's tests include a synthetic RGB document written using ImageMagick, in

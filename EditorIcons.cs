@@ -292,6 +292,10 @@ namespace PaintClone
                     Lines(accent, 6, 1, 6, 3); Lines(accent, 6, 14, 6, 16); Lines(accent, 0, 8, 2, 8); Lines(accent, 11, 8, 13, 8);
                     Lines(accent, 2, 3, 3, 4); Lines(accent, 10, 12, 11, 13);
                     g.FillPie(ink, 12, 8, 8, 8, 90, 180); g.DrawEllipse(pen, 12, 8, 8, 8); Lines(accent, 16, 8, 16, 16); break;
+                case "White Balance":
+                    g.DrawRectangle(pen, 2, 3, 15, 13);
+                    g.FillRectangle(gold, 4, 5, 5, 9); g.FillRectangle(soft, 10, 5, 5, 9);
+                    Lines(pen, 7, 18, 12, 18); break;
                 case "Hue / Saturation":
                     using (var red = new Pen(Color.FromArgb(244, 129, 137), 2.2f))
                     using (var yellow = new Pen(amber, 2.2f))

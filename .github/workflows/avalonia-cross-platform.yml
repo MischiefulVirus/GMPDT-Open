@@ -128,3 +128,37 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Build and verify offline downloads around the tested portable archive
+        if: matrix.profile == 'portable'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B scripts/test-offline-distribution.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $suffix = if ($IsWindows) { '.zip' } else { '.tar.gz' }
+          $pack = @('scripts/package-offline.py', '--rid', $env:EDITOR_RID,
+            '--portable', "artifacts/candidate/GMPDT-$($env:EDITOR_RID)$suffix",
+            '--output', 'artifacts/offline', '--smoke')
+          if ($IsWindows) {
+            # Pin the Inno compiler to its publisher's SHA-256; install only on this ephemeral runner.
+            $compiler = Join-Path $env:RUNNER_TEMP 'gmpdt-inno'
+            $tool = Join-Path $env:RUNNER_TEMP 'gmpdt-inno-6.7.3.exe'
+            Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $tool
+            if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Inno compiler SHA-256 mismatch' }
+            $setup = Start-Process -FilePath $tool -ArgumentList @('/CURRENTUSER','/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/NOICONS',('/DIR="' + $compiler + '"')) -Wait -PassThru -WindowStyle Hidden
+            if ($setup.ExitCode) { throw "Inno compiler installation exited $($setup.ExitCode)" }
+            $pack += @('--iscc', (Join-Path $compiler 'ISCC.exe'))
+            python -B @pack
+          } else {
+            & xvfb-run -a python -B @pack
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload separate runtime-included candidate downloads
+        if: matrix.profile == 'portable'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gmpdt-offline-${{ matrix.rid }}-${{ github.sha }}
+          path: artifacts/offline/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

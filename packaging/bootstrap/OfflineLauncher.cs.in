@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tiny Windows GUI bootstrapper. Uses the .NET Framework included with Windows 10/11,
+// not the modern .NET runtime needed by the editor. No global environment is changed.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
+internal static class OfflineLauncher
+{
+    private static string Quote(string arg)
+    {
+        var s = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (var c in arg)
+        {
+            if (c == '\\') { slashes++; continue; }
+            if (c == '"') { s.Append('\\', 2 * slashes + 1); s.Append(c); }
+            else { s.Append('\\', slashes); s.Append(c); }
+            slashes = 0;
+        }
+        return s.Append('\\', 2 * slashes).Append('"').ToString();
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        try
+        {
+            var root = AppDomain.CurrentDomain.BaseDirectory;
+            var runtime = Path.Combine(root, "runtime");
+            var editor = Path.Combine(root, "app", "GMPDT.exe");
+            if (!File.Exists(Path.Combine(runtime, "dotnet.exe")) || !File.Exists(editor))
+                throw new IOException("Extract the entire GMPDT download into one folder before opening GMPDT.exe.");
+            var start = new ProcessStartInfo(editor, string.Join(" ", Array.ConvertAll(args, Quote)));
+            start.UseShellExecute = false;
+            start.WorkingDirectory = Environment.CurrentDirectory;
+            start.EnvironmentVariables["DOTNET_ROOT_X64"] = runtime;
+            start.EnvironmentVariables["DOTNET_ROOT"] = runtime;
+            using (Process child = Process.Start(start))
+                if (child == null) throw new IOException("Couldn't start the editor.");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(e.Message, "GMPDT could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+}

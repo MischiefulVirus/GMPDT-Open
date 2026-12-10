@@ -18,6 +18,21 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 
 **Export APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import GIF…** and **Import APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline.
 
+### Export MP4 or WebM with optional audio
+
+1. Install [FFmpeg](https://ffmpeg.org/download.html) separately. GMPDT
+   does not download or bundle it. If the timeline cannot find it, click
+   **Locate FFmpeg** and choose your installed executable.
+2. In **Animation Timeline**, click **Export video**. Choose **MP4** for
+   H.264 or **WebM** for VP9. The FFmpeg build needs the corresponding
+   encoders. Leave audio blank for a silent clip, or click **Choose audio**
+   to attach one local file.
+3. Export a copy. Video uses the durations you set on the frames; audio that
+   runs past the last frame is trimmed. Short audio ends in silence. This
+   attaches a soundtrack to the exported video; it does not create an
+   editable audio track in the project. Transparent pixels become black.
+   Keep APNG if you need transparency.
+
 ### Animate an effect between two keyframes
 
 1. Open **Animation Timeline**. With an empty timeline, **Animate effect…** uses a snapshot of the ordinary active canvas. With a populated timeline, select an ordinary frame to use as the source.
@@ -88,20 +103,27 @@ are missing.
 
 ![Example precision workspace showing two layers, exact RGBA values, and 16-bit export controls](images/precision-workspace.png)
 
-**On the later `b5a0e48` test build:** **Gradient** supports 16-bit RGB and
-alpha. **Clip to Layer Below** keeps paint within the base group's existing
-alpha without increasing it. Mirror and quarter-turn operations transform the
-whole precision canvas and its masks together. **Save Brush Preset** exchanges
-precision brush settings and an optional texture in `.gmp16brush`. Clipped
-`.gmp16` projects require a build that supports their newer project version.
+**Gradient** supports 16-bit RGB and alpha. **Clip to Layer Below** keeps paint
+within the base group's existing alpha without increasing it. Mirror and
+quarter-turn operations transform the whole precision canvas and its masks
+together. **Save Brush Preset** exchanges precision brush settings and an
+optional texture in `.gmp16brush`. See the
+[16-bit tool guide](../HIGH-BIT-DEPTH.md) for bucket fill, polygon selection,
+smudge, and active-layer effect previews.
 
-**Limits:** The screen preview is 8-bit and not color-managed; it doesn't
-feed back into paint, adjustments, or exports. Use **Linear sRGB** for supported
-sRGB-tagged or untagged images. The precision tab can't convert arbitrary ICC
-profiles, edit layered 16-bit PSD files, or run the ordinary editor's full
-set of brushes, plugins, and filters. Physical tablet pressure and native
-Wayland pressure are not verified. A later feature-branch checkpoint added
-[exact bucket fill, polygon selection, smudge and active-layer effect previews](../HIGH-BIT-DEPTH.md),
-verified locally on Linux. These tools are not in the earlier test downloads.
+**Color:** The 8-bit screen preview is not color-managed and never changes
+the stored samples. Use **Linear sRGB** for sRGB-tagged or untagged artwork.
+For a PNG with a supported embedded RGB ICC profile, **Convert ICC to sRGB**
+uses Little CMS to convert the stored 16-bit values without changing alpha
+or masks.
+
+**Limits:** This isn't arbitrary ICC or CMYK editing. The precision tab
+doesn't edit layered 16-bit PSD files or run the ordinary editor's full brush,
+plugin, and filter library. Physical tablets and native Wayland pressure
+have not been verified.
 
 Further references: [Illustration workflows](../ILLUSTRATION-WORKFLOWS.md), [Comic workflow](../COMIC-WORKFLOW.md), [Print profiles](../PRINT-PROFILES.md), [Layered PSD interchange](../LAYERED-PSD.md), and [High-bit-depth PNG](../HIGH-BIT-DEPTH.md).
+
+### Set vertical dialogue to read right to left
+
+Choose **Text**, enable **Vert**, then turn on **RTL cols**. Click where the **first (rightmost) column** should begin. Characters stack downward; **Shift+Enter** starts a new column to the left. **Enter** commits the text. Leave **RTL cols** off for the original left-to-right column order. Editable text layers in an OpenRaster (`.ora`) project remember the choice. This changes column order only, not punctuation orientation, ruby annotations, or glyph shaping.

@@ -111,6 +111,71 @@ public sealed class CloneStampParityTests
         Assert.Equal(SD.Color.Red.ToArgb(), target.GetPixel(9, 8).ToArgb());
     }
 
+    [AvaloniaFact]
+    public void HealCheckbox_BorrowsTextureButMatchesDestinationToneThroughTheSelection_AndUndoes()
+    {
+        using var session = new Session();
+        var doc = session.Doc;
+        var bmp = doc.Active.Bmp;
+        var sourceBase = SD.Color.FromArgb(90, 100, 110);
+        var detail = SD.Color.FromArgb(100, 90, 130);
+        var targetBase = SD.Color.FromArgb(160, 140, 112);
+        var blemish = SD.Color.FromArgb(230, 40, 70);
+        using (var graphics = SD.Graphics.FromImage(bmp))
+        using (var source = new SD.SolidBrush(sourceBase))
+        using (var target = new SD.SolidBrush(targetBase))
+        {
+            graphics.FillRectangle(source, 18, 38, 26, 26);
+            graphics.FillRectangle(target, 68, 38, 28, 26);
+        }
+        for (int dx = 0; dx < 3; ++dx)
+        {
+            bmp.SetPixel(30 + dx, 50, detail);
+            bmp.SetPixel(81 + dx, 50, blemish);
+        }
+        var selection = new byte[doc.W * doc.H];
+        selection[50 * doc.W + 81] = 255;
+        selection[50 * doc.W + 82] = 128;
+        doc.Mask = selection;
+        doc.Touch(); doc.Commit("Healing fixture"); doc.MarkSaved();
+        int history = doc.HI;
+        session.ChooseCloneStamp();
+        var heal = session.Window.FindControl<CheckBox>("CloneStampHeal");
+        Assert.True(heal.IsVisible); Assert.NotEqual(true, heal.IsChecked);
+        heal.IsChecked = true;
+        session.Window.FindControl<NumericUpDown>("BrushSize").Value = 8;
+        session.Click(30, 50, true);
+        Assert.Equal(history, doc.HI);
+        session.Click(81, 50);
+        int repaired = SD.Color.FromArgb(170, 130, 132).ToArgb();
+        Assert.Equal(repaired, bmp.GetPixel(81, 50).ToArgb());
+        Assert.Equal(Px.Lerp(blemish.ToArgb(), repaired, 128), bmp.GetPixel(82, 50).ToArgb());
+        Assert.Equal(blemish.ToArgb(), bmp.GetPixel(83, 50).ToArgb());
+        Assert.Equal(detail.ToArgb(), bmp.GetPixel(30, 50).ToArgb());
+        Assert.Equal(history + 1, doc.HI);
+        Assert.Equal("Sampled Healing", doc.Hist[doc.HI].Name);
+        doc.Undo();
+        Assert.Equal(blemish.ToArgb(), doc.Active.Bmp.GetPixel(81, 50).ToArgb());
+    }
+
+    [Fact]
+    public void SampledHealing_LeavesTransparentDestinationAndOutsideDonorUnchanged()
+    {
+        using var image = new SD.Bitmap(20, 15);
+        using (var graphics = SD.Graphics.FromImage(image)) graphics.Clear(SD.Color.SeaGreen);
+        image.SetPixel(12, 8, SD.Color.Transparent);
+        image.SetPixel(13, 8, SD.Color.FromArgb(76, 180, 20, 20));
+        image.SetPixel(5, 8, SD.Color.FromArgb(255, 130, 140, 125));
+        var baseline = Px.Get(image);
+        var stroke = new SampledHealStroke(image, null);
+        var click = new SD.PointF(12.5f, 8.5f);
+        Assert.False(stroke.Draw(new SD.PointF(-30, 0), click, click, 6));
+        Assert.Equal(baseline, Px.Get(image));
+        Assert.True(stroke.Draw(new SD.PointF(-8, 0), click, click, 6));
+        Assert.Equal(0, image.GetPixel(12, 8).A);
+        Assert.Equal(76, image.GetPixel(13, 8).A);
+    }
+
     private sealed class Session : System.IDisposable
     {
         internal MainWindow Window { get; } = new();
