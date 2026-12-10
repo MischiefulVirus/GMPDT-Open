@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     private WorkspacePanel[] workspacePanels = Array.Empty<WorkspacePanel>();
     private string workspacePanelOrder = "HLC";
     private bool studioSidesSwapped;
+    private int hiddenWorkspacePanels;
     private readonly Dictionary<char, Window> floatingStudioPanels = new();
 
     private void InitializeWorkspaceDocking()
@@ -51,11 +52,13 @@ public sealed partial class MainWindow
         menu.Items.Add(studioShowShortcutsItem);
         if (workspacePanels.Length == 0) return menu;
         menu.Items.Add(new Separator());
+        menu.Items.Add(CreateItem("Show _All Inspector Panels", "Show All Inspector Panels", ShowAllInspectorPanels));
 
         foreach (var panel in workspacePanels)
         {
             var group = new MenuItem { Header = panel.Name };
             AutomationProperties.SetName(group, "Arrange " + panel.Name);
+            var shown = CreateCheckItem("_Show Panel", "Show " + panel.Name, true);
             var up = CreateItem("Move _Up", "Move " + panel.Name + " Up", () => MoveWorkspacePanel(panel.Key, -1));
             var down = CreateItem("Move _Down", "Move " + panel.Name + " Down", () => MoveWorkspacePanel(panel.Key, 1));
             var floating = CreateCheckItem("_Float Panel", "Float " + panel.Name, false);
@@ -63,14 +66,21 @@ public sealed partial class MainWindow
                 !floatingStudioPanels.ContainsKey(panel.Key));
             void Update()
             {
-                int index = workspacePanelOrder.IndexOf(panel.Key);
-                floating.IsEnabled = studioInspectorVisible;
+                bool visible = studioInspectorVisible && IsWorkspacePanelEnabled(panel);
+                shown.IsChecked = visible;
+                floating.IsEnabled = visible;
                 floating.IsChecked = floatingStudioPanels.ContainsKey(panel.Key);
-                up.IsEnabled = index > 0;
-                down.IsEnabled = index < workspacePanelOrder.Length - 1;
+                up.IsEnabled = visible && WorkspaceMoveTarget(panel.Key, -1) >= 0;
+                down.IsEnabled = visible && WorkspaceMoveTarget(panel.Key, 1) >= 0;
             }
+            shown.Click += (_, _) =>
+            {
+                ToggleWorkspacePanel(panel);
+                Avalonia.Threading.Dispatcher.UIThread.Post(Update);
+            };
             group.SubmenuOpened += (_, _) => Update();
             menu.SubmenuOpened += (_, _) => Update();
+            group.Items.Add(shown);
             group.Items.Add(up);
             group.Items.Add(down);
             group.Items.Add(floating);
@@ -105,19 +115,66 @@ public sealed partial class MainWindow
     private void ApplyDockedInspectorVisibility()
     {
         if (studioInspectorColumn == null) return;
-        bool docked = workspacePanels.Length == 0 || floatingStudioPanels.Count < workspacePanels.Length;
+        bool docked = workspacePanels.Length == 0 ||
+            workspacePanels.Any(panel => IsWorkspacePanelEnabled(panel) && !floatingStudioPanels.ContainsKey(panel.Key));
         ApplySide(studioInspectorColumn, studioInspectorSplitterColumn, studioInspectorSplitter, studioInspectorPanel,
             studioInspectorVisible && docked, studioInspectorWidth, DefaultInspectorMinWidth, DefaultInspectorMaxWidth);
+    }
+
+    private bool IsWorkspacePanelEnabled(WorkspacePanel panel) => (hiddenWorkspacePanels & panel.Flag) == 0;
+
+    private void ShowAllInspectorPanels()
+    {
+        studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
+        studioInspectorVisible = true;
+        hiddenWorkspacePanels = 0;
+        SetWorkspacePanelOrder(workspacePanelOrder);
+        ApplyDockedInspectorVisibility();
+        SyncStudioMenuState();
+    }
+
+    private void ToggleWorkspacePanel(WorkspacePanel panel)
+    {
+        studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
+        if (studioInspectorVisible && IsWorkspacePanelEnabled(panel))
+        {
+            hiddenWorkspacePanels |= panel.Flag;
+            // Hide a floated pane by returning its real control to the dock first.
+            if (floatingStudioPanels.TryGetValue(panel.Key, out var host)) host.Close();
+            if (hiddenWorkspacePanels == StudioProfile.AllInspectorPanels)
+                studioInspectorVisible = false;
+        }
+        else
+        {
+            // Selecting an individual pane from a completely closed inspector means
+            // show that pane, not every pane which was present before the group was closed.
+            if (!studioInspectorVisible) hiddenWorkspacePanels = StudioProfile.AllInspectorPanels;
+            hiddenWorkspacePanels &= ~panel.Flag;
+            studioInspectorVisible = true;
+        }
+        SetWorkspacePanelOrder(workspacePanelOrder);
+        ApplyDockedInspectorVisibility();
+        SyncStudioMenuState();
     }
 
     private string WorkspacePanelOrderKey() => workspacePanelOrder;
     private int FloatingWorkspacePanelMask() =>
         workspacePanels.Where(panel => floatingStudioPanels.ContainsKey(panel.Key)).Sum(panel => panel.Flag);
 
+    private int WorkspaceMoveTarget(char key, int delta)
+    {
+        int index = workspacePanelOrder.IndexOf(key);
+        if (index < 0 || delta is not (-1 or 1)) return -1;
+        for (int i = index + delta; i >= 0 && i < workspacePanelOrder.Length; i += delta)
+            if (workspacePanels.Any(panel => panel.Key == workspacePanelOrder[i] && IsWorkspacePanelEnabled(panel)))
+                return i;
+        return -1;
+    }
+
     private void MoveWorkspacePanel(char key, int delta)
     {
         var order = workspacePanelOrder.ToCharArray();
-        int index = Array.IndexOf(order, key), target = index + delta;
+        int index = Array.IndexOf(order, key), target = WorkspaceMoveTarget(key, delta);
         if (index < 0 || target < 0 || target >= order.Length) return;
         (order[index], order[target]) = (order[target], order[index]);
         SetWorkspacePanelOrder(new string(order));
@@ -132,6 +189,13 @@ public sealed partial class MainWindow
         {
             if (floatingStudioPanels.ContainsKey(key)) continue;
             var item = workspacePanels.Single(panel => panel.Key == key);
+            item.Control.IsVisible = IsWorkspacePanelEnabled(item);
+            if (!item.Control.IsVisible)
+            {
+                // Grid still inspects hidden children's cell indices when measuring.
+                Grid.SetRow(item.Control, 0);
+                continue;
+            }
             Grid.SetRow(item.Control, inspector.RowDefinitions.Count);
             inspector.RowDefinitions.Add(item.Row);
         }
@@ -140,8 +204,13 @@ public sealed partial class MainWindow
     private void ResetWorkspaceDocking()
     {
         RedockAllStudioPanels();
+        if (hiddenWorkspacePanels == StudioProfile.AllInspectorPanels)
+            studioInspectorVisible = true;
+        hiddenWorkspacePanels = 0;
         SetStudioSidesSwapped(false);
         SetWorkspacePanelOrder("HLC");
+        ApplyDockedInspectorVisibility();
+        SyncStudioMenuState();
     }
 
     private void RedockAllStudioPanels()
@@ -168,7 +237,7 @@ public sealed partial class MainWindow
         if (!floating || !IsVisible || windowClosed || !studioInspectorVisible || studioInspectorPanel is not Grid inspector)
             return;
         var item = workspacePanels.FirstOrDefault(panel => panel.Key == key);
-        if (item == null || !inspector.Children.Contains(item.Control)) return;
+        if (item == null || !IsWorkspacePanelEnabled(item) || !inspector.Children.Contains(item.Control)) return;
         studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
 
         var host = new Window
