@@ -101,10 +101,22 @@ namespace PaintClone
             document.MarkSaved();
         }
 
-        internal static void Export(Document document, Bitmap image, string path)
+        internal static bool IsJpegExport(string path) =>
+            Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg";
+
+        internal static void Export(Document document, Bitmap image, string path, bool includeCameraDetails = false)
         {
             JpegSourceProtection.RequireDifferentPath(document, path);
-            Export(image, path);
+            if (!includeCameraDetails) { Export(image, path); return; }
+            if (!IsJpegExport(path)) throw new ArgumentException("Camera details can only be included in a JPEG copy.");
+            var details = JpegSourceProtection.CameraDetails(document) ??
+                throw new InvalidOperationException("This document has no supported camera make, model or lens details.");
+            string extension = Path.GetExtension(path);
+            AtomicDocumentWrite.Write(path, temporary =>
+            {
+                ImageCodecs.Save(image, temporary, extension);
+                details.AddToNewJpeg(temporary);
+            });
         }
 
         public static void Export(Bitmap image, string path)

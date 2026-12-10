@@ -39,6 +39,14 @@ See [Layers, selections, and effects](layers-and-effects.md) for mask and non-de
 When a JPEG contains metadata such as camera tags, GPS, or an embedded color
 profile, **Save** asks for a new destination instead of overwriting the
 original. It does the same if the file is too large to inspect safely.
-The new copy does not carry that metadata. Keep the camera original if you
-need the tags later; use an OpenRaster project to keep editable layers.
+Ordinary **Save**, **Save As**, and MCP exports do not carry the source metadata.
 Small JPEGs without extra metadata still use the normal **Save** workflow.
+
+To include the camera details on a JPEG copy, use **File → Export** and choose a different
+`.jpg` or `.jpeg` filename. If the opened JPEG contained compatible **camera make**,
+**camera model** or **lens model** fields, the next dialog shows their exact text.
+Leave **Include camera make, model and lens model** unchecked to strip them, or
+check it for this export only. This does not copy the source EXIF block, GPS,
+serial numbers, timestamps, comments, thumbnails, ICC or orientation tags.
+It does not rotate the image or change its color space. Keep the camera original
+for all other metadata; OpenRaster keeps editable layers, not these tags.

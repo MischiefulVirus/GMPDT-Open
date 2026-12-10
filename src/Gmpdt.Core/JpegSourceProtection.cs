@@ -14,7 +14,9 @@ internal static class JpegSourceProtection
 {
     internal const string CopyWarning = "JPEG photo metadata is not copied. Keep the original and save the edited image to a different file.";
     private const int MaxInspectBytes = 8 * 1024 * 1024;
-    private sealed record Source(string Path, string Resolved);
+    private sealed record Source(string Path, string Resolved, JpegCameraDetails? Camera);
+    internal static JpegCameraDetails? CameraDetails(Document document) =>
+        document != null && sources.TryGetValue(document, out var source) ? source.Camera : null;
     private static readonly ConditionalWeakTable<Document, Source> sources = new();
 
     internal static bool Applies(Document document) => document != null && sources.TryGetValue(document, out _);
@@ -38,7 +40,8 @@ internal static class JpegSourceProtection
             finally { ArrayPool<byte>.Shared.Return(bytes); }
         }
         string full = Path.GetFullPath(path);
-        sources.Add(document, new Source(full, LayeredPsd.ResolveKnownLinks(full)));
+        input.Position = 0;
+        sources.Add(document, new Source(full, LayeredPsd.ResolveKnownLinks(full), JpegCameraDetails.Read(input)));
         return true;
     }
 

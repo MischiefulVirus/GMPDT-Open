@@ -1690,7 +1690,8 @@ namespace PaintClone
             if (document == null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
+                Title = JpegSourceProtection.CameraDetails(document) != null ? "Export a copy (JPEG camera details optional)"
+                    : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 DefaultExtension = "png",
                 FileTypeChoices = SaveTypes().Skip(2).ToArray(),
@@ -1702,8 +1703,11 @@ namespace PaintClone
             if (!documents.Any(tab => tab.Document == document)) return;
             try
             {
+                JpegSourceProtection.RequireDifferentPath(document, path);
+                bool? includeCamera = await ChooseCameraDetailsAsync(document, path);
+                if (includeCamera == null || !documents.Any(tab => tab.Document == document)) return;
                 using var flat = document.CopyExportComposite();
-                await Task.Run(() => DocumentIo.Export(document, flat, path));
+                await Task.Run(() => DocumentIo.Export(document, flat, path, includeCamera.Value));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }
             catch (Exception error)
