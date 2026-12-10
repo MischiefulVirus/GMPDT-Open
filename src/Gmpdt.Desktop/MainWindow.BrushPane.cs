@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -26,6 +27,9 @@ namespace PaintClone
 
         private readonly Dictionary<BrushPreset, Bitmap> brushPreviews = new();
         private ComboBox brushCollectionBox;
+        private TextBox brushSearchBox;
+        private Button brushFavoriteButton;
+        private TextBlock brushListEmpty;
         private bool syncingBrushList;
 
         private void InitializeBrushPane()
@@ -34,6 +38,7 @@ namespace PaintClone
             if (list == null) return;
 
             InstallBrushCollectionSwitch();
+            InstallBrushSearch(list);
             InstallCustomBrushActions();
 
             Closed += (_, _) =>
@@ -67,6 +72,7 @@ namespace PaintClone
             combo.Items.Add("Digital illustration");
             combo.Items.Add("Other brushes");
             combo.Items.Add("Custom");
+            combo.Items.Add("Favorites");
             combo.SelectedIndex = 0;
             DockPanel.SetDock(combo, Dock.Top);
             combo.SelectionChanged += OnBrushCollectionChanged;
@@ -83,6 +89,78 @@ namespace PaintClone
             {
                 pane.Children.Insert(Math.Min(1, pane.Children.Count), combo);
             }
+        }
+
+        private void InstallBrushSearch(ListBox list)
+        {
+            var pane = this.FindControl<DockPanel>("BrushPane");
+            if (pane == null || brushCollectionBox == null) return;
+            var row = new DockPanel { Margin = new Thickness(2, 2, 6, 2) };
+            brushFavoriteButton = new Button { Margin = new Thickness(4, 0, 0, 0), MinWidth = 30 };
+            brushFavoriteButton.Click += async (_, _) =>
+            {
+                try { if (!windowClosed) ToggleCurrentBrushFavorite(); }
+                catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+                {
+                    if (!windowClosed) await Dialogs.Info(this, "Brush library", error.Message);
+                }
+            };
+            DockPanel.SetDock(brushFavoriteButton, Dock.Right);
+            row.Children.Add(brushFavoriteButton);
+            brushSearchBox = new TextBox { PlaceholderText = "Find a brush", FontSize = 11, MaxLength = 128 };
+            AutomationProperties.SetName(brushSearchBox, "Search all brush presets");
+            brushSearchBox.TextChanged += (_, _) =>
+            {
+                if (!syncingBrushList && !windowClosed) RebuildBrushList(list);
+            };
+            brushSearchBox.KeyDown += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(brushSearchBox.Text)) return;
+                if (e.Key == Key.Escape) ClearBrushSearch();
+                else if (e.Key == Key.Enter && list.ItemCount > 0) list.SelectedIndex = 0;
+                else return;
+                e.Handled = true;
+            };
+            row.Children.Add(brushSearchBox);
+            DockPanel.SetDock(row, Dock.Top);
+            int index = pane.Children.IndexOf(brushCollectionBox) + 1;
+            pane.Children.Insert(index, row);
+            brushListEmpty = new TextBlock { FontSize = 11, Margin = new Thickness(8, 6), IsVisible = false };
+            DockPanel.SetDock(brushListEmpty, Dock.Top);
+            pane.Children.Insert(index + 1, brushListEmpty);
+        }
+
+        private void ClearBrushSearch()
+        {
+            if (brushSearchBox?.Text?.Length > 0) brushSearchBox.Text = "";
+        }
+
+        private BrushPreset[] SearchBrushPresets(string query)
+        {
+            var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            return BrushPreset.Builtins.Concat(AnimeBrushPresets.All).Concat(CustomBrushPresets)
+                .Where(preset =>
+                {
+                    string purpose = AnimeBrushPresets.UseCaseFor(preset);
+                    string collection = AnimeBrushPresets.CollectionFor(preset);
+                    return terms.All(term => preset.Name.Contains(term, comparison) ||
+                        purpose?.Contains(term, comparison) == true || collection?.Contains(term, comparison) == true);
+                })
+                .OrderBy(preset => preset.Name.Equals(query, comparison) ? 0 : preset.Name.StartsWith(query, comparison) ? 1 : 2)
+                .ToArray();
+        }
+
+        private void UpdateBrushFavoriteButton()
+        {
+            if (brushFavoriteButton == null) return;
+            var favorite = FavoriteFor(brushPreset);
+            bool added = ReadBrushFavorites().Any(favorite.Matches);
+            brushFavoriteButton.Content = added ? "★" : "☆";
+            brushFavoriteButton.IsEnabled = !favorite.Custom || FindCustomBrush(favorite.Name) != null;
+            string action = added ? "Remove current brush from favorites" : "Add current brush to favorites";
+            AutomationProperties.SetName(brushFavoriteButton, action);
+            ToolTip.SetTip(brushFavoriteButton, action);
         }
 
         private void InstallCustomBrushActions()
@@ -106,6 +184,7 @@ namespace PaintClone
                     var original = brushPreset;
                     await run();
                     if (windowClosed || !revealCustom || ReferenceEquals(original, brushPreset)) return;
+                    ClearBrushSearch();
                     brushCollectionBox.SelectedIndex = 2;
                     RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
                 };
@@ -116,18 +195,22 @@ namespace PaintClone
         private void OnBrushCollectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (syncingBrushList) return;
+            ClearBrushSearch();
             RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
         }
 
         private void RebuildBrushList(ListBox list)
         {
             if (list == null) return;
-            var presets = brushCollectionBox?.SelectedItem switch
+            string query = brushSearchBox?.Text?.Trim();
+            bool searching = !string.IsNullOrEmpty(query);
+            var presets = searching ? SearchBrushPresets(query) : brushCollectionBox?.SelectedItem switch
             {
                 BrushGroupChoice group => GroupPresets(group.Name),
                 AnimeBrushCollection collection => collection.Entries.Select(entry => entry.Preset).ToArray(),
                 "Other brushes" => OtherBrushPresets,
                 "Custom" => CustomBrushPresets.ToArray(),
+                "Favorites" => FavoriteBrushPresets(),
                 _ => DigitalIllustrationPresets,
             };
 
@@ -138,11 +221,17 @@ namespace PaintClone
             {
                 list.Items.Clear();
                 foreach (var preset in presets)
-                    list.Items.Add(CreateBrushRow(preset));
+                    list.Items.Add(CreateBrushRow(preset, deferPreview: searching || brushCollectionBox?.SelectedItem is "Favorites"));
                 list.SelectedIndex = Array.IndexOf(presets, brushPreset);
             }
             finally { syncingBrushList = false; }
 
+            if (brushListEmpty != null)
+            {
+                brushListEmpty.IsVisible = presets.Length == 0 &&
+                    (searching || brushCollectionBox?.SelectedItem is "Favorites");
+                brushListEmpty.Text = searching ? "No matching brushes" : "No favorite brushes yet";
+            }
             UpdateBrushDetails();
         }
 
@@ -159,17 +248,23 @@ namespace PaintClone
             finally { syncingBrushList = false; }
         }
 
-        private ListBoxItem CreateBrushRow(BrushPreset preset)
+        private ListBoxItem CreateBrushRow(BrushPreset preset, bool deferPreview)
         {
             var row = new DockPanel { Height = 48, Margin = new Thickness(5, 0, 2, 0) };
             var label = new TextBlock { Text = preset.Name, FontSize = 11, Margin = new Thickness(0, 1, 0, 1) };
             DockPanel.SetDock(label, Dock.Top);
             row.Children.Add(label);
-            row.Children.Add(new Image
+            var preview = new Image
             {
-                Source = GetBrushPreview(preset), Width = 185, Height = 24,
+                Width = 185, Height = 24,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            });
+            };
+            if (!deferPreview) preview.Source = GetBrushPreview(preset);
+            else preview.Loaded += (_, _) =>
+            {
+                if (!windowClosed) preview.Source ??= GetBrushPreview(preset);
+            };
+            row.Children.Add(preview);
             var item = new ListBoxItem { Content = row, Tag = preset };
             AutomationProperties.SetName(item, preset.Name);
             if (AnimeBrushPresets.UseCaseFor(preset) is { } use)
@@ -191,6 +286,7 @@ namespace PaintClone
 
         private void UpdateBrushDetails()
         {
+            UpdateBrushFavoriteButton();
             var details = this.FindControl<TextBlock>("BrushPaneDetails");
             if (details == null) return;
             bool smoothing = this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false;
@@ -218,7 +314,7 @@ namespace PaintClone
         {
             if (syncingBrushList) return;
             if ((sender as ListBox)?.SelectedItem is not ListBoxItem { Tag: BrushPreset preset }) return;
-            if (brushCollectionBox?.SelectedItem is "Custom" or BrushGroupChoice)
+            if (!IsBuiltInBrush(preset))
             {
                 SelectCustomBrushPreset(preset);
                 return;
