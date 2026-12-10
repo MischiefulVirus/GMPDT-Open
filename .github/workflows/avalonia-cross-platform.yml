@@ -3,7 +3,7 @@ name: Unified GMPDT Windows and Linux
 
 on:
   push:
-    branches: [main, menu-command-icons, 'candidate/**']
+    branches: [main, 'candidate/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,11 +13,16 @@ permissions:
 
 jobs:
   candidate:
+    name: ${{ matrix.profile }} (${{ matrix.rid }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        # Keep both profiles blocking on release candidates, but run them concurrently.
+        # PRs still run only the full development profile, as before.
+        os: [windows-latest, ubuntu-24.04]
+        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["development"]' || '["development","portable"]') }}
         include:
           - os: windows-latest
             rid: win-x64
@@ -45,14 +50,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xauth libfontconfig1 fonts-dejavu-core
       - name: Verify source and embedded Vulkan shader checksums
+        if: matrix.profile == 'development'
         run: python scripts/packed-blur-shader.py
       - name: Test the editor with its full development codecs
+        if: matrix.profile == 'development'
         shell: pwsh
         run: |
           & ./scripts/test-release-candidate.ps1 -TestArguments @($env:TEST_PROJECT, '-c', 'Release', '-p:NuGetLockFilePath=packages.candidate.lock.json', '--logger', 'trx', '--results-directory', 'artifacts/test-results')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test the exact portable codec profile
-        if: github.event_name != 'pull_request'
+        if: matrix.profile == 'portable'
         shell: pwsh
         env:
           GMPDT_EXPECT_PORTABLE_CODECS: '1'
@@ -60,7 +67,7 @@ jobs:
           & ./scripts/test-release-candidate.ps1 -TestArguments @($env:TEST_PROJECT, '-c', 'Release', '-p:NuGetLockFilePath=packages.candidate.lock.json', '-p:EnableMagickCodecs=false', '--filter', 'FullyQualifiedName~PortableCodecTests|FullyQualifiedName~StudioMotionParityTests|FullyQualifiedName~PrintAndQrParityTests|FullyQualifiedName~McpBridgeParityTests|FullyQualifiedName~LayeredPsdTests|FullyQualifiedName~LayerMaskTests|FullyQualifiedName~AnimationProjectTests|FullyQualifiedName~ComicPagesParityTests|FullyQualifiedName~SelectionOptionsTests|FullyQualifiedName~PenPressureTests|FullyQualifiedName~CanvasDrawingGuidesTests|FullyQualifiedName~CmykSoftProofTests|FullyQualifiedName~StudioLayoutTests|FullyQualifiedName~RetouchToolsTests|FullyQualifiedName~AdvancedBrushEngineTests|FullyQualifiedName~BrushLabTests|FullyQualifiedName~BrushCatalogTests|FullyQualifiedName~ColorAndSoloStudioTests|FullyQualifiedName~CustomShortcutTests|FullyQualifiedName~DraftLayerExportTests|FullyQualifiedName~RecoveryTests|FullyQualifiedName~ReferenceImageTests|FullyQualifiedName~BezierSnapGuideTests|FullyQualifiedName~LayerColorLabelTests|FullyQualifiedName~RibbonBrushTests|FullyQualifiedName~LayerMultiSelectionTests|FullyQualifiedName~BrushCurveSvgTests|FullyQualifiedName~ComicPressTests|FullyQualifiedName~CmykPsdExportTests|FullyQualifiedName~PerspectiveBoxGuideTests|FullyQualifiedName~WorkspaceDockingTests|FullyQualifiedName~StudioProfilesTests|FullyQualifiedName~HighDepthPngTests|FullyQualifiedName~PrecisionTileRasterTests|FullyQualifiedName~PrecisionCanvasRevisionUiTests|FullyQualifiedName~PrecisionFileRoutingTests|FullyQualifiedName~PrecisionFileIntakeTests|FullyQualifiedName~MixedPrecisionTabTests|FullyQualifiedName~PrecisionPaneCompatibilityTests|FullyQualifiedName~PrecisionLayerMaskTests|FullyQualifiedName~PrecisionMaskPaneTests|FullyQualifiedName~PrecisionSelectionTests|FullyQualifiedName~PrecisionSelectionPaneTests|FullyQualifiedName~PrecisionBrushPressureTests|FullyQualifiedName~PrecisionBrushStyleTests|FullyQualifiedName~PrecisionPointAdjustmentTests|FullyQualifiedName~PrecisionBrushPresetTests|FullyQualifiedName~PrecisionViewportTests|FullyQualifiedName~PrecisionGradientTests|FullyQualifiedName~PrecisionEffectSelectionTests|FullyQualifiedName~PrecisionClippingTests|FullyQualifiedName~PrecisionExpandedToolsTests|FullyQualifiedName~PrecisionBucketFillTests|FullyQualifiedName~PrecisionPolygonSelectionTests|FullyQualifiedName~PrecisionPolygonBucketPaneTests|FullyQualifiedName~PrecisionPointPreviewTests|FullyQualifiedName~PrecisionSmudgeStrokeTests|FullyQualifiedName~PrecisionSmudgePaneTests|FullyQualifiedName~PrecisionPsd16Tests|FullyQualifiedName~PrecisionPsdFileRoutingTests|FullyQualifiedName~WebImageImportTests|FullyQualifiedName~PrecisionRgb16IccTests|FullyQualifiedName~PrecisionRgb16IccPaneTests|FullyQualifiedName~PrecisionWandTests|FullyQualifiedName~PrecisionWandPaneTests|FullyQualifiedName~PrecisionFilterPreviewCoreTests|FullyQualifiedName~PrecisionFilterPreviewPaneTests|FullyQualifiedName~SeaUrchinEmphasisLinesTests|FullyQualifiedName~EffectPreviewTests|FullyQualifiedName~LayerVisibilityEyeTests|FullyQualifiedName~AllLayerEraserTests|FullyQualifiedName~CompactInkLayerTests|FullyQualifiedName~MotionIllustrationEffectTests|FullyQualifiedName~IndependentBrushPassTests|FullyQualifiedName~BrushProceduralTests|FullyQualifiedName~WetPigmentTests|FullyQualifiedName~InkDwellTests|FullyQualifiedName~RepeatPatternTests|FullyQualifiedName~EditableComicPanelTests|FullyQualifiedName~PerspectiveSceneTests|FullyQualifiedName~CustomPixelFilterTests|FullyQualifiedName~BrushSizeLayoutTests|FullyQualifiedName~SelectedMeshWarpTests|FullyQualifiedName~ClippedCoverageLayerTests|FullyQualifiedName~IncrementalRecoveryTests|FullyQualifiedName~MorphologicalAntialiasTests|FullyQualifiedName~EffectsMenuTests|FullyQualifiedName~EffectDiscoveryTests|FullyQualifiedName~EffectComparisonTests|FullyQualifiedName~EffectComputeContextTests|FullyQualifiedName~EffectPreviewArgbSamplingTests|FullyQualifiedName~UiRendererPreferenceTests|FullyQualifiedName~PackedArgbBoxBlurTests|FullyQualifiedName~DenpaResizeSimdTests|FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests|FullyQualifiedName~UpdateFeedTests|FullyQualifiedName~UpdateStagingTests|FullyQualifiedName~UpdateHelperTests|FullyQualifiedName~UpdateUiTests|FullyQualifiedName~UpdateRestartCloseTests|FullyQualifiedName~UpdateDeferredNoticeTests|FullyQualifiedName~AtomicDocumentSaveTests|FullyQualifiedName~RecoveryCommitDurabilityTests|FullyQualifiedName~TextFontImportSafetyTests|FullyQualifiedName~GraphicsDiagnosticReportTests|FullyQualifiedName~AutomationTransportPolicyTests|FullyQualifiedName~OpenRasterReadValidationTests|FullyQualifiedName~WebImageResponseAccountingTests|FullyQualifiedName~PluginHostTrustPolicyTests|FullyQualifiedName~UpdaterPreflightPolicyTests', '--logger', 'trx', '--results-directory', 'artifacts/portable-test-results')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify software Vulkan and no-driver fallback on Ubuntu
-        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        if: runner.os == 'Linux' && matrix.profile == 'portable'
         shell: bash
         env:
           GMPDT_EXPECT_PORTABLE_CODECS: '1'
@@ -72,7 +79,7 @@ jobs:
           GMPDT_EXPECT_VULKAN=SoftwareVulkan VK_DRIVER_FILES="$icd" dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger "trx;LogFileName=vulkan-software.trx" --results-directory artifacts/portable-test-results
           GMPDT_EXPECT_VULKAN=Unavailable VK_DRIVER_FILES=/nonexistent/gmpdt-vulkan-icd.json dotnet test "$TEST_PROJECT" --no-build --no-restore -c Release -p:EnableMagickCodecs=false --filter 'FullyQualifiedName~VulkanBlurBackendTests|FullyQualifiedName~GpuEffectRoutingTests' --logger "trx;LogFileName=vulkan-missing.trx" --results-directory artifacts/portable-test-results
       - name: Build the redistributable editor, bridge and updater
-        if: github.event_name != 'pull_request'
+        if: matrix.profile == 'portable'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -88,7 +95,7 @@ jobs:
           python scripts/collect-unified-notices.py --rid $env:EDITOR_RID --apphost-version 10.0.15 --output (Join-Path $env:RUNNER_TEMP 'gmpdt-notices') --assets src/Gmpdt.Desktop/obj/project.assets.json --assets Mcp/obj/project.assets.json --assets src/Gmpdt.UpdateHelper/obj/project.assets.json --publish $editor --publish $bridge --publish $updater
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Assemble exact archives and smoke-test the extracted packages
-        if: github.event_name != 'pull_request'
+        if: matrix.profile == 'portable'
         shell: pwsh
         run: |
           $assembleArgs = @('scripts/assemble-unified-release.py', '--rid', $env:EDITOR_RID,
@@ -103,14 +110,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: avalonia-tests-${{ matrix.rid }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: avalonia-tests-${{ matrix.profile }}-${{ matrix.rid }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/*.trx
             artifacts/portable-test-results/*.trx
           if-no-files-found: warn
           retention-days: 14
       - name: Upload release candidate, not a public release
-        if: github.event_name != 'pull_request'
+        if: matrix.profile == 'portable'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: gmpdt-candidate-${{ matrix.rid }}-${{ github.sha }}
