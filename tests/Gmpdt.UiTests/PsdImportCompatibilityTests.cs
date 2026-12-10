@@ -37,6 +37,12 @@ public sealed class PsdImportCompatibilityTests
         using var reopened = DocumentIo.Open(destination.Path);
         Assert.Equal(profile, LayeredPsd.GetImportReport(reopened).VerifiedSrgb.ToArray());
         Assert.Equal(Px.Get(document.Active.Bmp), Px.Get(reopened.Active.Bmp));
+
+        // An ICC-only import is lossless for the supported PSD raster format.
+        // An explicit same-name Save As remains legal and keeps the exact profile.
+        DocumentIo.Save(document, source.Path);
+        using var overwritten = DocumentIo.Open(source.Path);
+        Assert.Equal(profile, LayeredPsd.GetImportReport(overwritten).VerifiedSrgb.ToArray());
     }
 
     [Fact]
@@ -91,6 +97,18 @@ public sealed class PsdImportCompatibilityTests
             var reply = JsonSerializer.SerializeToElement(window.ExecuteAutomation("open_image",
                 JsonSerializer.SerializeToElement(new { path = source.Path })));
             Assert.Equal(5, reply.GetProperty("psdImportNotes").GetArrayLength());
+            byte[] beforeSave = File.ReadAllBytes(source.Path);
+            string originalAlias = Path.Combine(Path.GetDirectoryName(source.Path)!, ".", Path.GetFileName(source.Path));
+            var saveError = Assert.Throws<InvalidOperationException>(() => window.ExecuteAutomation("save_as",
+                JsonSerializer.SerializeToElement(new { path = originalAlias, overwrite = true })));
+            Assert.Contains("new filename", saveError.Message);
+            Assert.Throws<InvalidOperationException>(() => DocumentIo.Save(view.Document, source.Path));
+            Assert.Equal(beforeSave, File.ReadAllBytes(source.Path));
+            using var copy = new TemporaryPsd(Array.Empty<byte>());
+            window.ExecuteAutomation("save_as", JsonSerializer.SerializeToElement(new { path = copy.Path, overwrite = true }));
+            using var reopened = DocumentIo.Open(copy.Path);
+            Assert.Equal("Ink", reopened.Active.Name);
+            Assert.Equal(beforeSave, File.ReadAllBytes(source.Path));
 
             using var ordinary = new TemporaryPsd(Fixture(Array.Empty<byte>()));
             await window.IntakeStartupFilesAsync(new[] { ordinary.Path });

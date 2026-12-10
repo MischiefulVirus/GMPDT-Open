@@ -4,7 +4,9 @@ In the unified editor on Windows and Linux, use **File → Open** for an existin
 PSD and **File → Save As → Photoshop PSD (layered RGB)** to share an editable
 copy. A dropped PSD defaults to opening in a new tab; placing it on an existing
 canvas instead uses its composite. Local MCP can use **open_image** and
-**save_as** with a PSD path. The portable build does not need Magick.NET for PSD.
+**save_as** with a PSD path. **open_image** returns `psdImportNotes` when
+there are import details to review. The portable build does not need
+Magick.NET for PSD.
 
 This is a raster interchange format, not a full Photoshop document editor.
 Keep an OpenRaster master and keep the original PSD. The first Save after
@@ -27,6 +29,8 @@ opening a PSD asks for a destination so the original isn't silently replaced.
   details on what did not transfer. Examples include print resolution, guides,
   layer color labels, Photoshop layer comps, and XMP/EXIF/IPTC metadata.
   Imported unlinked raster masks use GMPDT's linked canvas-mask editing model.
+  When source Photoshop data could not be copied, saving changes to the
+  original PSD path is blocked. Choose a new PSD filename or an OpenRaster copy.
 - Verified embedded sRGB profiles are read without changing RGB pixels and
   carried into PSD copies saved from that tab. An OpenRaster copy uses the
   same sRGB values but does not retain the original ICC bytes. If the embedded

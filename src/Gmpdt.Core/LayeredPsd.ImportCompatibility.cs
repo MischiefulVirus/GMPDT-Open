@@ -16,9 +16,11 @@ internal static partial class LayeredPsd
     private const int MaxIccBytes = 1024 * 1024;
     private const int MaxImageResources = 4096;
 
-    internal sealed class ImportReport(ImmutableArray<string> notes, byte[] verifiedSrgb)
+    internal sealed class ImportReport(ImmutableArray<string> notes, byte[] verifiedSrgb, string lossySourcePath)
     {
         internal ImmutableArray<string> Notes { get; } = notes;
+        internal string LossySourcePath { get; } = lossySourcePath;
+        internal string LossyResolvedPath { get; } = lossySourcePath == null ? null : ResolveKnownLinks(lossySourcePath);
         internal ReadOnlySpan<byte> VerifiedSrgb => verifiedSrgb;
     }
 
@@ -36,8 +38,9 @@ internal static partial class LayeredPsd
 
         internal void Add(string note) => notes.Add(note);
 
-        internal void Attach(Document document)
+        internal void Attach(Document document, string sourcePath)
         {
+            bool hasPsdLoss = notes.Count != 0 || unknownResources.Count != 0;
             if (Srgb != null)
                 Add("The verified sRGB profile is carried into a new PSD saved from this tab. OpenRaster uses the same sRGB values but does not store this original ICC resource.");
             if (unknownResources.Count != 0)
@@ -46,7 +49,8 @@ internal static partial class LayeredPsd
                 string rest = unknownResources.Count > 8 ? $" and {unknownResources.Count - 8} more" : "";
                 Add($"Other Photoshop image resources were not copied (IDs {ids}{rest}).");
             }
-            if (notes.Count != 0) importReports.Add(document, new(notes.ToImmutableArray(), Srgb));
+            if (notes.Count != 0) importReports.Add(document, new(notes.ToImmutableArray(), Srgb,
+                hasPsdLoss ? Path.GetFullPath(sourcePath) : null));
         }
 
         internal void UnknownResource(int id) => unknownResources.Add(id);
@@ -150,6 +154,44 @@ internal static partial class LayeredPsd
         if (space?.IsSrgb != true)
             throw new NotSupportedException("The embedded PSD ICC profile is not verified sRGB. GMPDT did not open it or convert its colors. In a color-managed editor, convert a copy to sRGB and save that copy, or export a flattened sRGB PNG. Keep the original PSD and its profile.");
         return bytes;
+    }
+
+    // A normal Save already prompts for a filename after PSD import. The codec
+    // also guards explicit Save As and MCP calls naming that original file.
+    private static string CheckImportSaveDestination(Document doc, string path)
+    {
+        string destination = Path.GetFullPath(path);
+        var report = GetImportReport(doc);
+        if (report?.LossySourcePath is not { } source) return destination;
+
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string resolved = ResolveKnownLinks(destination);
+        if (destination.Equals(source, comparison) ||
+            resolved.Equals(ResolveKnownLinks(source), comparison) || resolved.Equals(report.LossyResolvedPath, comparison))
+            throw new InvalidOperationException("This PSD has Photoshop data that was not imported. Use Save As with a new filename, or save an OpenRaster copy, to keep the original PSD intact.");
+        return destination;
+    }
+
+    private static string ResolveKnownLinks(string path)
+    {
+        // Normalize existing symlinked parent directories, not just a file alias.
+        // This also recognizes the original when a folder is reached via a junction.
+        FileSystemInfo direct = new FileInfo(path);
+        if (direct.Exists && (direct.Attributes & FileAttributes.ReparsePoint) != 0 &&
+            direct.ResolveLinkTarget(returnFinalTarget: true) is { } file)
+            path = file.FullName;
+        var directory = new FileInfo(path).Directory;
+        var suffix = new Stack<string>();
+        suffix.Push(Path.GetFileName(path));
+        while (directory != null)
+        {
+            if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0 &&
+                directory.ResolveLinkTarget(returnFinalTarget: true) is DirectoryInfo target)
+                return Path.Combine(new[] { target.FullName }.Concat(suffix).ToArray());
+            suffix.Push(directory.Name);
+            directory = directory.Parent;
+        }
+        return path;
     }
 
     private static void WriteImageResources(Writer writer, Document doc)

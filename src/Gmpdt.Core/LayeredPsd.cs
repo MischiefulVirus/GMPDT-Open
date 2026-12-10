@@ -213,7 +213,7 @@ namespace PaintClone
                 doc.Cur = doc.Layers.Count - 1;
                 doc.Commit("Open Photoshop Document");
                 doc.MarkSaved();
-                notes.Attach(doc);
+                notes.Attach(doc, path);
                 return doc;
             }
             catch { doc.Dispose(); throw; }
@@ -592,7 +592,7 @@ namespace PaintClone
             if (bytes + 20_000L * output.Count + profileSize > MaxFileSize)
                 throw Unsupported("a file larger than the 256 MiB interchange limit");
 
-            string destination = Path.GetFullPath(path);
+            string destination = CheckImportSaveDestination(doc, path);
             string tmp = Path.Combine(Path.GetDirectoryName(destination), ".gmpdt-psd-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
