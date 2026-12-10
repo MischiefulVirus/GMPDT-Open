@@ -35,7 +35,8 @@ namespace PaintClone
         }
 
         internal static void DrawNonLine(Graphics g, Pen pen, Color first, Color second, int fill,
-            int kind, RectangleF bounds, IReadOnlyList<PointF> freeformPoints = null, RectangleF freeformBounds = default)
+            int kind, RectangleF bounds, IReadOnlyList<PointF> freeformPoints = null, RectangleF freeformBounds = default,
+            PointF? calloutTail = null)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0 || kind <= 0 || kind >= Names.Count) return;
             // WinForms draws the two-point freeform fallback as a stroke even in Fill mode.
@@ -45,7 +46,7 @@ namespace PaintClone
                 return;
             }
 
-            using var path = BuildPath(kind, bounds, freeformPoints, freeformBounds);
+            using var path = BuildPath(kind, bounds, freeformPoints, freeformBounds, calloutTail);
             if (path.PointCount == 0) return;
             if (fill >= 1)
             {
@@ -57,7 +58,7 @@ namespace PaintClone
 
         /// <summary>Closed geometry, excluding the line tool and the freeform stroke fallback.</summary>
         internal static GraphicsPath BuildPath(int kind, RectangleF r,
-            IReadOnlyList<PointF> freeformPoints = null, RectangleF freeformBounds = default)
+            IReadOnlyList<PointF> freeformPoints = null, RectangleF freeformBounds = default, PointF? calloutTail = null)
         {
             // GDI+ defaults to even-odd and the drawing shim must set this explicitly;
             // the Gear's concentric ellipse is a cutout rather than filled by winding.
@@ -89,9 +90,35 @@ namespace PaintClone
                 case 12:
                     path.AddPolygon(Map(r, new[] { (.33f,0f), (.67f,0f), (.67f,.33f), (1f,.33f), (1f,.67f), (.67f,.67f), (.67f,1f), (.33f,1f), (.33f,.67f), (0f,.67f), (0f,.33f), (.33f,.33f) }));
                     break;
+                case 25 when calloutTail is { } tip: AddAimedCallout(path, r, tip); break;
                 default: DrawPreset(path, r, kind); break;
             }
             return path;
+        }
+
+        // One closed outline: there is no line across the mouth of the tail.
+        // Keep the original case-25 path for all shapes without an explicitly aimed tail.
+        private static void AddAimedCallout(GraphicsPath path, RectangleF bounds, PointF tip)
+        {
+            var body = new RectangleF(bounds.X, bounds.Y, bounds.Width, bounds.Height * .79f);
+            float rx = body.Width / 2f, ry = body.Height / 2f;
+            float cx = body.X + rx, cy = body.Y + ry;
+            float dx = (tip.X - cx) / rx, dy = (tip.Y - cy) / ry;
+            double distance = Math.Sqrt((double)dx * dx + (double)dy * dy);
+            if (distance <= 1)
+            {
+                path.AddEllipse(body);
+                return;
+            }
+            // Near the outline, narrow the base so the tail never folds back across the oval.
+            double angle = Math.Atan2(dy, dx);
+            double halfAngle = Math.Min(14 * Math.PI / 180, Math.Acos(1 / distance));
+            float Degrees(double radians) => (float)(radians * 180 / Math.PI);
+            PointF edge = new(cx + rx * (float)Math.Cos(angle - halfAngle),
+                cy + ry * (float)Math.Sin(angle - halfAngle));
+            path.AddArc(body, Degrees(angle + halfAngle), 360f - Degrees(2 * halfAngle));
+            path.AddLine(edge, tip);
+            path.CloseFigure();
         }
 
         private static PointF[] ScaleFreeform(IReadOnlyList<PointF> points, RectangleF source, RectangleF target) =>

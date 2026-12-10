@@ -54,6 +54,7 @@ namespace PaintClone
         private (PointF Start, PointF End)? gradientGuide;
         private (PointF[] Points, bool Curve)? lineGuide;
         private SD.RectangleF? shapeGuide;
+        private PointF? shapeGuideTail;
         private bool dirty = true;
         private bool fitPending = true;
         private bool fitShrinkOnly;
@@ -151,9 +152,10 @@ namespace PaintClone
             InvalidateVisual();
         }
 
-        internal void SetShapeGuide(SD.RectangleF bounds)
+        internal void SetShapeGuide(SD.RectangleF bounds, PointF? tail = null)
         {
             shapeGuide = bounds;
+            shapeGuideTail = tail;
             InvalidateVisual();
         }
 
@@ -204,6 +206,7 @@ namespace PaintClone
             gradientGuide = null;
             lineGuide = null;
             shapeGuide = null;
+            shapeGuideTail = null;
             selectionPreviewTransform = null;
             InvalidateVisual();
         }
@@ -417,6 +420,8 @@ namespace PaintClone
                 }
                 foreach (var handle in new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft })
                     context.DrawRectangle(Brushes.Black, GradientLine, new Rect(handle.X - 4, handle.Y - 4, 8, 8));
+                if (shapeGuideTail is { } tip)
+                    context.DrawEllipse(Brushes.Black, GradientLine, ToScreen(tip), 5, 5);
             }
 
             if (ShowBrushCursor && pointerInside && BrushRadius > 0 && imageRect.Contains(pointer))

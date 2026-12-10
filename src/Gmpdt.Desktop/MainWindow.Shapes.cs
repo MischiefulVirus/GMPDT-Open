@@ -24,6 +24,27 @@ namespace PaintClone
             public bool Existing { get; } = existing;
             public bool IsLine => Tool == PaintTool.Line;
             public bool IsFreeform => Tool == PaintTool.FreeformShape;
+            public bool HasTailHandle => Tool == PaintTool.EllipseCallout;
+            // Relative to the draft rectangle so moving or resizing the balloon carries its tail.
+            // Null preserves the original WinForms path exactly until the user moves the handle.
+            private SD.PointF? relativeTail;
+            public SD.PointF TailHandle
+            {
+                get
+                {
+                    var b = Bounds;
+                    var t = relativeTail ?? new SD.PointF(.30f, 1f);
+                    return new SD.PointF(b.X + b.Width * t.X, b.Y + b.Height * t.Y);
+                }
+            }
+            public SD.PointF? CustomTail => relativeTail.HasValue ? TailHandle : null;
+            public void SetTail(SD.PointF tip)
+            {
+                var b = Bounds;
+                if (b.Width <= 0 || b.Height <= 0) return;
+                var relative = new SD.PointF((tip.X - b.X) / b.Width, (tip.Y - b.Y) / b.Height);
+                if (float.IsFinite(relative.X) && float.IsFinite(relative.Y)) relativeTail = relative;
+            }
             public List<SD.PointF> FreeformPoints { get; } = tool == PaintTool.FreeformShape ? new() { start } : null;
             public SD.RectangleF OriginalFreeformBounds { get; set; } = new(start, SD.SizeF.Empty);
             public bool HasContent => IsLine ? Points[0] != Points[1] :
@@ -136,7 +157,17 @@ namespace PaintClone
                 int count = shapeDraft.IsLine && !IsCurve ? 2 : points.Length;
                 shapeDraft.Handle = Array.FindIndex(points, 0, count,
                     point => Math.Abs(point.X - at.X) <= radius && Math.Abs(point.Y - at.Y) <= radius);
-                if (!shapeDraft.IsLine && shapeDraft.Handle >= 0)
+                if (shapeDraft.HasTailHandle && shapeDraft.HasContent)
+                {
+                    var tip = shapeDraft.TailHandle;
+                    float dx = tip.X - at.X, dy = tip.Y - at.Y;
+                    // Pick the nearer handle in the small overlap zone, including a tip on a corner.
+                    if (dx * dx + dy * dy <= radius * radius && (shapeDraft.Handle < 0 ||
+                        dx * dx + dy * dy <= MathF.Pow(points[shapeDraft.Handle].X - at.X, 2) +
+                            MathF.Pow(points[shapeDraft.Handle].Y - at.Y, 2)))
+                        shapeDraft.Handle = 4;
+                }
+                if (!shapeDraft.IsLine && shapeDraft.Handle is >= 0 and < 4)
                 {
                     shapeDraft.ResizeAnchor = points[(shapeDraft.Handle + 2) % 4];
                     shapeDraft.ResizeSize = bounds.Size;
@@ -192,6 +223,17 @@ namespace PaintClone
             else if (current.Handle >= 0 && current.IsLine)
             {
                 points[current.Handle] = at;
+            }
+            else if (current.Handle == 4 && current.HasTailHandle)
+            {
+                // A click or a release without movement must not change a legacy balloon.
+                if (at != current.Last)
+                {
+                    var tip = current.TailHandle;
+                    current.SetTail(new SD.PointF(
+                        Math.Clamp(tip.X + at.X - current.Last.X, 0, Math.Max(0, doc.W - 1)),
+                        Math.Clamp(tip.Y + at.Y - current.Last.Y, 0, Math.Max(0, doc.H - 1))));
+                }
             }
             else if (current.Handle >= 0)
             {
@@ -251,7 +293,7 @@ namespace PaintClone
 
             int fill = this.FindControl<ComboBox>("ShapeFill").SelectedIndex;
             OriginalShapeGeometry.DrawNonLine(graphics, pen, first, second, fill, ShapeKind(current.Tool),
-                current.Bounds, current.FreeformPoints, current.OriginalFreeformBounds);
+                current.Bounds, current.FreeformPoints, current.OriginalFreeformBounds, current.CustomTail);
         }
 
         private void RefreshShapePreview()
@@ -260,7 +302,7 @@ namespace PaintClone
             if (current == null) return;
             if (!current.HasContent) view.ClearEditFrame();
             if (current.IsLine) view.SetLineGuide(current.Points, IsCurve);
-            else view.SetShapeGuide(current.Bounds);
+            else view.SetShapeGuide(current.Bounds, current.HasTailHandle && current.HasContent ? current.TailHandle : null);
             if (!current.HasContent || !current.Layer.Visible || current.Layer.Opacity <= 0) return;
             if (current.Preview == null)
             {

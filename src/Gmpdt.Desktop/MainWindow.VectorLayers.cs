@@ -128,6 +128,9 @@ namespace PaintClone
                 foreach (var point in current.FreeformPoints) Add(point);
             }
             else Add(start);
+            // Keep the legacy 14-float preset model unless its tail was actually moved.
+            // Store an absolute point here so layer transforms translate it with the bounds.
+            if (current.CustomTail is { } tip) Add(tip);
 
             var bounds = current.Bounds;
             var fill = this.FindControl<ComboBox>("ShapeFill")?.SelectedIndex ?? 0;
@@ -176,6 +179,7 @@ namespace PaintClone
                 shape.Points[3] = Read(6);
             }
 
+            if (shape.HasTailHandle && data.Geometry.Length == 16) shape.SetTail(Read(14));
             shape.OriginalFreeformBounds = new SD.RectangleF(Read(8),
                 new SD.SizeF(data.Geometry[10], data.Geometry[11]));
             return shape;

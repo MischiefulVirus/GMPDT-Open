@@ -57,6 +57,9 @@ $areas = [ordered]@{
         'PrecisionPsdFileRoutingTests', 'TextFontImportSafetyTests', 'WebImageDropUiTests',
         'WebImageImportTests', 'WebImageResponseAccountingTests'
     )
+    shapes = @(
+        'OriginalShapeGeometryTests', 'SpeechBalloonTailTests', 'VectorLayersParityTests'
+    )
     text = @(
         'TextFontImportSafetyTests', 'TextToolParityTests', 'VerticalColumnOrderTests'
     )

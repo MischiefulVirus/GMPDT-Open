@@ -73,6 +73,14 @@ The screenshot uses a small mountain-cover study to show the guides. Apply your 
 
 The geometry survives save/reopen in GMPDT's `.gmpcomic` and `.ora` files, which also contain an ordinary visible raster fallback. Keep your artwork on separate layers: painting directly on a border layer or rasterizing it removes the editable geometry. Older raster-only borders cannot be reconstructed automatically. These are rectangular outlines, not panel clipping masks.
 
+### Point a speech balloon at a speaker
+
+1. Choose **Shapes** (O), then **Ellipse Callout**. Turn on **Vector layer** if you want to edit it after placing it. For a white balloon with a black edge, use black as the primary color, white as the secondary, and **Filled With Outline**.
+2. Drag out the balloon. The four square handles resize it. Drag the **round handle** at the bottom toward the speaker: the tail can point in any direction without moving the body. Put the handle inside the oval to hide the tail. Press **Enter** to finish, or **Esc** to cancel.
+3. Add dialogue on a separate **Text** layer. To move the tail later, select the balloon layer and choose **Layers > Illustration layers > Edit Vector Layer**. Save a layered **.ora** master; exporting a PNG flattens it.
+
+The Rectangular, Rounded and Cloud Callouts keep their fixed tail shapes. Existing Ellipse Callouts also keep the original silhouette unless you drag the round handle.
+
 ## Soft-proof and deliver a print file
 
 1. Work in the normal sRGB canvas. Ask the print provider which CMYK output profile and file type they need. Use **Studio → Document Print Profile… → Choose ICC…** to assign their `.icc` or `.icm`. Save the working artwork to ORA; GMPDT stores the profile with it. Assigning it does not recolor the layers, and you can undo the change or use **Clear Profile**.
