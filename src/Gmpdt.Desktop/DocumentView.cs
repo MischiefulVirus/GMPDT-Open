@@ -43,6 +43,7 @@ namespace PaintClone
         private WriteableBitmap surface;
         private WriteableBitmap editSurface;
         private SD.Rectangle editBounds;
+        private double editFrameOriginalFraction;
         private (PointF Start, PointF End)? gradientGuide;
         private (PointF[] Points, bool Curve)? lineGuide;
         private SD.RectangleF? shapeGuide;
@@ -173,7 +174,18 @@ namespace PaintClone
                 editSurface = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
             }
             editBounds = bounds;
+            editFrameOriginalFraction = 0;
             CopyToSurface(editSurface, image);
+            InvalidateVisual();
+        }
+
+        // Comparing does not allocate a second preview or rebuild its pixels.
+        internal void SetEditFrameWipe(double originalFraction)
+        {
+            if (editSurface == null || !double.IsFinite(originalFraction)) return;
+            double clamped = Math.Clamp(originalFraction, 0.0, 1.0);
+            if (editFrameOriginalFraction == clamped) return;
+            editFrameOriginalFraction = clamped;
             InvalidateVisual();
         }
 
@@ -181,6 +193,7 @@ namespace PaintClone
         {
             editSurface?.Dispose();
             editSurface = null;
+            editFrameOriginalFraction = 0;
             gradientGuide = null;
             lineGuide = null;
             shapeGuide = null;
@@ -300,9 +313,29 @@ namespace PaintClone
             {
                 var bounds = editBounds;
                 var destination = new Rect(PanX + bounds.X * Zoom, PanY + bounds.Y * Zoom, bounds.Width * Zoom, bounds.Height * Zoom);
-                // The preview is a complete composite for this region, including any transparency.
-                DrawCheckerboard(context, destination, imageRect);
-                context.DrawImage(editSurface, destination);
+                if (editFrameOriginalFraction < 1)
+                {
+                    var visible = destination.Intersect(new Rect(Bounds.Size));
+                    if (visible.Width > 0 && visible.Height > 0)
+                    {
+                        double split = visible.X + visible.Width * editFrameOriginalFraction;
+                        var after = new Rect(split, visible.Y, visible.Right - split, visible.Height);
+                        // The processed frame is a full composite, including transparency, so
+                        // repaint the checkerboard only on the revealed side before drawing it.
+                        using (context.PushClip(after))
+                        {
+                            DrawCheckerboard(context, after, imageRect);
+                            context.DrawImage(editSurface, destination);
+                        }
+                        if (editFrameOriginalFraction > 0)
+                        {
+                            var top = new Point(split, visible.Top);
+                            var bottom = new Point(split, visible.Bottom);
+                            context.DrawLine(GradientOutline, top, bottom);
+                            context.DrawLine(GradientLine, top, bottom);
+                        }
+                    }
+                }
             }
             RenderVectorInkPreview?.Invoke(context, imageRect);
             RenderOnionSkin?.Invoke(context, imageRect);

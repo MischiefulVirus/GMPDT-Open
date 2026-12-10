@@ -77,7 +77,7 @@ public class EffectPreviewTests
 
         var dialog = OpenEffect(session, "EffectsMenu", effectName);
         var apply = DialogButton(dialog, "Apply");
-        var sliders = dialog.GetVisualDescendants().OfType<Slider>().ToArray();
+        var sliders = dialog.GetVisualDescendants().OfType<Slider>().Where(slider => slider.Name != "EffectComparisonWipe").ToArray();
         Assert.Equal(9, sliders.Length);
         PumpUntil(window, () => apply.IsEnabled);
         sliders[5].Value = 31;
@@ -107,7 +107,7 @@ public class EffectPreviewTests
 
         dialog = OpenEffect(session, "EffectsMenu", effectName);
         apply = DialogButton(dialog, "Apply");
-        sliders = dialog.GetVisualDescendants().OfType<Slider>().ToArray();
+        sliders = dialog.GetVisualDescendants().OfType<Slider>().Where(slider => slider.Name != "EffectComparisonWipe").ToArray();
         sliders[5].Value = 31;
         sliders[8].Value = 4112;
         PumpUntil(window, () => apply.IsEnabled && PreviewStatus(dialog).Text == "Preview ready");
