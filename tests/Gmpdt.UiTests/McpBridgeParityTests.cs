@@ -343,7 +343,7 @@ public class McpBridgeParityTests
     {
         string root = Path.Combine(Path.GetTempPath(), "gmpdt-mcp-plugin-catalog-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        // Bind the actual catalog and refresh code to scratch with executable loading disabled.
+        // Start in safe mode against a scratch catalog with no approved plugins.
         PaintClone.PluginHost.Load(root, true, new System.Collections.Generic.HashSet<string>());
         try
         {
@@ -354,6 +354,11 @@ public class McpBridgeParityTests
             string package = Path.Combine(root, "invalid-fixture");
             Directory.CreateDirectory(package);
             File.WriteAllText(Path.Combine(package, "plugin.json"), "{");
+            // Safe mode must suppress discovery, even when automation requests a rescan.
+            Assert.Equal(0, (await ToolValueAsync(bridge, "detect_plugins", new { })).GetProperty("count").GetInt32());
+            // Turn off safe mode only for this scratch catalog. A custom root reads no saved grants,
+            // the explicit grant set is empty, and the package is only inert metadata.
+            PaintClone.PluginHost.Load(root, false, new System.Collections.Generic.HashSet<string>());
             Assert.Equal(1, (await ToolValueAsync(bridge, "detect_plugins", new { })).GetProperty("count").GetInt32());
             var listed = await ToolValueAsync(bridge, "list_plugins", new { });
             var info = FirstItem(listed.GetProperty("plugins"));
