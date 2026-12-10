@@ -75,7 +75,7 @@ namespace PaintClone
         {
             ArgumentNullException.ThrowIfNull(source);
             var store = RequireBrushLibrary();
-            var existing = CustomBrushPresets.Concat(BrushPreset.Builtins)
+            var existing = CustomBrushPresets.Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All)
                 .Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             existing.Add(source.Name);
             string name = BrushCatalog.UniqueName(source.Name, existing, "copy");
@@ -161,11 +161,11 @@ namespace PaintClone
             try
             {
                 while (brushCollectionBox.Items.Count > 3) brushCollectionBox.Items.RemoveAt(3);
+                foreach (var collection in AnimeBrushPresets.Collections) brushCollectionBox.Items.Add(collection);
                 foreach (string name in BrushGroupNames) brushCollectionBox.Items.Add(new BrushGroupChoice(name));
-                string target = group ?? (prior as BrushGroupChoice)?.Name;
-                int existing = target == null ? -1 : brushCollectionBox.Items.IndexOf(new BrushGroupChoice(target));
-                brushCollectionBox.SelectedIndex = showCustom ? 2 : existing >= 3 ? existing :
-                    prior is string label ? Math.Max(0, brushCollectionBox.Items.IndexOf(label)) : 2;
+                object desired = group == null ? prior : new BrushGroupChoice(group);
+                int existing = desired == null ? -1 : brushCollectionBox.Items.IndexOf(desired);
+                brushCollectionBox.SelectedIndex = showCustom ? 2 : existing >= 0 ? existing : prior == null ? 0 : 2;
             }
             finally { syncingBrushList = false; }
             RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));

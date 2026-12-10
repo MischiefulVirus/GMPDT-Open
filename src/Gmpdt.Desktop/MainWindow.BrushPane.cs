@@ -125,6 +125,7 @@ namespace PaintClone
             var presets = brushCollectionBox?.SelectedItem switch
             {
                 BrushGroupChoice group => GroupPresets(group.Name),
+                AnimeBrushCollection collection => collection.Entries.Select(entry => entry.Preset).ToArray(),
                 "Other brushes" => OtherBrushPresets,
                 "Custom" => CustomBrushPresets.ToArray(),
                 _ => DigitalIllustrationPresets,
@@ -158,6 +159,11 @@ namespace PaintClone
             });
             var item = new ListBoxItem { Content = row, Tag = preset };
             AutomationProperties.SetName(item, preset.Name);
+            if (AnimeBrushPresets.UseCaseFor(preset) is { } use)
+            {
+                ToolTip.SetTip(item, use);
+                AutomationProperties.SetHelpText(item, use);
+            }
             return item;
         }
 
@@ -177,7 +183,21 @@ namespace PaintClone
             bool smoothing = this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false;
             details.Text = $"{brushPreset.Name}\nTaper {brushPreset.Taper:P0}  ·  Opacity {brushPreset.Opacity:P0}" +
                 $"\nStabilization: {brushPreset.Stabilization:P0} ({(smoothing ? "Smooth stroke" : "raw")})";
-            ToolTip.SetTip(details,
+            var use = AnimeBrushPresets.UseCaseFor(brushPreset);
+            if (use != null)
+            {
+                details.Text += "\n" + use;
+                details.TextWrapping = TextWrapping.Wrap;
+                details.Height = double.NaN;
+                details.MinHeight = 44;
+                details.MaxHeight = 112;
+            }
+            else
+            {
+                details.Height = 44;
+                details.TextWrapping = TextWrapping.NoWrap;
+            }
+            ToolTip.SetTip(details, use ??
                 "Smooth stroke filters pointer moves by the preset stabilization, then applies the release point raw.");
         }
 
@@ -185,7 +205,11 @@ namespace PaintClone
         {
             if (syncingBrushList) return;
             if ((sender as ListBox)?.SelectedItem is not ListBoxItem { Tag: BrushPreset preset }) return;
-            if (brushCollectionBox?.SelectedIndex >= 2) { SelectCustomBrushPreset(preset); return; }
+            if (brushCollectionBox?.SelectedItem is "Custom" or BrushGroupChoice)
+            {
+                SelectCustomBrushPreset(preset);
+                return;
+            }
             brushPreset = preset;
             UpdateBrushDetails();
             OnBrushPresetSelected(preset);

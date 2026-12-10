@@ -117,7 +117,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `resize_selection` | radius | Expand or contract the current selection radius in pixels. |
 | `get_editor` | — | Inspect active tool, available tools, brush settings and current colors. |
 | `set_editor` | — | Select a tool or change the current brush size, hardness or colors. |
-| `list_brushes` | — | List digital, legacy and loaded custom brush presets. Use their names with select_brush. |
+| `list_brushes` | — | List built-in and loaded custom brushes; Anime / VN entries include collection and useCase. Use their names with select_brush. |
 | `detect_plugins` | — | Rescan the installed plugin catalog and reload enabled packages. Does not install or authorize code. |
 | `edit_selection` | action | Select all, invert, fill, or erase selection. Fill and erase affect the active layer. |
 | `edit_image` | action | Resize the image with a choice of resampling, crop to a selection, flip, rotate, or flatten. |

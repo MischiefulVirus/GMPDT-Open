@@ -66,6 +66,33 @@ one 48-swatch page. Try **Portrait Studio** for skin and shadow ramps,
 bright accents. Choosing a palette changes the available swatches; it does
 not recolor existing artwork.
 
+## Anime and visual novel brush collections
+
+Open the **Brush collection** dropdown in the Paintbrush pane. Six **Anime / VN**
+collections contain seven original presets each. The swatch is a real rendered
+stroke; hover any preset or select it to see what it is designed to do.
+
+| Collection | Use it for |
+| --- | --- |
+| Inking | Face contours, upper and lower lashes, hair wisps, seams, silhouettes, and sketch cleanup. |
+| Cels | Opaque flats and deliberately hard-edged shadow shapes. |
+| Eyes & Hair | Iris details, eye reflections, and directional hair marks. |
+| Rendering | Glazes, blush, fabric transitions, and portrait light. |
+| Backgrounds | Scenic textures, foliage, clouds, and environmental paint marks. |
+| Accents | Decorative stamps, lighting marks, and manga effects. |
+
+For a 2000s-style sprite, keep the main face and clothes shadows hard in the
+**Cels** collection. Use **Eyes & Hair** on a separate layer, then soften
+just the blush or bounce light with **Rendering**. Try the pens with a mouse
+and a tablet: pressure-capable brushes add more control when the hardware
+supplies pressure; the presets also have usable mouse defaults.
+
+Technique references include [ibisPaint's Dip Pen lesson](https://ibispaint.com/lecture/index.jsp?no=07),
+[Re Move's eye workflow](https://ibispaint.com/art/906514081/), and
+[animator Nicca's cel-coloring lesson](https://www.clipstudio.net/how-to-draw/archives/162911).
+The GMPDT recipes and tip shapes are original, not imported brush files.
+
+
 ## Set up Brush Lab and tablet pressure
 
 Select **Paintbrush**, choose a preset, then click **Edit** in the brush pane.

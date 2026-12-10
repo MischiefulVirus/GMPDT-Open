@@ -100,7 +100,7 @@ namespace PaintClone
             var groups = current.Groups.Concat(incoming.Groups).Distinct(Names).ToArray();
             var sizes = current.Sizes.Concat(incoming.Sizes).Distinct().Order().ToArray();
             var assignments = new Dictionary<string, string>(current.Assignments, Names);
-            var used = store.Load().Concat(BrushPreset.Builtins).Select(item => item.Name).ToHashSet(Names);
+            var used = store.Load().Concat(BrushPreset.Builtins).Concat(AnimeBrushPresets.All).Select(item => item.Name).ToHashSet(Names);
             var originalNames = new HashSet<string>(Names);
             var presets = new List<BrushPreset>();
             foreach (var raw in pack.Presets)

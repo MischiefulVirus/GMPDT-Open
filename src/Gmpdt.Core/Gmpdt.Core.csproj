@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="../../AdvancedDither.cs" Link="Linked/AdvancedDither.cs" />
     <Compile Include="../../BrushPreset.cs" Link="Linked/BrushPreset.cs" />
+    <Compile Include="../../AnimeBrushPresets*.cs" Link="Linked/%(Filename)%(Extension)" />
     <Compile Include="../../BrushTipLibrary.cs" Link="Linked/BrushTipLibrary.cs" />
     <Compile Include="../../CompactInkRaster.cs" Link="Linked/CompactInkRaster.cs" />
     <Compile Include="../../Core.cs" Link="Linked/Core.cs" />
