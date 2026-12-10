@@ -156,7 +156,7 @@ namespace PaintClone
             recolorStroke = new RecolorStroke(document, layer, e.Pointer, right, ruler, rasters) { Filtered = at };
             e.Pointer.Capture(view);
             AddRecolorPoint(recolorStroke, at);
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         private bool MoveRecolor(PointerEventArgs e, SD.PointF at)
@@ -168,7 +168,7 @@ namespace PaintClone
             {
                 stroke.Filtered = BrushFilterPoint(stroke.Filtered, at, brushPreset, recolorSmooth?.IsChecked != false);
                 AddRecolorPoint(stroke, stroke.Filtered);
-                view.Refresh();
+                view.RefreshFromDocument();
             }
             return true;
         }
