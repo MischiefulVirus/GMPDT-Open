@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -9,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using Xunit;
 
@@ -50,8 +52,23 @@ public sealed class DropdownOptionPreviewTests
             Assert.Equal("Multiply", modes.SelectedItem);
             Assert.Equal(BlendMode.Multiply, editor.FindControl<DocumentView>("View").Document.Active.Blend);
             VerifyRow(modes.SelectionBoxItemTemplate.Build(modes.SelectedItem), "Multiply");
+            using (editor.CaptureRenderedFrame()) { }
+            var selected = Assert.Single(modes.GetVisualDescendants().OfType<OptionPreview>(),
+                preview => preview.IsEffectivelyVisible);
+            Assert.Equal(multiply.Colors[1], selected.Colors[1]);
+            Assert.Equal("Blend mode", AutomationProperties.GetName(modes));
+            modes.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            using (editor.CaptureRenderedFrame()) { }
+            var row = Assert.IsType<ComboBoxItem>(modes.ContainerFromIndex((int)BlendMode.Multiply));
+            Assert.Equal("Multiply", ControlAutomationPeer.CreatePeerForElement(row).GetName());
+            modes.IsDropDownOpen = false;
         }
-        finally { editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true })); editor.Close(); }
+        finally
+        {
+            editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true }));
+            editor.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -85,7 +102,11 @@ public sealed class DropdownOptionPreviewTests
             Assert.Equal(new double[] { 3, 1, 1, 1, 1, 1 },
                 VerifyRow(lines.SelectionBoxItemTemplate.Build(lines.SelectedItem), "Dash dot dot").LinePattern.Dashes);
         }
-        finally { editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true })); editor.Close(); }
+        finally
+        {
+            editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true }));
+            editor.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -117,7 +138,28 @@ public sealed class DropdownOptionPreviewTests
             Assert.False(items[0].IsChecked);
             Assert.Equal("Solarized", editor.PaletteName);
             Assert.False(items.Single(item => Equals(item.Header, "Imported palettes")).IsEnabled);
+
+            Directory.CreateDirectory(store);
+            string external = Path.Combine(store, "Probe.hex");
+            File.WriteAllText(external, "#112233\n#AABBCC\n");
+            Assert.True(editor.TryImportPaletteFile(external, append: false, out var error), error);
+            var imported = Assert.IsType<MenuFlyout>(button.Flyout).ItemsSource.OfType<MenuItem>()
+                .Single(item => Equals(item.Header, "Imported palettes"));
+            var preset = Assert.Single(imported.Items.OfType<MenuItem>());
+            Assert.Equal("Probe", AutomationProperties.GetName(preset));
+            Assert.True(preset.IsChecked);
+            var importedGlyph = VerifyRow(preset.HeaderTemplate.Build(preset.Header), "Probe");
+            Assert.Equal(new[] { Color.Parse("#112233"), Color.Parse("#AABBCC") }, importedGlyph.Colors);
         }
-        finally { editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true })); editor.Close(); }
+        finally
+        {
+            editor.ExecuteAutomation("close_tab", System.Text.Json.JsonSerializer.SerializeToElement(new { index = 0, discard = true }));
+            editor.Close();
+            if (Directory.Exists(store))
+            {
+                foreach (string file in Directory.EnumerateFiles(store)) File.Delete(file);
+                Directory.Delete(store);
+            }
+        }
     }
 }
