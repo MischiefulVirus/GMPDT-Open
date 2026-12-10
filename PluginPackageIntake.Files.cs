@@ -80,6 +80,8 @@ internal static partial class PluginPackageIntake
         FileStream marker;
         try { marker = OpenWindowsRegular(source + ":Zone.Identifier"); }
         catch (FileNotFoundException) { return; }
+        catch (IOException error) when (error.InnerException is Win32Exception native &&
+            native.NativeErrorCode is 1 or 50 or 87 or 123 && VolumeHasNoNamedStreams(source)) { return; }
         using (marker)
         {
             long length = marker.Length;
@@ -89,6 +91,20 @@ internal static partial class PluginPackageIntake
             CopyExact(marker, output, length, ref bytesLeft, buffer);
         }
     }
+
+    // FAT/exFAT and some other volumes cannot hold an alternate stream. Only ignore
+    // an unsupported-stream error when the OS confirms that fact for this source.
+    private static bool VolumeHasNoNamedStreams(string path)
+    {
+        using var source = OpenWindowsRegular(path);
+        return GetVolumeInformationByHandleW(source.SafeFileHandle, IntPtr.Zero, 0, out _, out _,
+            out uint flags, IntPtr.Zero, 0) && (flags & 0x00040000) == 0; // FILE_NAMED_STREAMS
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, IntPtr volumeName,
+        uint volumeNameChars, out uint serial, out uint maxComponent, out uint flags, IntPtr filesystemName, uint filesystemNameChars);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AttributeTag { internal FileAttributes Attributes; internal uint ReparseTag; }

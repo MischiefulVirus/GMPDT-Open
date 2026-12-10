@@ -55,7 +55,8 @@ internal static partial class PluginPackageIntake
         {
             if (depth > maxDepth) throw new InvalidDataException("Plugin package is nested too deeply.");
             RequireDirectories(folder.FullName);
-            Directory.CreateDirectory(target);
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(target);
+            else Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             RequireDirectories(target);
             foreach (var entry in folder.EnumerateFileSystemInfos())
             {

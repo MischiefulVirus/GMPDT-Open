@@ -126,7 +126,7 @@ namespace PaintClone
 
         internal static Manifest InspectFolder(string folder)
         {
-            RequireUnlinkedDirectory(folder);
+            PluginPackageIntake.RequireDirectories(folder);
             var manifest = ReadJson<Manifest>(Path.Combine(folder, "plugin.json"));
             Validate(manifest);
             if (!File.Exists(Path.Combine(folder, manifest.Assembly))) throw new InvalidDataException("The plugin DLL is missing.");
@@ -141,43 +141,22 @@ namespace PaintClone
             if (Packages.Any(package => package.Manifest?.Id == manifest.Id))
                 throw new IOException("A package with this ID is already installed.");
             folder = Path.GetFullPath(folder);
+            PluginPackageIntake.RequireDisjoint(folder, Root);
+            PluginPackageIntake.RequireDirectories(Root, allowMissing: true);
             Directory.CreateDirectory(Root);
-            RequireUnlinkedDirectory(Root);
+            PluginPackageIntake.RequireDirectories(Root);
             string destination = Path.Combine(Root, manifest.Id);
-            if (Directory.Exists(destination)) throw new IOException("The plugin folder already exists.");
-            if (Root.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Drop one plugin package folder.");
-            string staging = Path.Combine(Root, ".install-" + Guid.NewGuid().ToString("N"));
-            int files = 0;
-            long bytes = 0;
+            if (Directory.Exists(destination) || File.Exists(destination)) throw new IOException("The plugin folder already exists.");
+            string staging = Path.Combine(Root, PluginPackageIntake.StagingPrefix + Guid.NewGuid().ToString("N"));
+            if (Directory.Exists(staging) || File.Exists(staging)) throw new IOException("The temporary plugin folder already exists.");
             try
             {
-                Copy(new DirectoryInfo(folder), staging, 0);
+                PluginPackageIntake.CopyTree(folder, staging);
                 if (InspectFolder(staging) != manifest) throw new InvalidDataException("The package changed while copying.");
                 Directory.Move(staging, destination);
                 SaveEnabled(new[] { manifest.Id }, new[] { manifest.Id });
             }
-            finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
-
-            void Copy(DirectoryInfo source, string target, int depth)
-            {
-                if (depth > 24 || (source.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("Plugin packages cannot contain links or deeply nested folders.");
-                Directory.CreateDirectory(target);
-                foreach (var entry in source.EnumerateFileSystemInfos())
-                {
-                    if (++files > 2048 || (entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                        throw new InvalidDataException("Plugin package contains links or too many entries.");
-                    string path = Path.Combine(target, entry.Name);
-                    if (entry is DirectoryInfo nested) Copy(nested, path, depth + 1);
-                    else if (entry is FileInfo file)
-                    {
-                        bytes += file.Length;
-                        if (bytes > 512L * 1024 * 1024) throw new InvalidDataException("Plugin package exceeds 512 MB.");
-                        file.CopyTo(path);
-                    }
-                }
-            }
+            finally { PluginPackageIntake.CleanupStaging(Root, staging); }
         }
 
         public static HashSet<string> ReadEnabled()
