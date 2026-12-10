@@ -121,6 +121,7 @@ public sealed partial class MainWindow
             ["Export CMYK TIFF"] = "Export CMYK TIFF",
             ["Swap Tools and Inspector"] = "Swap",
             ["Arrange Panels"] = "Workspace Panels",
+            ["Show All Inspector Panels"] = "Visible",
             ["Wide Canvas"] = "Wide Canvas",
             ["Workspace Layouts"] = "Restore Default Layout",
             ["Start from Preset"] = "Workspace Panels",

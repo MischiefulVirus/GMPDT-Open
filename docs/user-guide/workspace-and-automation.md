@@ -41,6 +41,14 @@ original arrangement.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
+- For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
+  Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
+  gaps. If you hide all three, the sidebar and its divider disappear. A hidden
+  floating pane comes back docked when you switch it on.
+- To see all three again in one step, use **Studio → Arrange Panels → Show All
+  Inspector Panels**. This keeps the order, sidebar width, and any panels still
+  floating. **Studio → Show Inspector** instead toggles the whole group while
+  remembering your chosen subset. **Save Layout** remembers individual panes too.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
 - **View → Repeat Pattern Preview** repeats the current canvas without editing

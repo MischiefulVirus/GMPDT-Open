@@ -126,6 +126,12 @@ namespace PaintClone
             if (!visible) studioInspectorWidth = ReadColumnWidth(studioInspectorColumn, studioInspectorWidth);
             studioInspectorVisible = visible;
             if (!visible) RedockAllStudioPanels();
+            else if (hiddenWorkspacePanels == StudioProfile.AllInspectorPanels)
+            {
+                // All individual panes were hidden. Group Show must bring controls back.
+                hiddenWorkspacePanels = 0;
+                SetWorkspacePanelOrder(workspacePanelOrder);
+            }
             ApplyDockedInspectorVisibility();
             SyncStudioMenuState();
         }
@@ -397,7 +403,7 @@ namespace PaintClone
 
             store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
                 toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask())
-                { IllustrationShortcuts = IllustrationShortcutsVisible });
+                { IllustrationShortcuts = IllustrationShortcutsVisible, HiddenPanels = hiddenWorkspacePanels });
             return true;
         }
 
@@ -419,10 +425,11 @@ namespace PaintClone
         {
             RedockAllStudioPanels();
             SetStudioSidesSwapped(profile.DockSwapped);
+            hiddenWorkspacePanels = profile.HiddenPanels;
             SetWorkspacePanelOrder(profile.InspectorOrder);
             SetIllustrationQuickToolsVisible(profile.IllustrationShortcuts);
             studioToolsVisible = profile.ToolsVisible;
-            studioInspectorVisible = profile.InspectorVisible;
+            studioInspectorVisible = profile.InspectorVisible && hiddenWorkspacePanels != StudioProfile.AllInspectorPanels;
             studioToolsWidth = profile.ToolsWidth;
             studioInspectorWidth = profile.InspectorWidth;
 
