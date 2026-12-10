@@ -22,6 +22,20 @@ below. Save a separate working copy before editing.
   and import it. This also helps distinguish a browser drag type from an
   unsupported image format.
 
+## Opening and saving large OpenRaster projects
+
+An ordinary layered `.ora` can use up to **48 million canvas pixels across all
+layers**. For example, five layers fit on a 3840 × 2160 canvas; six exceed the
+limit. A small, cropped layer still counts as one full canvas because GMPDT
+expands it for editing. Layer pixels, raster masks and compact ink together
+also have a **256 MiB** storage limit.
+
+If saving would exceed the canvas or layer-storage limits, GMPDT refuses the
+save **before replacing the existing file**. To keep the original artwork,
+reduce the canvas size or merge layers in a separate copy. Opening also checks
+the PNG inputs (96 million source pixels in total) and the archive sizes, so a
+valid project made in another editor can be too large for GMPDT to open.
+
 ## Use the right kind of layer
 
 | Goal | Tool |

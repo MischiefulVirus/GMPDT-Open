@@ -30,6 +30,7 @@ public sealed class OpenRasterInputBudgetTests
         {
             using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
             {
+                archive.Comment = "Ordinary OpenRaster test document.";
                 var stack = new XElement("image", new XAttribute("w",w), new XAttribute("h",h),
                     new XElement("stack", layers));
                 using (var xml = archive.CreateEntry("stack.xml").Open()) stack.Save(xml);
@@ -144,6 +145,34 @@ public sealed class OpenRasterInputBudgetTests
             Assert.Equal(0, doc.Active.Bmp.GetPixel(2,1).A);
             Assert.Equal(0, doc.Active.Bmp.GetPixel(0,0).A);
         });
+    }
+
+    [Fact]
+    public void Standard_zip64_writer_with_an_archive_comment_opens()
+    {
+        // Python stdlib zipfile.ZipFile with ZIP64_LIMIT=1, using a real one-pixel RGBA PNG.
+        // The low writer threshold requests a normal ZIP64 envelope without a large fixture.
+        const string data =
+            "UEsDBC0AAAAAAAAAIVDHmvCM//////////8IABQAbWltZXR5cGUBABAAEAAAAAAAAAAQAAAAAAAAAGltYWdlL29wZW5y" +
+            "YXN0ZXJQSwMELQAAAAAAAAAhUFwM1tf//////////wkAFABzdGFjay54bWwBABAAVAAAAAAAAABUAAAAAAAAADxpbWFn" +
+            "ZSB3PSIxIiBoPSIxIj48c3RhY2s+PGxheWVyIG5hbWU9ImdyZWVuIiBzcmM9ImRhdGEvZ3JlZW4ucG5nIi8+PC9zdGFj" +
+            "az48L2ltYWdlPlBLAwQtAAAAAAAAACFQiLPal///////////DgAUAGRhdGEvZ3JlZW4ucG5nAQAQAEYAAAAAAAAARgAA" +
+            "AAAAAACJUE5HDQoaCgAAAA1JSERSAAAAAQAAAAEIBgAAAB8VxIkAAAANSURBVHicY2D4z/AfAAQBAf9x60flAAAAAElF" +
+            "TkSuQmCCUEsBAi0ALQAAAAAAAAAhUMea8Iz//////////wgAFAAAAAAAAAAAAIABAAAAAG1pbWV0eXBlAQAQABAAAAAA" +
+            "AAAAEAAAAAAAAABQSwECLQAtAAAAAAAAACFQXAzW1///////////CQAcAAAAAAAAAAAAgAH/////c3RhY2sueG1sAQAY" +
+            "AFQAAAAAAAAAVAAAAAAAAABKAAAAAAAAAFBLAQItAC0AAAAAAAAAIVCIs9qX//////////8OABwAAAAAAAAAAACAAf//" +
+            "//9kYXRhL2dyZWVuLnBuZwEAGABGAAAAAAAAAEYAAAAAAAAA2QAAAAAAAABQSwYGLAAAAAAAAAAtAC0AAAAAAAAAAAAD" +
+            "AAAAAAAAAAMAAAAAAAAA9QAAAAAAAABfAQAAAAAAAFBLBgcAAAAAVAIAAAAAAAABAAAAUEsFBgAAAAADAAMA9QAAAF8B" +
+            "AAAwAE9wZW5SYXN0ZXIgYXJjaGl2ZSB3aXRoIGEgbm9ybWFsIFpJUDY0IGRpcmVjdG9yeQ==";
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-ora-zip64-" + Guid.NewGuid().ToString("N") + ".ora");
+        try
+        {
+            File.WriteAllBytes(path, Convert.FromBase64String(data));
+            using var doc = DocumentIo.Open(path);
+            Assert.Equal("green", doc.Active.Name);
+            Assert.Equal(SD.Color.Lime.ToArgb(), doc.Active.Bmp.GetPixel(0, 0).ToArgb());
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

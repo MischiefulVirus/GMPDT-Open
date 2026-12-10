@@ -182,21 +182,35 @@ namespace PaintClone
             int index = tail.Length - footerSize;
             while (index >= 0)
             {
-                if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(index)) == 0x06054b50 &&
-                    BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(index + 20)) == tail.Length - index - footerSize)
+                if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(index)) == 0x06054b50)
+                {
+                    if (BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(index + 20)) != tail.Length - index - footerSize)
+                        throw new InvalidDataException("Ambiguous or truncated OpenRaster ZIP footer.");
                     break;
+                }
                 index--;
             }
             if (index < 0) throw new InvalidDataException("OpenRaster archive has no valid ZIP directory.");
             var footer = tail.AsSpan(index);
-            if (BinaryPrimitives.ReadUInt16LittleEndian(footer[4..]) != 0 ||
-                BinaryPrimitives.ReadUInt16LittleEndian(footer[6..]) != 0)
+            int disk = BinaryPrimitives.ReadUInt16LittleEndian(footer[4..]);
+            int directoryDisk = BinaryPrimitives.ReadUInt16LittleEndian(footer[6..]);
+            int onDisk = BinaryPrimitives.ReadUInt16LittleEndian(footer[8..]);
+            if (disk is not (0 or ushort.MaxValue) || directoryDisk is not (0 or ushort.MaxValue))
                 throw new InvalidDataException("Multi-disk OpenRaster archives are not supported.");
             ulong count = BinaryPrimitives.ReadUInt16LittleEndian(footer[10..]);
             ulong size = BinaryPrimitives.ReadUInt32LittleEndian(footer[12..]);
             ulong start = BinaryPrimitives.ReadUInt32LittleEndian(footer[16..]);
             ulong end = (ulong)(tailStart + index);
-            if (count == ushort.MaxValue || size == uint.MaxValue || start == uint.MaxValue)
+            bool zip64 = disk == ushort.MaxValue || directoryDisk == ushort.MaxValue || onDisk == ushort.MaxValue ||
+                count == ushort.MaxValue || size == uint.MaxValue || start == uint.MaxValue;
+            // Some writers include ZIP64 records even when all classic values still fit.
+            if (!zip64 && start + size <= end && end - (start + size) >= 76)
+            {
+                file.Position = (long)end - 20;
+                Span<byte> signature = stackalloc byte[4]; file.ReadExactly(signature);
+                zip64 = BinaryPrimitives.ReadUInt32LittleEndian(signature) == 0x07064b50;
+            }
+            if (zip64)
             {
                 if (end < 20) throw new InvalidDataException("Missing OpenRaster ZIP64 directory locator.");
                 file.Position = (long)end - 20;
@@ -214,15 +228,42 @@ namespace PaintClone
                     BinaryPrimitives.ReadUInt32LittleEndian(header[16..]) != 0 ||
                     BinaryPrimitives.ReadUInt32LittleEndian(header[20..]) != 0)
                     throw new InvalidDataException("Invalid OpenRaster ZIP64 directory.");
+                if ((count != ushort.MaxValue && count != BinaryPrimitives.ReadUInt64LittleEndian(header[32..])) ||
+                    (size != uint.MaxValue && size != BinaryPrimitives.ReadUInt64LittleEndian(header[40..])) ||
+                    (start != uint.MaxValue && start != BinaryPrimitives.ReadUInt64LittleEndian(header[48..])))
+                    throw new InvalidDataException("OpenRaster ZIP directories disagree.");
                 count = BinaryPrimitives.ReadUInt64LittleEndian(header[32..]);
                 size = BinaryPrimitives.ReadUInt64LittleEndian(header[40..]);
                 start = BinaryPrimitives.ReadUInt64LittleEndian(header[48..]);
                 end = record;
+                if (BinaryPrimitives.ReadUInt64LittleEndian(header[24..]) != count)
+                    throw new InvalidDataException("Multi-disk OpenRaster archives are not supported.");
             }
+            else if ((ulong)onDisk != count)
+                throw new InvalidDataException("Multi-disk OpenRaster archives are not supported.");
             if (count > (ulong)limits.MaxEntries) throw new InvalidDataException("OpenRaster contains too many archive entries.");
             // Check the actual available span too: do not trust the declared directory length alone.
             if (start > end || size > end - start || end - start > (ulong)limits.MaxDirectoryBytes)
                 throw new InvalidDataException("OpenRaster central directory is too large or has invalid bounds.");
+            // The advertised entry count is only a hint until the actual central records agree.
+            // Scan fixed headers, skip their variable fields and stop before ZipArchive allocates its index.
+            file.Position = (long)start;
+            Span<byte> entry = stackalloc byte[46];
+            ulong actual = 0;
+            while (end - (ulong)file.Position >= (ulong)entry.Length)
+            {
+                file.ReadExactly(entry);
+                if (BinaryPrimitives.ReadUInt32LittleEndian(entry) != 0x02014b50) break;
+                if (++actual > count || actual > (ulong)limits.MaxEntries)
+                    throw new InvalidDataException("OpenRaster central directory entry count is inconsistent.");
+                int variable = BinaryPrimitives.ReadUInt16LittleEndian(entry[28..]) +
+                    BinaryPrimitives.ReadUInt16LittleEndian(entry[30..]) +
+                    BinaryPrimitives.ReadUInt16LittleEndian(entry[32..]);
+                if ((ulong)variable > end - (ulong)file.Position)
+                    throw new InvalidDataException("OpenRaster has an incomplete central directory entry.");
+                file.Position += variable;
+            }
+            if (actual != count) throw new InvalidDataException("OpenRaster central directory entry count is inconsistent.");
             file.Position = 0;
         }
 
