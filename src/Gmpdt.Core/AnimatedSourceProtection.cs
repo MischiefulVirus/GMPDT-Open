@@ -73,6 +73,7 @@ internal static class AnimatedSourceProtection
         if (!ReadExact(input, logical)) return true;
         if ((logical[4] & 0x80) != 0 && !Skip(input, 3L * (1 << ((logical[4] & 0x07) + 1)))) return true;
         int frames = 0;
+        Span<byte> descriptor = stackalloc byte[9];
         while (true)
         {
             int marker = input.ReadByte();
@@ -86,7 +87,6 @@ internal static class AnimatedSourceProtection
                 case 0x2C: // image descriptor
                     frames++;
                     if (frames > 1) return true;
-                    Span<byte> descriptor = stackalloc byte[9];
                     if (!ReadExact(input, descriptor)) return true;
                     if ((descriptor[8] & 0x80) != 0 &&
                         !Skip(input, 3L * (1 << ((descriptor[8] & 0x07) + 1)))) return true;
