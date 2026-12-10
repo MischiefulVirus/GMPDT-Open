@@ -127,6 +127,7 @@
         <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
         <MenuItem Header="Save _As…" InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
         <MenuItem Header="_Export…" Click="OnExport" />
+        <MenuItem Header="Batch Export and Cover Variants…" Click="OnBatchExport" />
         <Separator />
         <MenuItem Header="_Close" InputGesture="Ctrl+W" Click="OnCloseDocument" />
         <MenuItem Header="E_xit" Click="OnExit" />

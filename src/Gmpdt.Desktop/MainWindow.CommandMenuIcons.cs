@@ -18,6 +18,7 @@ public sealed partial class MainWindow
             ["Save Layout"] = "Save",
             ["Save As"] = "Save As",
             ["Export"] = "Export",
+            ["Batch Export and Cover Variants"] = "Export",
             ["Export Active Layer as PNG"] = "Export",
             ["Close"] = "Close",
             ["Exit"] = "Close",
