@@ -18,6 +18,15 @@ The timeline is for frames you deliberately create and time. A *cel* is the artw
 
 **Export APNG…** keeps full per-pixel transparency, so it is the better choice for an antialiased ball over a transparent background when the viewer supports it. An APNG can have a `.png` extension; check the loop in an animation-capable viewer. **Export GIF…** is useful when a destination requires GIF, but its indexed palette and limited transparency can change gradients or soft edges. **Import GIF…** and **Import APNG…** bring in rendered frames, not their original layers. They must match the existing timeline dimensions, or you can start a fresh timeline.
 
+### Animate an effect between two keyframes
+
+1. Open **Animation Timeline**. With an empty timeline, **Animate effect…** uses a snapshot of the ordinary active canvas. With a populated timeline, select an ordinary frame to use as the source.
+2. Choose **Chromatic Aberration**, **Radial Chromatic Aberration**, or **CRT Signal Damage**. Set the start and end values, frame count, and duration. Choose straight **Linear** interpolation or **Ease in and out**. Scrub the preview to check exactly what intermediate frames look like.
+3. Click **Add frames** to append the clip. The source artwork remains unchanged. Play or export the timeline as GIF or APNG as usual.
+4. Save a **.gmpanim** project to keep the source snapshot and both keyframes. Select any frame in an intact effect clip and click **Animate effect…** again to change the endpoints or timing and **Update frames**. Updates replace only the generated clip; unrelated frames are left in place.
+
+Moving, removing, painting into, replacing, or inserting a duplicate between individual effect frames turns that clip into ordinary frames. To preserve the editable keyframes, change them in the effect dialog instead. This version animates one parameter per supported effect; other settings stay fixed. Animation projects with editable effect clips require a build that supports the newer project version. GIF and APNG files contain rendered frames only.
+
 ### Record a drawing process instead
 
 Turn on **Studio → Timelapse → Record edits** before drawing. Work on the document, then choose **Studio → Timelapse → Export Timelapse…** to create a GIF of the recorded edits. You can set its playback speed and choose whether to include a project summary. It needs at least two captures and cannot recover edits made before recording. A timelapse is neither a recording of your whole desktop nor a replacement for a `.gmpanim` project.
