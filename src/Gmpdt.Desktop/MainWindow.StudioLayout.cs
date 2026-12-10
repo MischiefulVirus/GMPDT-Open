@@ -361,11 +361,17 @@ namespace PaintClone
             saveLayoutItem.Click += async (_, _) => await SaveStudioLayoutProfileAsync();
             menu.Items.Add(new Separator());
             menu.Items.Add(saveLayoutItem);
+            var manageLayoutItem = new MenuItem { Header = "_Manage Layouts…" };
+            AutomationProperties.SetName(manageLayoutItem, "Manage Layouts");
+            manageLayoutItem.Click += async (_, _) => await ManageStudioLayoutProfilesAsync();
+            menu.Items.Add(manageLayoutItem);
             return menu;
         }
 
         /// <summary>Captures the current Tools/Inspector visibility and widths under a name.</summary>
-        public bool SaveStudioLayoutProfile(string name)
+        public bool SaveStudioLayoutProfile(string name) => SaveStudioLayoutProfile(name, replace: true);
+
+        private bool SaveStudioLayoutProfile(string name, bool replace)
         {
             if (!EnsureStudioLayout()) return false;
             var store = EnsureStudioProfiles();
@@ -384,9 +390,8 @@ namespace PaintClone
                 ? ReadColumnWidth(studioInspectorColumn, studioInspectorWidth)
                 : studioInspectorWidth;
 
-            store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
-                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask()));
-            return true;
+            return store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
+                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask()), replace);
         }
 
         /// <summary>Applies a saved profile by name, restoring visibility and panel widths.</summary>
@@ -425,10 +430,15 @@ namespace PaintClone
             if (name.Length == 0) return;
             try
             {
-                if (!SaveStudioLayoutProfile(name))
+                if (EnsureStudioProfiles() == null)
                 {
                     await Dialogs.Info(this, "Save Layout", "Layout profiles are unavailable on this system.");
                     return;
+                }
+                if (!SaveStudioLayoutProfile(name, replace: false))
+                {
+                    if (!await Dialogs.Confirm(this, "Replace Layout?", $"Replace the saved layout “{name}” with your current layout?")) return;
+                    SaveStudioLayoutProfile(name);
                 }
                 RefreshStudioProfileEntries();
             }
