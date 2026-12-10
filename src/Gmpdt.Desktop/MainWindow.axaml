@@ -383,6 +383,9 @@
             <ComboBoxItem Content="Dash dot" />
             <ComboBoxItem Content="Dash dot dot" />
           </ComboBox>
+          <ToggleButton x:Name="QuickShapeToggle" Height="28" MinHeight="26" Padding="6,2" IsVisible="False"
+                        Content="Draw and hold" AutomationProperties.Name="Draw and hold"
+                        ToolTip.Tip="Hold a rough line or closed ellipse still to snap it to an editable shape." />
           <ToggleButton x:Name="VectorLayerToggle" Height="28" MinHeight="26" Padding="6,2"
                         Content="Vector layer" ToolTip.Tip="Draw editable vector shape layers"
                         AutomationProperties.Name="Vector layer" />

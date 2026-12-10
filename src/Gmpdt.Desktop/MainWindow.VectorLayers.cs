@@ -134,7 +134,7 @@ namespace PaintClone
             var dash = this.FindControl<ComboBox>("LineStyle")?.SelectedIndex ?? 0;
             bool aa = this.FindControl<ToggleButton>("BrushAntialias")?.IsChecked == true;
             return new ShapeLayerData(kind, first.ToArgb(), second.ToArgb(), (float)brushSize,
-                Math.Clamp(fill, 0, 2), Math.Clamp(dash, 0, 4), aa, IsCurve,
+                Math.Clamp(fill, 0, 2), Math.Clamp(dash, 0, 4), aa, !current.QuickShape && IsCurve,
                 bounds.X, bounds.Y, bounds.Width, bounds.Height, geometry.ToArray());
         }
 

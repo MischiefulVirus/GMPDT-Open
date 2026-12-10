@@ -33,6 +33,9 @@ namespace PaintClone
                 Math.Max(Points[0].X, Points[1].X), Math.Max(Points[0].Y, Points[1].Y));
             public bool Reverse { get; } = reverse;
             public bool Initial { get; set; } = true;
+            public bool TraceQuickShape { get; set; }
+            public bool QuickShape { get; set; }
+            public bool AwaitQuickShapeRelease { get; set; }
             public int Handle { get; set; } = -1;
             public SD.PointF ResizeAnchor { get; set; }
             public SD.SizeF ResizeSize { get; set; }
@@ -75,7 +78,8 @@ namespace PaintClone
         }
 
         private PendingShape shapeDraft;
-        private bool IsCurve => this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
+        private bool IsCurve => shapeDraft?.QuickShape != true &&
+            this.FindControl<ComboBox>("LineMode").SelectedIndex == 1;
         private bool IsShapeTool => ShapeKind(tool) >= 0;
         private static int ShapeKind(PaintTool candidate) => candidate switch
         {
@@ -146,6 +150,7 @@ namespace PaintClone
             shapeDraft.Pointer = e.Pointer;
             shapeDraft.ReleaseButton = rightButton ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
             e.Pointer.Capture(view);
+            BeginQuickShapeHold(shapeDraft, e);
             SyncCanvasEditActions();
             RefreshShapePreview();
         }
@@ -153,6 +158,7 @@ namespace PaintClone
         private void MoveShape(Point point, KeyModifiers modifiers)
         {
             var current = shapeDraft;
+            if (current.AwaitQuickShapeRelease) return;
             var at = view.ToImageUnclamped(point);
             var points = current.Points;
             if (current.Initial && current.IsFreeform)
@@ -161,6 +167,7 @@ namespace PaintClone
                     current.FreeformPoints, at, current.OriginalFreeformBounds);
                 points[0] = bounds.Location;
                 points[1] = new SD.PointF(bounds.Right, bounds.Bottom);
+                ObserveQuickShapeMove(current, point);
             }
             else if (current.Initial)
             {
@@ -213,8 +220,11 @@ namespace PaintClone
         private void ReleaseShape()
         {
             if (shapeDraft == null) return;
+            StopQuickShapeHold();
             shapeDraft.Pointer = null;
             shapeDraft.Initial = false;
+            shapeDraft.TraceQuickShape = false;
+            shapeDraft.AwaitQuickShapeRelease = false;
         }
 
         private void DrawShape(SD.Graphics graphics, PendingShape current)
@@ -234,7 +244,7 @@ namespace PaintClone
             var points = current.Points;
             if (current.IsLine)
             {
-                if (IsCurve) graphics.DrawBezier(pen, points[0], points[2], points[3], points[1]);
+                if (!current.QuickShape && IsCurve) graphics.DrawBezier(pen, points[0], points[2], points[3], points[1]);
                 else graphics.DrawLine(pen, points[0], points[1]);
                 return;
             }
@@ -340,6 +350,7 @@ namespace PaintClone
         {
             var current = shapeDraft;
             if (current == null) return;
+            StopQuickShapeHold();
             shapeDraft = null;
             current.Preview?.Dispose();
             view.ClearEditFrame();

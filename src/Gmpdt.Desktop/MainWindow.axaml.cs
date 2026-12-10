@@ -132,7 +132,11 @@ namespace PaintClone
             view.PointerMoved += OnViewPointerMoved;
             view.PointerReleased += OnViewPointerReleased;
             view.PointerWheelChanged += OnViewWheel;
-            Closed += (_, _) => brushDwell?.Stop();
+            Closed += (_, _) =>
+            {
+                brushDwell?.Stop();
+                StopQuickShapeHold();
+            };
             InitializeLayerMasks();
             InitializeCompactInkLayers();
             view.PointerCaptureLost += (_, capture) =>
@@ -368,6 +372,7 @@ namespace PaintClone
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
             this.FindControl<StackPanel>("LineOptions").IsVisible = IsShapeTool;
             this.FindControl<ComboBox>("LineMode").IsVisible = tool == PaintTool.Line;
+            this.FindControl<ToggleButton>("QuickShapeToggle").IsVisible = tool == PaintTool.FreeformShape;
             this.FindControl<ComboBox>("ShapeFill").IsVisible = IsShapeTool && tool != PaintTool.Line;
             if (IsShapeTool) this.FindControl<ComboBox>("ShapePreset").SelectedIndex = Array.IndexOf(ShapeTools, tool);
             SyncCanvasEditActions();
