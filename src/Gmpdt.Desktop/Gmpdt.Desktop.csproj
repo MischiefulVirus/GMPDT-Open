@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">WinExe</OutputType>
+    <ApplicationIcon Condition="'$(OutputType)' == 'WinExe'">../../GMPDT.ico</ApplicationIcon>
     <TargetFramework>net10.0</TargetFramework>
     <DefineConstants>$(DefineConstants);GMPDT_UNIFIED</DefineConstants>
     <AssemblyName>GMPDT.Linux</AssemblyName>
@@ -38,6 +39,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/workspace-icons.png" />
+    <AvaloniaResource Include="../../GMPDT.ico" Link="Assets/GMPDT.ico" />
     <ProjectReference Include="../Gmpdt.Core/Gmpdt.Core.csproj" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <Compile Include="../Gmpdt.UpdateHelper/InstallLease.cs" Link="Updates/InstallLease.cs" />

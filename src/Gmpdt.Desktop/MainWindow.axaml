@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PaintClone"
         x:Class="PaintClone.MainWindow"
-        Title="GMPDT"
+        Title="GMPDT" Icon="/Assets/GMPDT.ico"
         Width="1390" Height="880"
         MinWidth="840" MinHeight="620"
         WindowStartupLocation="CenterScreen"
