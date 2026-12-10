@@ -13,7 +13,7 @@ namespace PaintClone
 {
     /// <summary>Layered PSD v1 interchange for 8-bit RGB raster documents.
     /// See https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/ .</summary>
-    internal static class LayeredPsd
+    internal static partial class LayeredPsd
     {
         private const int MaxSide = 30_000;
         private const long MaxLayerPixels = 48_000_000;
@@ -110,7 +110,8 @@ namespace PaintClone
             if (input.U16() != 8 || input.U16() != 3 || channels is < 3 or > 4)
                 throw Unsupported("non-8-bit RGB data or additional color channels");
             input.Sized().Finish(); // Color mode data (unused for RGB).
-            input.Sized().Finish(); // Image resources, e.g. thumbnails, resolution and profiles.
+            var notes = new ImportNotes();
+            ReadImageResources(input.Sized(), notes);
             var section = input.Sized();
             var layerInfo = section.Remaining == 0 ? section : section.Sized();
             int count = layerInfo.Remaining == 0 ? 0 : Math.Abs((int)unchecked((short)layerInfo.U16()));
@@ -119,7 +120,7 @@ namespace PaintClone
             long sourcePixels = 0;
             for (int i = 0; i < count; i++)
             {
-                records[i] = ReadRecord(layerInfo);
+                records[i] = ReadRecord(layerInfo, notes);
                 sourcePixels += records[i].Pixels.Area + (records[i].Mask?.Area ?? 0);
                 if (sourcePixels > 2 * MaxLayerPixels) throw Unsupported("too many source layer pixels");
             }
@@ -190,7 +191,7 @@ namespace PaintClone
                     catch { bmp.Dispose(); throw; }
                 }
                 layerInfo.ZeroPadding(3);
-                if (section.Remaining > 0) section.Sized().Finish(); // Global mask rendering metadata.
+                if (section.Remaining > 0) ReadGlobalMask(section.Sized(), notes);
                 while (section.Remaining >= 12)
                 {
                     string signature = section.Key(), key = section.Key();
@@ -199,14 +200,20 @@ namespace PaintClone
                     if (key is not ("Patt" or "Pat2" or "Pat3" or "Anno" or "Txt2" or "Mtrn" or "Mt16" or "Mt32" or "Lr16" or "Lr32" or "Layr"))
                         throw Unsupported($"global layer block '{key}'");
                     if (key is "Lr16" or "Lr32" or "Layr") throw Unsupported("alternative layer records");
+                    if (block.Remaining > 0 && key is ("Patt" or "Pat2" or "Pat3" or "Anno" or "Txt2"))
+                        notes.Add("Photoshop pattern definitions, annotations, or private text data were not copied.");
                     block.Finish();
                 }
                 section.ZeroPadding(3);
                 if (doc.Layers.Count == 0)
+                {
+                    if (!notes.HasRealMerged) throw Unsupported("a document without usable raster layers or a saved composite");
                     doc.Layers.Add(new Layer(ReadComposite(input, doc.W, doc.H, channels), "Background"));
+                }
                 doc.Cur = doc.Layers.Count - 1;
                 doc.Commit("Open Photoshop Document");
                 doc.MarkSaved();
+                notes.Attach(doc);
                 return doc;
             }
             catch { doc.Dispose(); throw; }
@@ -250,7 +257,7 @@ namespace PaintClone
             if (groupId != null) throw new InvalidDataException("PSD group has no bounding divider.");
         }
 
-        private static Record ReadRecord(Reader input)
+        private static Record ReadRecord(Reader input, ImportNotes notes)
         {
             var record = new Record { Pixels = input.ReadBounds() };
             record.Pixels.Validate();
@@ -294,6 +301,8 @@ namespace PaintClone
                     throw Unsupported("nonstandard raster mask settings");
                 // Stored PSD rectangles already use document coordinates; bit 0 links
                 // mask moves to layer moves rather than changing the stored origin.
+                if ((record.MaskFlags & 1) == 0)
+                    notes.Add("An unlinked Photoshop raster mask now uses GMPDT's linked canvas-mask model. Check alignment when moving the artwork.");
                 mask.ZeroPadding(2);
             }
             var ranges = extra.Sized();
@@ -319,6 +328,7 @@ namespace PaintClone
                     case "lsct": case "lsdk":
                         record.Kind = block.U32();
                         if (record.Kind > 3) throw Unsupported("unknown folder type");
+                        if (record.Kind == 2) notes.Add("A Photoshop folder was collapsed. GMPDT imports the folder and its layers, not the collapsed UI state.");
                         if (block.Remaining >= 8)
                         {
                             if (block.Key() != "8BIM") throw new InvalidDataException("Invalid PSD folder blend signature.");
@@ -330,13 +340,13 @@ namespace PaintClone
                     case "lmgm": case "clbl": case "infx": case "tsly": case "knko": case "lspf":
                         // Identity and editor metadata; compositing switches must remain
                         // at their Photoshop defaults for a plain editable raster layer.
-                        ValidateLayerMetadata(key, block);
+                        ValidateLayerMetadata(key, block, record, notes);
                         break;
                     case "iOpa":
                         if (block.Byte() != 255) throw Unsupported("a separate fill opacity");
                         break;
                     default:
-                        throw Unsupported($"layer block '{key}' (such as editable text, smart objects, or effects)");
+                        throw new NotSupportedException($"This PSD contains {DescribeLayerBlock(key)}. GMPDT did not flatten it. Rasterize those layers in a separate copy using a compatible editor, or export a flattened sRGB PNG. Keep the original PSD.");
                 }
                 block.Finish();
                 if ((blockSize & 1) != 0 && extra.Remaining > 0) extra.Skip(1);
@@ -348,7 +358,7 @@ namespace PaintClone
             return record;
         }
 
-        private static void ValidateLayerMetadata(string key, Reader block)
+        private static void ValidateLayerMetadata(string key, Reader block, Record record, ImportNotes notes)
         {
             switch (key)
             {
@@ -359,7 +369,22 @@ namespace PaintClone
                     if (block.Byte() != 0) throw Unsupported($"non-default compositing setting '{key}'");
                     break;
                 case "lspf":
-                    if ((block.U32() & ~1u) != 0) throw Unsupported("position or pixel locks other than alpha lock");
+                    uint locks = block.U32();
+                    if ((locks & ~1u) != 0) throw Unsupported("position or pixel locks other than alpha lock");
+                    record.Flags |= (byte)locks;
+                    break;
+                case "lclr":
+                    if (block.U16() != 0) notes.Add("Photoshop layer color labels were not copied. You can set new labels in GMPDT.");
+                    break;
+                case "shmd":
+                    if (block.U32() != 0) notes.Add("Private Photoshop layer metadata was not copied.");
+                    break;
+                case "lmgm":
+                    if (block.Byte() > 1) throw Unsupported("a nonstandard Photoshop global layer-mask setting");
+                    break;
+                case "lyid": case "lnsr": case "fxrp":
+                    if (block.Remaining != 0)
+                        notes.Add("Photoshop's original layer IDs, name-source markers, or transform reference points were not copied.");
                     break;
             }
         }
@@ -563,7 +588,8 @@ namespace PaintClone
             if (folder != null) output.Add(new OutputLayer(null, default, folderName, 1));
             if (output.Count > MaxRecords || output.Any(item => item.Name.Length >= MaxName))
                 throw Unsupported("too many records or very long layer names");
-            if (bytes + 20_000L * output.Count > MaxFileSize)
+            int profileSize = GetImportReport(doc) is { } report ? report.VerifiedSrgb.Length + 13 : 0;
+            if (bytes + 20_000L * output.Count + profileSize > MaxFileSize)
                 throw Unsupported("a file larger than the 256 MiB interchange limit");
 
             string destination = Path.GetFullPath(path);
@@ -576,7 +602,8 @@ namespace PaintClone
                     writer.Key("8BPS"); writer.U16(1); writer.Bytes(new byte[6]);
                     writer.U16(4); writer.U32((uint)doc.H); writer.U32((uint)doc.W);
                     writer.U16(8); writer.U16(3); // 8-bit RGB, including merged alpha.
-                    writer.U32(0); writer.U32(0); // No color mode payload or image resources.
+                    writer.U32(0); // No RGB color mode payload.
+                    WriteImageResources(writer, doc);
                     long section = writer.Begin(), layers = writer.Begin();
                     writer.U16(unchecked((ushort)-output.Count)); // first merged extra channel is alpha
                     foreach (var item in output) WriteRecord(writer, item, canvas);

@@ -23,14 +23,27 @@ opening a PSD asks for a destination so the original isn't silently replaced.
   is rejected rather than flattened. If a GMPDT document uses live
   text/shapes/effects, keep the OpenRaster original and rasterize a copy before
   writing PSD.
-- Image resources such as ICC profiles, metadata, print settings, and guide
-  definitions are not preserved by PSD interchange; color rendering in another
-  editor can differ. Imported unlinked raster masks use GMPDT's linked
-  canvas-mask editing model.
+- When a PSD opens with **PSD import notes** in the status bar, select it for
+  details on what did not transfer. Examples include print resolution, guides,
+  layer color labels, Photoshop layer comps, and XMP/EXIF/IPTC metadata.
+  Imported unlinked raster masks use GMPDT's linked canvas-mask editing model.
+- Verified embedded sRGB profiles are read without changing RGB pixels and
+  carried into PSD copies saved from that tab. An OpenRaster copy uses the
+  same sRGB values but does not retain the original ICC bytes. If the embedded
+  profile cannot be verified as sRGB, GMPDT refuses the import rather than
+  assigning sRGB silently. Convert a **separate copy** to sRGB in a color-managed
+  editor, or explicitly export a flattened sRGB PNG. Do not remove the profile
+  before converting the colors.
+- Named clipping paths, spot color rendering, non-square pixels, and legacy
+  global mask modes are rejected rather than opened with a potentially
+  different result. Standard per-layer raster masks remain editable.
+  Known Photoshop layer blocks give specific errors for editable text,
+  Smart Objects, vector masks, styles, and adjustments.
 - Current guardrails: 256 MiB per PSD, no dimension above 30,000 px, 2,048 layer
   records, up to 48 million expanded canvas-layer pixels. A stack of ten
   1920 × 1080 raster layers uses about 21 million of those pixels.
 
 The format follows [Adobe's PSD specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/).
 GMPDT's tests include a synthetic RGB document written using ImageMagick, in
-addition to its own round-trip and rejection cases.
+addition to independent synthetic PSD resource and ICC fixtures, round-trip
+coverage, and rejection cases.
