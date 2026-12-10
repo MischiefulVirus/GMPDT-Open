@@ -111,6 +111,18 @@ jobs:
             '--output', 'artifacts/candidate', '--run-editor')
           if ($IsLinux) { & xvfb-run -a python @assembleArgs } else { & python @assembleArgs }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Validate archive against the in-app updater's rules
+        if: matrix.profile == 'portable'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suffix = if ($IsWindows) { '.zip' } else { '.tar.gz' }
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          python scripts/validate-updater-package.py `
+            --archive "artifacts/candidate/GMPDT-$($env:EDITOR_RID)$suffix" `
+            --rid $env:EDITOR_RID --commit $env:GITHUB_SHA --tag "unified-$short" `
+            --checksums "artifacts/candidate/GMPDT-$($env:EDITOR_RID)-SHA256SUMS.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload headless test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

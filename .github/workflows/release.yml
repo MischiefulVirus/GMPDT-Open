@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+# Permanent dual-track publishing:
+#  - a semantic-version release (vX.Y.Z) with versioned asset names, and
+#  - an updater-compatible alias release (unified-<short7>) with the
+#    canonical asset names the in-app updater discovers.
+# Trigger by pushing a v*.*.* tag (both releases are published) or a
+# unified-* tag (alias release only), or manually via workflow_dispatch
+# (version is read from src/Gmpdt.Desktop/Gmpdt.Desktop.csproj).
+# Every archive is validated against the updater's discovery/staging
+# rules (scripts/validate-updater-package.py) before anything is uploaded.
+
+on:
+  push:
+    tags: ['v*.*.*', 'unified-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: release candidate (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+    env:
+      EDITOR_PROJECT: src/Gmpdt.Desktop/Gmpdt.Desktop.csproj
+      BRIDGE_PROJECT: Mcp/PaintClone.Mcp.csproj
+      UPDATER_PROJECT: src/Gmpdt.UpdateHelper/Gmpdt.UpdateHelper.csproj
+      EDITOR_RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Install display and font prerequisites on the Ubuntu runner
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xauth libfontconfig1 fonts-dejavu-core
+      - name: Build the redistributable editor, bridge and updater
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $editor = Join-Path $env:RUNNER_TEMP 'gmpdt-editor'
+          $bridge = Join-Path $env:RUNNER_TEMP 'gmpdt-mcp'
+          $updater = Join-Path $env:RUNNER_TEMP 'gmpdt-updater'
+          dotnet publish $env:EDITOR_PROJECT -c Release -p:NuGetLockFilePath=packages.candidate.lock.json -r $env:EDITOR_RID --self-contained false -p:RuntimeFrameworkVersion=10.0.15 -p:EnableMagickCodecs=false -o $editor
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish $env:BRIDGE_PROJECT -c Release -p:NuGetLockFilePath=packages.candidate.lock.json -r $env:EDITOR_RID --self-contained false -p:RuntimeFrameworkVersion=10.0.15 -o $bridge
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish $env:UPDATER_PROJECT -c Release -p:NuGetLockFilePath=packages.candidate.lock.json -r $env:EDITOR_RID --self-contained false -p:RuntimeFrameworkVersion=10.0.15 -o $updater
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/collect-unified-notices.py --rid $env:EDITOR_RID --apphost-version 10.0.15 --output (Join-Path $env:RUNNER_TEMP 'gmpdt-notices') --assets src/Gmpdt.Desktop/obj/project.assets.json --assets Mcp/obj/project.assets.json --assets src/Gmpdt.UpdateHelper/obj/project.assets.json --publish $editor --publish $bridge --publish $updater
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Assemble exact archives and smoke-test the extracted packages
+        shell: pwsh
+        run: |
+          $assembleArgs = @('scripts/assemble-unified-release.py', '--rid', $env:EDITOR_RID,
+            '--editor', (Join-Path $env:RUNNER_TEMP 'gmpdt-editor'),
+            '--bridge', (Join-Path $env:RUNNER_TEMP 'gmpdt-mcp'),
+            '--updater', (Join-Path $env:RUNNER_TEMP 'gmpdt-updater'),
+            '--notices', (Join-Path $env:RUNNER_TEMP 'gmpdt-notices'),
+            '--output', 'artifacts/candidate', '--run-editor')
+          if ($IsLinux) { & xvfb-run -a python @assembleArgs } else { & python @assembleArgs }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Validate archive against the in-app updater's rules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suffix = if ($IsWindows) { '.zip' } else { '.tar.gz' }
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          python scripts/validate-updater-package.py `
+            --archive "artifacts/candidate/GMPDT-$($env:EDITOR_RID)$suffix" `
+            --rid $env:EDITOR_RID --commit $env:GITHUB_SHA --tag "unified-$short" `
+            --checksums "artifacts/candidate/GMPDT-$($env:EDITOR_RID)-SHA256SUMS.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and verify offline downloads around the tested portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B scripts/test-offline-distribution.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $suffix = if ($IsWindows) { '.zip' } else { '.tar.gz' }
+          $pack = @('scripts/package-offline.py', '--rid', $env:EDITOR_RID,
+            '--portable', "artifacts/candidate/GMPDT-$($env:EDITOR_RID)$suffix",
+            '--output', 'artifacts/offline', '--smoke')
+          if ($IsWindows) {
+            $compiler = Join-Path $env:RUNNER_TEMP 'gmpdt-inno'
+            $tool = Join-Path $env:RUNNER_TEMP 'gmpdt-inno-6.7.3.exe'
+            Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $tool
+            if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Inno compiler SHA-256 mismatch' }
+            $setup = Start-Process -FilePath $tool -ArgumentList @('/CURRENTUSER','/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/NOICONS',('/DIR="' + $compiler + '"')) -Wait -PassThru -WindowStyle Hidden
+            if ($setup.ExitCode) { throw "Inno compiler installation exited $($setup.ExitCode)" }
+            $pack += @('--iscc', (Join-Path $compiler 'ISCC.exe'))
+            python -B @pack
+          } else {
+            & xvfb-run -a python -B @pack
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gmpdt-release-${{ matrix.rid }}
+          path: |
+            artifacts/candidate/*
+            artifacts/offline/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish dual-track releases
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4
+        with:
+          path: dl
+      - name: Publish semver and updater-alias releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            VERSION=$(grep -oPm1 '(?<=<Version>)[^<]+' src/Gmpdt.Desktop/Gmpdt.Desktop.csproj)
+          fi
+          ARGS=(--commit "$GITHUB_SHA"
+                --win-dir dl/gmpdt-release-win-x64
+                --linux-dir dl/gmpdt-release-linux-x64)
+          if [[ -n "$VERSION" ]]; then ARGS+=(--version "$VERSION"); fi
+          WIN_OFFLINE=$(find dl -name 'GMPDT-win-x64-with-runtime.zip' -printf '%h\n' | head -n1)
+          LIN_OFFLINE=$(find dl -name 'GMPDT-linux-x64-with-runtime.tar.gz' -printf '%h\n' | head -n1)
+          if [[ -n "$WIN_OFFLINE" ]]; then ARGS+=(--win-offline-dir "$WIN_OFFLINE"); fi
+          if [[ -n "$LIN_OFFLINE" ]]; then ARGS+=(--linux-offline-dir "$LIN_OFFLINE"); fi
+          python scripts/publish-github-release.py "${ARGS[@]}"
