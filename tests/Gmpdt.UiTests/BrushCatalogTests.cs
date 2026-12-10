@@ -33,8 +33,7 @@ public sealed class BrushCatalogTests
             WithWindow(window =>
             {
                 var pane = window.FindControl<DockPanel>("BrushPane")!;
-                // The pane hosts both the in-pane search row and other rows
-                // (collection combo, finder entry); select by automation name.
+                // Select the pane's single search row (and star) by automation name.
                 var search = pane.GetVisualDescendants().OfType<TextBox>()
                     .Single(t => AutomationProperties.GetName(t) == "Search all brush presets");
                 var star = pane.GetVisualDescendants().OfType<Button>()
@@ -188,7 +187,7 @@ public sealed class BrushCatalogTests
     }
 
     [AvaloniaFact]
-    public void Find_brush_searches_usage_and_custom_groups_without_painting_or_changing_on_cancel()
+    public void Pane_search_finds_usage_and_custom_groups_without_painting_or_changing_on_escape()
     {
         string directory = MakeDirectory();
         var window = new MainWindow { CustomBrushStore = new CustomBrushLibrary(directory) };
@@ -200,6 +199,8 @@ public sealed class BrushCatalogTests
             window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
             var pane = window.FindControl<DockPanel>("BrushPane")!;
             var combo = pane.Children.OfType<ComboBox>().Single();
+            var search = pane.GetVisualDescendants().OfType<TextBox>()
+                .Single(t => AutomationProperties.GetName(t) == "Search all brush presets");
             var rows = window.FindControl<ListBox>("BrushPaneList")!;
             var size = window.FindControl<NumericUpDown>("BrushSize")!;
             var doc = window.FindControl<DocumentView>("View")!.Document;
@@ -208,65 +209,48 @@ public sealed class BrushCatalogTests
             window.CreateBrushGroup("My Nibs");
             window.AssignBrushGroup(copy.Name, "My Nibs");
             size.Value = 31.5m;
+            // One search workflow lives in the pane: no modal finder, no extra button.
+            Assert.Null(window.FindControl<Button>("FindBrushButton"));
+            Assert.Empty(window.OwnedWindows);
 
-            var (dialog, query, results) = Open();
             Search("wINdoW   reflection");
-            Assert.Single(results.Items.Cast<object>());
-            Assert.StartsWith("Window Catchlight Pair", results.SelectedItem!.ToString());
+            var onlyRow = Assert.Single(rows.Items.OfType<ListBoxItem>());
+            Assert.Equal("Window Catchlight Pair", AutomationProperties.GetName(onlyRow));
             Assert.Same(copy, window.CurrentBrush);
             Assert.Equal(31.5m, size.Value);
             Search("no such brush q00");
-            Assert.Equal(0, results.ItemCount);
-            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Assert.True(dialog.IsVisible);
-            dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Equal(0, rows.ItemCount);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, rows.ItemCount);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(window.OwnedWindows);
+            Assert.True(string.IsNullOrEmpty(search.Text));
             Assert.Same(copy, window.CurrentBrush);
             Assert.Equal("Group: My Nibs", combo.SelectedItem!.ToString());
             Assert.Equal(31.5m, size.Value);
 
-            (dialog, query, results) = Open();
             Search("window reflection");
-            if (Environment.GetEnvironmentVariable("GMPDT_TEST_BRUSH_FINDER_CAPTURE") is { Length: > 0 } png)
-            {
-                using var frame = dialog.CaptureRenderedFrame();
-                Assert.NotNull(frame);
-                frame.Save(png, PngBitmapEncoderOptions.Default);
-            }
-            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Window Catchlight Pair", window.CurrentBrush.Name);
-            Assert.Equal("Anime / VN: Eyes & Hair", combo.SelectedItem!.ToString());
             Assert.Same(window.CurrentBrush, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
             Assert.Equal((decimal)window.CurrentBrush.DefaultSize, size.Value);
 
-            (dialog, query, results) = Open();
             Search("nibs COPY");
-            Assert.Equal(1, results.ItemCount);
-            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal(1, rows.ItemCount);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             Assert.Same(copy, window.CurrentBrush);
-            Assert.Equal("Group: My Nibs", combo.SelectedItem!.ToString());
             Assert.Same(copy, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
             Assert.Equal(history, doc.HI);
 
-            (Window, TextBox, ListBox) Open()
-            {
-                var button = window.FindControl<Button>("FindBrushButton")!;
-                Assert.True(button.IsEffectivelyVisible);
-                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Dispatcher.UIThread.RunJobs();
-                var modal = Assert.Single(window.OwnedWindows, child => child.Title == "Find a Brush");
-                return (modal, modal.GetVisualDescendants().OfType<TextBox>().Single(),
-                    modal.GetVisualDescendants().OfType<ListBox>().Single());
-            }
-
             void Search(string value)
             {
-                query.Text = value;
+                Assert.True(search.Focus());
+                search.Text = value;
                 Dispatcher.UIThread.RunJobs();
-                query.Focus();
             }
         }
         finally

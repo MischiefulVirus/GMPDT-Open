@@ -108,6 +108,7 @@ namespace PaintClone
             DockPanel.SetDock(brushFavoriteButton, Dock.Right);
             row.Children.Add(brushFavoriteButton);
             brushSearchBox = new TextBox { PlaceholderText = "Find a brush", FontSize = 11, MaxLength = 128 };
+            ToolTip.SetTip(brushSearchBox, "Search all brush collections by name, collection, group, or usage notes");
             AutomationProperties.SetName(brushSearchBox, "Search all brush presets");
             brushSearchBox.TextChanged += (_, _) =>
             {
@@ -135,20 +136,38 @@ namespace PaintClone
             if (brushSearchBox?.Text?.Length > 0) brushSearchBox.Text = "";
         }
 
+        // The pane search is the single brush-finding workflow: it spans every
+        // collection (digital, other, Anime / VN, custom and custom groups)
+        // and matches name, collection/family, group assignment, and usage
+        // notes. Favorites remain a collection of their own next to it.
         private BrushPreset[] SearchBrushPresets(string query)
         {
             var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            var assignments = ReadBrushCatalog().Assignments;
             return BrushPreset.Builtins.Concat(AnimeBrushPresets.All).Concat(CustomBrushPresets)
                 .Where(preset =>
                 {
                     string purpose = AnimeBrushPresets.UseCaseFor(preset);
                     string collection = AnimeBrushPresets.CollectionFor(preset);
+                    string family = FamilyFor(preset, assignments);
                     return terms.All(term => preset.Name.Contains(term, comparison) ||
-                        purpose?.Contains(term, comparison) == true || collection?.Contains(term, comparison) == true);
+                        purpose?.Contains(term, comparison) == true || collection?.Contains(term, comparison) == true ||
+                        family?.Contains(term, comparison) == true);
                 })
-                .OrderBy(preset => preset.Name.Equals(query, comparison) ? 0 : preset.Name.StartsWith(query, comparison) ? 1 : 2)
+                .OrderBy(preset => preset.Name.Equals(query, comparison) ? 0 :
+                    preset.Name.StartsWith(query, comparison) ? 1 :
+                    terms.All(term => preset.Name.Contains(term, comparison)) ? 2 : 3)
                 .ToArray();
+        }
+
+        private static string FamilyFor(BrushPreset preset, IReadOnlyDictionary<string, string> assignments)
+        {
+            if (DigitalIllustrationPresets.Contains(preset)) return "Digital illustration";
+            if (OtherBrushPresets.Contains(preset)) return "Other brushes";
+            if (AnimeBrushPresets.CollectionFor(preset) is { } collection) return collection;
+            if (assignments.TryGetValue(preset.Name, out var group)) return $"Custom / {group}";
+            return "Custom";
         }
 
         private void UpdateBrushFavoriteButton()

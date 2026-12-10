@@ -79,14 +79,14 @@ Open the **Brush collection** dropdown in the Paintbrush pane. Six **Anime / VN*
 collections contain seven original presets each. The swatch is a real rendered
 stroke; hover any preset or select it to see what it is designed to do.
 
-If you know the mark you want but not the collection, click **Find…** beside
-**Brushes**. Search by preset name, collection, custom group, or words from
-the Anime / VN brushes’ usage notes. For example, type `window reflection` to
-find **Window Catchlight Pair**. Use the arrow keys to preview matches, then
-press **Enter** or click **Use brush**. **Esc** closes the finder without
-changing the active brush or its size.
-
-![Searching for “window reflection” shows the Window Catchlight Pair brush, its stroke preview, and how to place the reflection.](images/brush-finder.png)
+If you know the mark you want but not the collection, use the search box at
+the top of the **Brushes** pane. It searches every collection — preset name,
+collection, custom group, or words from the Anime / VN brushes’ usage notes.
+For example, type `window reflection` to find **Window Catchlight Pair** in
+the list (hover a row to read its usage note), then press **Enter** or click
+the row to use it. Typing a search never changes the active brush or its
+size; **Esc** clears the search without changing them either. The star beside
+the search box adds the active brush to **Favorites**.
 
 | Collection | Use it for |
 | --- | --- |

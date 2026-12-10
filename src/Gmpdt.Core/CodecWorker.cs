@@ -375,7 +375,7 @@ internal sealed class CodecWorkerClient : IDisposable
                     // Wait until the worker is actually gone (releasing its
                     // loaded plugin files) before returning control.
                     for (int i = 0; i < 50 && !_process.HasExited; i++)
-                        if (!_process.WaitForExit(200)) break;
+                        _process.WaitForExit(200);
                 }
                 catch { }
             }
