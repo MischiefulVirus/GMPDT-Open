@@ -43,8 +43,9 @@ its options on the right:
 - **Pen & Tablet:** control how pen pressure changes brush size and opacity.
 - **Graphics:** open graphics diagnostics for the interface and effects.
 - **Updates:** check for an update, view the last result, or turn startup checks off.
-- **Recovery:** opt in to saving recovery copies. To save or browse copies
-  directly, use **File → Recovery**.
+- **Recovery:** opt in to recovery copies for regular raster tabs. Use **File →
+  Recovery** to save or browse copies. For 16-bit tabs, use **File → Save** to
+  keep a `.gmp16` project instead.
 - **Plugins:** manage installed effect plugins.
 - **Automation:** enable local MCP control for the current session only.
 

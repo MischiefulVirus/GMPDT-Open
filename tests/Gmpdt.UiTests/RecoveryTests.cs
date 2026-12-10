@@ -208,6 +208,8 @@ public sealed class RecoveryTests
             var settingsDialog = Assert.Single(window.OwnedWindows);
             var setting = Assert.Single(settingsDialog.GetVisualDescendants().OfType<CheckBox>(),
                 item => Equals(item.Content, "Auto-save Recovery Copies"));
+            Assert.Contains(settingsDialog.GetVisualDescendants().OfType<TextBlock>(), text =>
+                text.Text?.Contains("Recovery does not cover 16-bit tabs") == true);
             Assert.False(setting.IsChecked);
             await window.OnRecoveryTickAsync();
             Assert.Empty(store.List());
@@ -248,4 +250,35 @@ public sealed class RecoveryTests
             temp.Delete(recursive: true);
         }
     }
+    [AvaloniaFact]
+    public void PrecisionTabExplainsRecoveryLimitWhileKeepingOldCopiesAccessible()
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var recovery = window.GetLogicalDescendants().OfType<MenuItem>().Single(item =>
+                AutomationProperties.GetName(item) == "Recovery");
+            var saveCopy = recovery.Items.OfType<MenuItem>().Single(item =>
+                AutomationProperties.GetName(item) == "Save Recovery Copy Now");
+            var browse = recovery.Items.OfType<MenuItem>().Single(item =>
+                AutomationProperties.GetName(item) == "Browse Recovery Copies");
+            var notice = recovery.Items.OfType<MenuItem>().Single(item =>
+                item.Header is string header && header.Contains("Recovery does not cover 16-bit tabs"));
+            recovery.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+            Assert.True(saveCopy.IsVisible);
+            Assert.True(saveCopy.IsEnabled);
+            Assert.False(notice.IsVisible);
+
+            window.OpenPrecisionTab(new HighDepthProject(HighDepthPng.Blank(12, 10), "Ink"), "Fixture.gmp16");
+            recovery.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+            Assert.False(saveCopy.IsVisible);
+            Assert.False(saveCopy.IsEnabled);
+            Assert.True(notice.IsVisible);
+            Assert.Contains(".gmp16", Assert.IsType<string>(notice.Header));
+            Assert.True(browse.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
 }

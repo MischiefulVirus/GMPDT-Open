@@ -19,6 +19,7 @@ namespace PaintClone;
 public sealed partial class MainWindow
 {
     private const int RecoveryIntervalMinutes = 2;
+    private const string PrecisionRecoveryNotice = "Recovery does not cover 16-bit tabs. Use File → Save to keep a .gmp16 project.";
     private RecoveryStore recoveryStore;
     private DispatcherTimer recoveryTimer;
     private CheckBox recoverySettingsToggle;
@@ -46,10 +47,18 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(snapshot, "Save Recovery Copy Now");
         var restore = new MenuItem { Header = "_Browse Recovery Copies…" };
         AutomationProperties.SetName(restore, "Browse Recovery Copies");
+        var precisionNotice = new MenuItem { Header = PrecisionRecoveryNotice, IsEnabled = false, IsVisible = false };
         submenu.Items.Add(snapshot);
+        submenu.Items.Add(precisionNotice);
         submenu.Items.Add(restore);
         file.Items.Insert(Math.Max(0, file.Items.Count - 1), submenu);
-        submenu.SubmenuOpened += (_, _) => snapshot.IsEnabled = doc != null && !recoveryWriting;
+        submenu.SubmenuOpened += (_, _) =>
+        {
+            bool precision = ActivePrecisionPane != null;
+            precisionNotice.IsVisible = precision;
+            snapshot.IsVisible = !precision;
+            snapshot.IsEnabled = doc != null && !recoveryWriting;
+        };
 
         snapshot.Click += async (_, _) =>
         {
@@ -87,8 +96,8 @@ public sealed partial class MainWindow
             try
             {
                 if (enable && !await Dialogs.Confirm(owner, "Enable recovery copies?",
-                    "GMPDT will keep recent copies of committed edits in its local recovery folder. " +
-                    "These copies are separate from your files and do not replace Save. " +
+                    "GMPDT will keep recent copies of committed edits from regular raster tabs in its local recovery folder. " +
+                    PrecisionRecoveryNotice + " These copies are separate from your files and do not replace Save. " +
                     "Only the most recent copies are kept within the storage limit.")) return;
                 if (windowClosed) return;
                 recoveryStore.SetEnabled(enable);
@@ -105,8 +114,8 @@ public sealed partial class MainWindow
             }
         };
         return SettingsStack(toggle, SettingsDescription(
-            "Stores recent edits locally every two minutes when enabled. This does not replace saving your project. " +
-            "Use File → Recovery to make or browse recovery copies."));
+            "Stores recent edits from regular raster tabs locally every two minutes when enabled. " +
+            PrecisionRecoveryNotice + " Use File → Recovery to make or browse regular recovery copies."));
     }
 
     internal void ConfigureRecoveryStore(RecoveryStore store)
@@ -215,7 +224,8 @@ public sealed partial class MainWindow
             {
                 list.ItemsSource = store.List();
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
-                else note.Text = "There are no recovery copies. Use Save Recovery Copy Now or enable auto-save in File → Recovery.";
+                else note.Text = "There are no recovery copies. Use File → Recovery → Save Recovery Copy Now on a regular raster tab, " +
+                    "or enable auto-save under Settings → Recovery. " + PrecisionRecoveryNotice;
                 Sync();
             }
             list.SelectionChanged += (_, _) => Sync();

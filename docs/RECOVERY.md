@@ -1,9 +1,14 @@
 # Local recovery copies
 
 **Settings → Recovery → Auto-save Recovery Copies** opts in to automatic recovery.
-Every two minutes, GMPDT checks for changed, committed revisions and snapshots one
-changed tab at a time. **Save Recovery Copy Now** updates the current tab's
-recovery copy on demand, even when automatic recovery is off.
+Every two minutes, GMPDT checks regular raster tabs for changed, committed
+revisions and snapshots one changed tab at a time. **File → Recovery → Save
+Recovery Copy Now** updates a regular raster tab's copy on demand, even when
+automatic recovery is off.
+
+**16-bit tabs are not included in recovery copies.** Use **File → Save** or
+`Ctrl+S` to save a `.gmp16` project. If the tab was opened from a PNG or PSD,
+the first Save prompts for a separate project file and keeps the source intact.
 
 **Browse Recovery Copies** shows the copy names, timestamps, and sizes.
 Opening a copy creates a new unsaved tab. Save that tab to a destination you
