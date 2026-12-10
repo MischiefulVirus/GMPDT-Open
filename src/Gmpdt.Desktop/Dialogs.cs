@@ -180,7 +180,8 @@ namespace PaintClone
             return result;
         }
 
-        public static async Task<System.Drawing.Color?> ColorPicker(Window owner, System.Drawing.Color initial, string title = "Choose Color")
+        public static async Task<System.Drawing.Color?> ColorPicker(Window owner, System.Drawing.Color initial,
+            string title = "Choose Color", bool allowAlpha = true)
         {
             var window = Shell(title, 380, 330);
             var preview = new Border
@@ -190,7 +191,10 @@ namespace PaintClone
                 BorderBrush = new SolidColorBrush(Color.Parse("#555555")),
                 BorderThickness = new Thickness(1),
             };
-            var hex = new TextBox { Text = $"#{initial.A:X2}{initial.R:X2}{initial.G:X2}{initial.B:X2}" };
+            if (!allowAlpha) initial = System.Drawing.Color.FromArgb(initial.R, initial.G, initial.B);
+            string FormatHex(Color color) => allowAlpha ? $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}" :
+                EditorThemePalette.Hex(color);
+            var hex = new TextBox { Text = FormatHex(Color.FromArgb(initial.A, initial.R, initial.G, initial.B)) };
             var sliders = new Slider[4];
             var labels = new string[] { "Red", "Green", "Blue", "Alpha" };
             byte[] values = { initial.R, initial.G, initial.B, initial.A };
@@ -200,7 +204,7 @@ namespace PaintClone
                 values[index] = value;
                 var color = Color.FromArgb(values[3], values[0], values[1], values[2]);
                 preview.Background = new SolidColorBrush(color);
-                if (index != 3 || true) hex.Text = $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+                hex.Text = FormatHex(color);
             }
             for (int i = 0; i < 4; i++)
             {
@@ -208,6 +212,7 @@ namespace PaintClone
                 var slider = new Slider { Minimum = 0, Maximum = 255, Value = values[i] };
                 slider.ValueChanged += (_, e) => Apply(index, (byte)Math.Round(e.NewValue));
                 sliders[i] = slider;
+                if (!allowAlpha && i == 3) continue;
                 stack.Children.Add(new StackPanel
                 {
                     Spacing = 2,
@@ -218,7 +223,12 @@ namespace PaintClone
                     },
                 });
             }
-            hex.LostFocus += (_, _) => { if (TryParseHex(hex.Text, out var c)) SetSliders(sliders, c); };
+            void ApplyHex()
+            {
+                if (TryParseHex(hex.Text, out var color))
+                    SetSliders(sliders, allowAlpha ? color : System.Drawing.Color.FromArgb(color.R, color.G, color.B));
+            }
+            hex.LostFocus += (_, _) => ApplyHex();
             preview.Background = new SolidColorBrush(Color.FromArgb(initial.A, initial.R, initial.G, initial.B));
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
@@ -229,6 +239,7 @@ namespace PaintClone
             System.Drawing.Color? result = null;
             ok.Click += (_, _) =>
             {
+                if (!allowAlpha) ApplyHex();
                 result = System.Drawing.Color.FromArgb(values[3], values[0], values[1], values[2]);
                 window.Close();
             };

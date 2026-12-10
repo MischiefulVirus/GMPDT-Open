@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -18,6 +19,7 @@ internal sealed partial class HighDepthPngPane
     private const double MinimumPrecisionZoom = 0.001;
     private const double MaximumPrecisionZoom = 16;
     private ScrollViewer? precisionViewport;
+    private PrecisionCanvasBackdrop? precisionSurround;
     private NumericUpDown? precisionZoomPercent;
     private Button? precisionFitButton;
     private bool precisionFit = true;
@@ -56,7 +58,7 @@ internal sealed partial class HighDepthPngPane
         };
     }
 
-    private Control CreatePrecisionViewport()
+    private Control CreatePrecisionViewport(CanvasSurroundMenu? surroundMenu)
     {
         var viewer = new ScrollViewer
         {
@@ -68,6 +70,7 @@ internal sealed partial class HighDepthPngPane
         AutomationProperties.SetName(viewer, "Precision canvas viewport");
         viewer.ScrollChanged += (_, e) =>
         {
+            precisionSurround?.InvalidateVisual();
             if (viewer.IsAttachedToVisualTree() && precisionPendingOffset == null && !precisionFit)
                 precisionSavedOffset = viewer.Offset;
             if (precisionFit && (e.ViewportDelta.X != 0 || e.ViewportDelta.Y != 0))
@@ -83,7 +86,29 @@ internal sealed partial class HighDepthPngPane
             QueuePrecisionViewportLayout();
         };
         viewer.AddHandler(InputElement.PointerWheelChangedEvent, OnPrecisionViewportWheel, RoutingStrategies.Tunnel);
-        return viewer;
+        if (surroundMenu == null) return viewer;
+
+        var surrounding = new PrecisionCanvasBackdrop(preview)
+        {
+            Name = "PrecisionCanvasSurround", Child = viewer,
+            ClipToBounds = true,
+        };
+        preview.SizeChanged += (_, _) => surrounding.InvalidateVisual();
+        precisionSurround = surrounding;
+        ApplyCanvasSurround(surroundMenu.BrushOverride);
+        surroundMenu.Attach(surrounding, point =>
+        {
+            if (closed || IsBusy || project == null || HasActiveStroke || HasPrecisionSelectionGesture ||
+                HasPrecisionPolygonDraft || HasGradientGesture || !new Rect(viewer.Viewport).Contains(point)) return null;
+            var origin = preview.TranslatePoint(default, surrounding);
+            return origin is { } topLeft && !new Rect(topLeft, preview.Bounds.Size).Contains(point) ? project : null;
+        });
+        return surrounding;
+    }
+
+    internal void ApplyCanvasSurround(IBrush? brush)
+    {
+        precisionSurround?.SetSurround(brush);
     }
 
     private void OnPrecisionViewportWheel(object? sender, PointerWheelEventArgs e)
