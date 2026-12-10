@@ -1557,7 +1557,7 @@ namespace PaintClone
         // ------------------------------------------------------------ file commands
         private static FilePickerFileType[] OpenTypes() => new[]
         {
-            new FilePickerFileType("Images and layered projects") { Patterns = DocumentIo.OpenPatterns.Split(';').Concat(new[] { "*.gmp16", "*.GMP16" }).ToArray() },
+            new FilePickerFileType("Images and layered projects") { Patterns = DocumentIo.OpenPatternsWithCodecs.Split(';').Concat(new[] { "*.gmp16", "*.GMP16" }).ToArray() },
             new FilePickerFileType("GMPDT 16-bit layered project") { Patterns = new[] { "*.gmp16", "*.GMP16" } },
             new FilePickerFileType("All files") { Patterns = new[] { "*" } },
         };
@@ -1576,6 +1576,25 @@ namespace PaintClone
             new FilePickerFileType("Other formats") { Patterns = new[] { "*.avif", "*.jxl", "*.qoi", "*.tga", "*.jp2", "*.dds", "*.ico" } },
 #endif
         };
+
+        internal static FilePickerFileType[] ExportTypes(ImageCodecRegistry codecs)
+        {
+            var additions = ImageCodecPack.Readers.Where(reader => codecs.Enabled(reader.Id)).Select(reader =>
+                new FilePickerFileType(reader.Description.Replace(" (first page)", "") + " (codec pack)")
+                {
+                    Patterns = reader.Extensions.Where(ext => LegacyRasterEncoder.IdForExport("image" + ext) != null)
+                        .Select(ext => "*" + ext).ToArray()
+                });
+            return SaveTypes().Skip(2).Concat(additions).ToArray();
+        }
+
+        internal static string CompleteExportPath(string path, FilePickerFileType selected)
+        {
+            if (!string.IsNullOrEmpty(Path.GetExtension(path))) return path;
+            string pattern = selected?.Patterns?.FirstOrDefault();
+            return path + (pattern != null && pattern.StartsWith("*.", StringComparison.Ordinal) &&
+                pattern.Length > 2 && pattern[2..].All(char.IsAsciiLetterOrDigit) ? pattern[1..] : ".png");
+        }
 
         private async void OnNew(object sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
@@ -1700,26 +1719,43 @@ namespace PaintClone
             }
             var document = doc;
             if (document == null) return;
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var picked = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
             {
                 Title = JpegSourceProtection.CameraDetails(document) != null ? "Export a copy (JPEG camera details optional)"
                     : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
-                DefaultExtension = "png",
-                FileTypeChoices = SaveTypes().Skip(2).ToArray(),
+                ShowOverwritePrompt = true,
+                FileTypeChoices = ExportTypes(ImageCodecRegistry.Default),
             });
+            using var file = picked.File;
             if (file == null) return;
             string path = file.TryGetLocalPath();
             if (string.IsNullOrEmpty(path)) return;
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
+            path = CompleteExportPath(path, picked.SelectedFileType);
             if (!documents.Any(tab => tab.Document == document)) return;
             try
             {
+                LegacySourceProtection.RequireDifferentPath(document, path);
                 JpegSourceProtection.RequireDifferentPath(document, path);
+                bool overwrite = true;
+                var selectedPattern = picked.SelectedFileType?.Patterns?.FirstOrDefault();
+                var selectedCodec = LegacyRasterEncoder.IdForExport(selectedPattern ?? "");
+                var codec = LegacyRasterEncoder.IdForExport(path);
+                if (selectedCodec != null && selectedCodec != codec)
+                    throw new InvalidDataException($"The selected format and filename disagree. Use a filename ending in {selectedPattern[1..]} for that format.");
+                if (codec != null)
+                {
+                    if (!ImageCodecRegistry.Default.Enabled(codec)) throw new NotSupportedException("This codec pack is not enabled.");
+                    LegacyRasterEncoder.Validate(codec, document.W, document.H);
+                    overwrite = File.Exists(path);
+                    string action = overwrite ? "Replace the existing file" : "Write a flattened copy";
+                    if (!await Dialogs.Confirm(this, "Export legacy image",
+                        $"{action}: {Path.GetFileName(path)}\n\n{LegacyRasterEncoder.Conversion(codec)}")) return;
+                }
                 bool? includeCamera = await ChooseCameraDetailsAsync(document, path);
                 if (includeCamera == null || !documents.Any(tab => tab.Document == document)) return;
                 using var flat = document.CopyExportComposite();
-                await Task.Run(() => DocumentIo.Export(document, flat, path, includeCamera.Value));
+                await Task.Run(() => DocumentIo.Export(document, flat, path, includeCamera.Value, overwrite));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }
             catch (Exception error)

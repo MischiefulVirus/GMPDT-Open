@@ -108,7 +108,7 @@ public sealed partial class MainWindow
         int width = document.W, height = document.H;
         var prepared = await Task.Run(() =>
         {
-            using var source = ImageCodecs.Load(path);
+            using var source = DocumentIo.OpenLocalRaster(path);
             if ((long)source.Width * source.Height + (long)width * height > 64L * 1024 * 1024)
                 throw new InvalidOperationException("The artwork and canvas are too large to replace together. Reduce the size of the replacement image.");
             var output = Px.Make(width, height);

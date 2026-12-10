@@ -922,7 +922,7 @@ namespace PaintClone
                 using var layered = DocumentIo.Open(path);
                 return Px.Clone(layered.Composite());
             }
-            return ImageCodecs.Load(path);
+            return DocumentIo.OpenLocalRaster(path);
         }
 
         /// <summary>

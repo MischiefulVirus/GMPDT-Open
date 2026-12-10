@@ -17,6 +17,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../examples/legacy-codec-pack/legacy-image-formats.gmpdtcodecs;../../examples/legacy-codec-pack/samples/*"
+          Link="CodecFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../Mcp/PaintClone.Mcp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Gmpdt.Desktop/Gmpdt.Desktop.csproj" />
   </ItemGroup>

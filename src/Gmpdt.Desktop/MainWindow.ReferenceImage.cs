@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         {
             if (new FileInfo(path).Length > 64 * 1024 * 1024)
                 throw new InvalidDataException("That reference file exceeds the 64 MiB limit.");
-            return ImageCodecs.Load(path);
+            return DocumentIo.OpenLocalRaster(path);
         }
         catch (ArgumentException error)
         {

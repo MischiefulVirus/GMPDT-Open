@@ -1,0 +1,234 @@
+{
+  "quadrants.sgi": {
+    "codec": "sgi",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.ras": {
+    "codec": "sun",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.xwd": {
+    "codec": "xwd",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.wbmp": {
+    "codec": "wbmp",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        255,
+        255,
+        255
+      ],
+      [
+        255,
+        255,
+        255
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "firstPageRGB8SHA256": "a38cdcf91d7dc656b6e99362b13b4efc609375497ccb07d66af7343ba316e59f"
+  },
+  "quadrants.dcx": {
+    "codec": "dcx",
+    "width": 8,
+    "height": 6,
+    "pages": 2,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.avs": {
+    "codec": "avs",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.mtv": {
+    "codec": "mtv",
+    "width": 8,
+    "height": 6,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "73f62b5ccd4c828a62ae451a7cad5b9c7b28a924cfb7565b6e38f1435971d138"
+  },
+  "quadrants.hrz": {
+    "codec": "hrz",
+    "width": 256,
+    "height": 240,
+    "pages": 1,
+    "firstPageQuadrantsRGB": [
+      [
+        192,
+        32,
+        48
+      ],
+      [
+        32,
+        160,
+        80
+      ],
+      [
+        48,
+        64,
+        192
+      ],
+      [
+        240,
+        208,
+        56
+      ]
+    ],
+    "firstPageRGB8SHA256": "3e5fa7ea498072dcf8dfa898beaece62d6f68cb79c66c740cc742010f208e22d"
+  }
+}

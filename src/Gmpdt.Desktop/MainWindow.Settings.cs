@@ -225,7 +225,9 @@ public sealed partial class MainWindow
     private Control BuildPluginSettingsPage(Window owner) => SettingsStack(
         SettingsDescription("Install or manage trusted plugins. Loaded plugin effects still appear in Effects."),
         SettingsAction("Manage Plugins…", () => ShowManagePluginsAsync(DefaultPluginManagerContext(), owner)),
-        SettingsAction("Install Plugin From Folder…", () => PickPluginFolderAsync(owner)));
+        SettingsAction("Install Plugin From Folder…", () => PickPluginFolderAsync(owner)),
+        SettingsDescription("Add image import and export formats with data-only codec packs. These never run plugin code."),
+        SettingsAction("Image Codec Packs…", () => ShowImageCodecPacksAsync(owner)));
 
     private CheckBox localMcpSettingsToggle;
     private Control BuildAutomationSettingsPage()

@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "name": "Legacy Image Formats",
+  "codecs": ["sgi", "sun", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz"]
+}

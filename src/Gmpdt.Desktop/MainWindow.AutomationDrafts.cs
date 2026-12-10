@@ -94,7 +94,7 @@ namespace PaintClone
             }
             else
             {
-                bitmap = ImageCodecs.Load(path);
+                bitmap = DocumentIo.OpenLocalRaster(path);
             }
 
             if (bitmap == null)

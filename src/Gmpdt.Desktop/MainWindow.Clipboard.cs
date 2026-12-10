@@ -283,7 +283,7 @@ namespace PaintClone
                 {
                     try
                     {
-                        using var bitmap = ImageCodecs.Load(path);
+                        using var bitmap = DocumentIo.OpenLocalRaster(path);
                         if (FromBitmap(bitmap) is { } decoded) return decoded;
                     }
                     catch (Exception) { }

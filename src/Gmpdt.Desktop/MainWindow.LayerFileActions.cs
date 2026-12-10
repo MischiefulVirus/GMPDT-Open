@@ -64,7 +64,7 @@ namespace PaintClone
 
             // Use the raster decoder even if the user chooses All files. WinForms loads an
             // ORA composite for canvas drops, but Import From File has no such special case.
-            var bitmap = ImageCodecs.Load(path);
+            var bitmap = DocumentIo.OpenLocalRaster(path);
             return StagePlacedBitmapAsync(bitmap, Path.GetFileNameWithoutExtension(path),
                 newLayer: true, SD.PointF.Empty);
         }

@@ -237,7 +237,7 @@ internal static class BatchExport
     {
         if (DocumentIo.IsPrecisionPath(path))
             throw new NotSupportedException("Export a copy from the 16-bit workspace before using 8-bit batch export.");
-        try { return ImageCodecs.Load(path); }
+        try { return DocumentIo.OpenLocalRaster(path); }
 #if MAGICK_CODECS
         catch (ImageMagick.MagickException error) { throw new InvalidDataException("Cannot decode this image.", error); }
 #else

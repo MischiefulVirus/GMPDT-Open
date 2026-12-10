@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Avalonia.Headless.XUnit;
+using PaintClone;
+using Xunit;
+
+namespace Gmpdt.UiTests;
+
+public sealed class LegacyCodecPackExportTests
+{
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "CodecFixtures", name);
+    private static ImageCodecPack Official() => ImageCodecPack.ReadFile(
+        Environment.GetEnvironmentVariable("GMPDT_CODEC_SMOKE_PACK") ?? Fixture("legacy-image-formats.gmpdtcodecs"));
+    private static readonly string[] Extensions = { "sgi", "ras", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz" };
+
+    [AvaloniaFact]
+    public void InstalledPackExposesEightExplicitExportChoicesAndPreservesProjectSaveTypes()
+    {
+        var folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
+        try
+        {
+            var codecs = new ImageCodecRegistry(folder);
+            var baseline = MainWindow.ExportTypes(codecs);
+            Assert.DoesNotContain(baseline, t => t.Patterns?.Contains("*.dcx") == true);
+            Assert.True(codecs.Install(Official()));
+            var choices = MainWindow.ExportTypes(codecs);
+            Assert.Equal(baseline.Length + 8, choices.Length);
+            foreach (string ext in Extensions)
+            {
+                var choice = Assert.Single(choices, t => t.Patterns?.Contains("*." + ext) == true);
+                Assert.Equal("my.picture." + ext, MainWindow.CompleteExportPath("my.picture." + ext, choice));
+                Assert.Equal("image." + ext, MainWindow.CompleteExportPath("image", choice));
+                Assert.False(DocumentIo.CanSave("." + ext));
+            }
+            Assert.DoesNotContain(choices, t => t.Patterns?.Contains("*.bw") == true);
+            Assert.Equal("new.png", MainWindow.CompleteExportPath("new", null));
+            codecs.StartupDisabled = true;
+            Assert.Equal(baseline.Length, MainWindow.ExportTypes(codecs).Length);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [AvaloniaFact]
+    public void DownloadedPackExportsAllEightRealImagesAndConversionsWithoutModifyingOriginals()
+    {
+        string temp = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
+        try
+        {
+            var registry = new ImageCodecRegistry(Path.Combine(temp, "settings"));
+            registry.Install(Official());
+            string outDir = Environment.GetEnvironmentVariable("GMPDT_CODEC_EXPORT_SMOKE_DIR") ?? Path.Combine(temp, "results");
+            Directory.CreateDirectory(outDir);
+            foreach (string ext in Extensions)
+            {
+                string input = Fixture("quadrants." + ext), output = Path.Combine(outDir, "quadrants." + ext);
+                var original = File.ReadAllBytes(input);
+                using var doc = DocumentIo.Open(input, registry);
+                int history = doc.HI;
+                var before = Px.Get(doc.Active.Bmp);
+                using (var flat = doc.CopyExportComposite())
+                {
+                    Assert.Throws<InvalidOperationException>(() => DocumentIo.Export(doc, flat, input, registry));
+                    DocumentIo.Export(doc, flat, output, registry, overwrite: false);
+                }
+                using var read = DocumentIo.Open(output, registry);
+                Assert.Equal(doc.W, read.W);
+                Assert.Equal(doc.H, read.H);
+                Assert.Equal(before, Px.Get(read.Active.Bmp));
+                Assert.Equal(original, File.ReadAllBytes(input));
+                Assert.Null(doc.FilePath);
+                Assert.Equal(history, doc.HI);
+                Assert.False(doc.Dirty);
+                // Exercise the real file writer with partial alpha as well as opaque golden files.
+                using var alphaDoc = new Document(doc.W, doc.H);
+                var pixels = new int[doc.W * doc.H];
+                int[] swatch = { unchecked((int)0xff7f7f7f), 0x7f000000, unchecked((int)0x80ff0000), 0 };
+                for (int y = 0; y < doc.H; y++)
+                    for (int x = 0; x < doc.W; x++)
+                        pixels[y * doc.W + x] = swatch[(x < doc.W / 2 ? 0 : 1) + (y < doc.H / 2 ? 0 : 2)];
+                var layer = Px.Make(doc.W, doc.H);
+                Px.Set(layer, pixels);
+                alphaDoc.Layers.Add(new Layer(layer, "Alpha reference"));
+                string alphaPath = Path.Combine(outDir, "alpha." + ext);
+                using var alphaComposite = alphaDoc.CopyExportComposite();
+                DocumentIo.Export(alphaDoc, alphaComposite, alphaPath, registry, overwrite: false);
+                using var alphaRead = DocumentIo.Open(alphaPath, registry);
+                Assert.Equal(pixels, Px.Get(alphaDoc.Active.Bmp));
+                int[] rgb = Px.Get(alphaRead.Active.Bmp);
+                if (ext is "sgi" or "avs") Assert.Equal(pixels, rgb);
+                else Assert.All(rgb, px => Assert.Equal(255, (int)((uint)px >> 24)));
+            }
+        }
+        finally { Directory.Delete(temp, true); }
+    }
+
+    [AvaloniaFact]
+    public void UninstalledWritersDoNotWriteAndInvalidConversionsLeaveExistingOutputIntact()
+    {
+        string folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
+        try
+        {
+            var codecs = new ImageCodecRegistry(Path.Combine(folder, "settings"));
+            var doc = new Document(3, 2);
+            using (doc)
+            using (var image = Px.Make(3, 2))
+            {
+                var output = Path.Combine(folder, "existing.hrz");
+                var sentinel = new byte[] { 1, 2, 3 };
+                File.WriteAllBytes(output, sentinel);
+                Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, output, codecs));
+                codecs.Install(Official());
+                Assert.Throws<InvalidDataException>(() => DocumentIo.Export(doc, image, output, codecs));
+                Assert.Equal(sentinel, File.ReadAllBytes(output));
+                string other = Path.Combine(folder, "existing.mtv");
+                File.WriteAllBytes(other, sentinel);
+                Assert.ThrowsAny<IOException>(() => DocumentIo.Export(doc, image, other, codecs, overwrite: false));
+                Assert.Equal(sentinel, File.ReadAllBytes(other));
+                Assert.Throws<NotSupportedException>(() => DocumentIo.Save(doc, other));
+                Assert.Equal(sentinel, File.ReadAllBytes(other));
+                Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, Path.Combine(folder, "mono.bw"), codecs));
+                codecs.StartupDisabled = true;
+                Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, other, codecs));
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+}
