@@ -521,7 +521,13 @@
                    SelectionChanged="OnHistorySelectionChanged" />
         </DockPanel>
         <DockPanel Grid.Row="1">
-          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Layers" />
+          <DockPanel DockPanel.Dock="Top">
+            <Button x:Name="LayerPropertiesAction" DockPanel.Dock="Right" Content="Properties…" Click="OnLayerProperties"
+                    Padding="6,2" Margin="0,0,5,0" VerticalAlignment="Center"
+                    AutomationProperties.Name="Open layer properties"
+                    ToolTip.Tip="Edit layer opacity and blend mode (F4)" />
+            <TextBlock Classes="workspaceHeader" Text="Layers" />
+          </DockPanel>
           <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeSurface}" Margin="5,0">
             <StackPanel Orientation="Horizontal" Height="33">
               <Button Classes="workspaceAction" Tag="Add New Layer" Click="OnAddLayer" />

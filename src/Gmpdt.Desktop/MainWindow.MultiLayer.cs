@@ -77,10 +77,9 @@ public sealed partial class MainWindow
             e.GetCurrentPoint(list).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
             e.Source is not Avalonia.Visual source)
             return;
-        // A press on the eye is a button gesture, not a row-selection gesture,
-        // including when Ctrl/Shift happens to be held.
-        var ancestors = source.GetSelfAndVisualAncestors();
-        if (ancestors.OfType<ToggleButton>().Any(button => button.Classes.Contains("layerVisibility"))) return;
+        // Interactive children (the visibility eye or an editable field) own their clicks.
+        var ancestors = source.GetSelfAndVisualAncestors().ToArray();
+        if (ancestors.Any(visual => visual is Button or TextBox)) return;
         var container = ancestors.OfType<ListBoxItem>().FirstOrDefault();
         if (container?.DataContext is not LayerRow row || list.ItemsSource is not LayerRow[] rows)
             return;
@@ -90,6 +89,21 @@ public sealed partial class MainWindow
         if (!extend && !toggle)
         {
             state.Anchor = row.Identity;
+            if (e.ClickCount == 2 && e.KeyModifiers == KeyModifiers.None)
+            {
+                // The second press opens the same dialog as F4, never the properties of
+                // a different active row. A preexisting multi-selection need not be cleared.
+                e.Handled = true;
+                var document = doc;
+                if (document.Active.EditIdentity != row.Identity)
+                {
+                    var selected = SelectedLayers.Select(layer => layer.EditIdentity).ToHashSet();
+                    if (!selected.Contains(row.Identity)) selected.Clear();
+                    selected.Add(row.Identity);
+                    ApplyLayerRowSelection(list, selected, row.Identity);
+                }
+                if (doc == document && doc.Active.EditIdentity == row.Identity) OnLayerProperties(list, e);
+            }
             return;
         }
 

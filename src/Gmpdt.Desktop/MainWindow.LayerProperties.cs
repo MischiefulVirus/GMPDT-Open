@@ -13,15 +13,29 @@ namespace PaintClone
 {
     public sealed partial class MainWindow
     {
+        private bool layerPropertiesOpen;
+
         private async void OnLayerProperties(object sender, RoutedEventArgs e) =>
             await ShowLayerProperties();
+
+        private async Task ShowLayerProperties()
+        {
+            if (layerPropertiesOpen || ActivePrecisionPane != null) return;
+            layerPropertiesOpen = true;
+            try
+            {
+                CommitLayerOpacity();
+                await ShowLayerPropertiesCore();
+            }
+            finally { layerPropertiesOpen = false; }
+        }
 
         /// <summary>
         /// F4 Layer Properties, matching the WinForms dialog contract: blend changes preview
         /// on the composited canvas and layer row; name, visibility and opacity are assigned
         /// only on OK. The preview never writes history or the dirty flag.
         /// </summary>
-        private async Task ShowLayerProperties()
+        private async Task ShowLayerPropertiesCore()
         {
             var tab = activeTab;
             var document = tab?.Document;
@@ -96,7 +110,7 @@ namespace PaintClone
             }
             AddField(0, "Name", name);
             AddField(1, "", visible);
-            AddField(2, "Opacity", opacity);
+            AddField(2, "Layer opacity (%)", opacity);
             AddField(3, "Blend mode", blend);
 
             var ok = new Button
