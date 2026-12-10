@@ -157,11 +157,10 @@ internal sealed partial class HighDepthPngPane
             }
 
             if (!CurrentTarget()) return;
-            // TrimHistory counts current, saved and previous projects by shared tile
-            // identity. An oversized three-revision case must not commit without Undo.
+            // The saved marker owns no pixels. The result and its immediate undo target
+            // must fit together; any older revisions are trimmed in chronological order.
             var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            long bytes = result.CountNewTileBytes(seen) + (savedProject?.CountNewTileBytes(seen) ?? 0) +
-                original.CountNewTileBytes(seen);
+            long bytes = result.CountNewTileBytes(seen) + original.CountNewTileBytes(seen);
             if (bytes > MaxHistoryPixelBytes)
             {
                 ReportFailure("The converted result would exceed the undo memory limit. Save this project as a new copy and retry.");

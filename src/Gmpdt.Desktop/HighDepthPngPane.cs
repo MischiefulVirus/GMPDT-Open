@@ -49,7 +49,10 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private readonly ComboBox mode;
     private readonly TextBox ink;
     private readonly NumericUpDown diameter, strength;
-    private HighDepthProject? project, savedProject;
+    private HighDepthProject? project;
+    // The saved revision marker never owns image data after it leaves history.
+    private HighDepthProject.RevisionStamp? savedRevision;
+    private object documentGeneration = new();
     private const int MaxHistorySteps = 32;
     private const long MaxHistoryPixelBytes = 256L * 1024 * 1024;
     private readonly List<(HighDepthProject Project, int Active)> undoHistory = new();
@@ -286,7 +289,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     internal bool IsDisposed => closed;
     internal bool CanUndo => !closed && !IsBusy && undoHistory.Count > 0;
     internal bool CanRedo => !closed && !IsBusy && redoHistory.Count > 0;
-    internal bool HasUnsavedChanges => project != null && !ReferenceEquals(project, savedProject);
+    internal bool HasUnsavedChanges => project != null && !ReferenceEquals(project.Revision, savedRevision);
     internal bool NeedsOwnerCloseCheck => !closed && (IsBusy || HasUnsavedChanges);
 
     internal void FinishActiveStroke()
@@ -316,7 +319,8 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         preview.Source = null;
         bitmap?.Dispose();
         bitmap = null;
-        project = savedProject = null;
+        project = null;
+        savedRevision = null;
         undoHistory.Clear();
         redoHistory.Clear();
         StateChanged = null;
@@ -333,7 +337,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         ResetPrecisionSelection();
         ObjectDisposedException.ThrowIf(closed, this);
         CancelPrecisionIccConversion(invalidate: true);
-        project = savedProject = source;
+        documentGeneration = new(); // Replacement invalidates old completions, even with the same project object.
+        project = source;
+        savedRevision = source.Revision;
         ResetPrecisionViewport();
         activeLayer = source.Count - 1;
         undoHistory.Clear();
@@ -382,7 +388,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         catch (Exception error) when (IsFileError(error)) { status.Text = error.Message; }
     }
 
-    private void CommitEdit(HighDepthProject changed, int index, string message)
+    internal void CommitEdit(HighDepthProject changed, int index, string message)
     {
         if (ReferenceEquals(project, changed) && index == activeLayer) return;
         if (project is { } current) undoHistory.Add((current, activeLayer));
@@ -632,7 +638,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             if (!closed)
             {
                 SetProject(new HighDepthProject(image, "Layer 1"), "Untitled");
-                savedProject = null;
+                savedRevision = null;
                 status.Text = "Created a transparent 16-bit canvas.";
             }
         }
@@ -664,6 +670,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     internal async Task SavePngCopyAsync()
     {
         if (busy || HasActiveStroke || HasPrecisionSelectionGesture || project is not { } current) return;
+        var generation = documentGeneration;
         SetBusy(true);
         try
         {
@@ -673,17 +680,17 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
                 DefaultExtension = "png", FileTypeChoices = new[] { PngType }, ShowOverwritePrompt = false,
             };
             using var file = await owner.StorageProvider.SaveFilePickerAsync(options);
-            if (file == null || closed) return;
+            if (file == null || !IsCurrentDocument(generation)) return;
             string path = file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
             if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
             if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Choose a file ending in .png.");
             if (File.Exists(path)) throw new IOException("That file already exists. Choose a new name; this tool never overwrites files.");
             await Task.Run(() => current.Composite().SaveNewFile(path));
-            if (!closed) status.Text = "Saved 16-bit PNG copy: " + Path.GetFileName(path);
+            if (IsCurrentDocument(generation)) status.Text = "Saved 16-bit PNG copy: " + Path.GetFileName(path);
         }
-        catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
-        finally { if (!closed) SetBusy(false); }
+        catch (Exception error) when (IsFileError(error)) { if (IsCurrentDocument(generation)) status.Text = error.Message; }
+        finally { if (IsCurrentDocument(generation)) SetBusy(false); }
     }
 
     private async Task AddLayer()
@@ -704,36 +711,50 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         finally { if (!closed) SetBusy(false); }
     }
 
-    internal async Task<bool> SaveProjectAsync()
+    private bool IsCurrentDocument(object generation) => !closed && ReferenceEquals(documentGeneration, generation);
+
+    internal Task<bool> SaveProjectAsync() => SaveProjectAsync(PickProjectPathAsync,
+        static (revision, path) => Task.Run(() => revision.SaveNewFile(path)));
+
+    private async Task<string?> PickProjectPathAsync()
+    {
+        using var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save a new 16-bit layered project", SuggestedFileName = Path.GetFileNameWithoutExtension(inputName),
+            DefaultExtension = "gmp16", FileTypeChoices = new[] { ProjectType }, ShowOverwritePrompt = false,
+        });
+        return file == null ? null : file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
+    }
+
+    internal async Task<bool> SaveProjectAsync(Func<Task<string?>> choosePath, Func<HighDepthProject, string, Task> write)
     {
         if (closed || busy || HasActiveStroke || HasPrecisionSelectionGesture || project is not { } current) return false;
+        var generation = documentGeneration;
         SetBusy(true);
         try
         {
-            using var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Save a new 16-bit layered project", SuggestedFileName = Path.GetFileNameWithoutExtension(inputName),
-                DefaultExtension = "gmp16", FileTypeChoices = new[] { ProjectType }, ShowOverwritePrompt = false,
-            });
-            if (file == null || closed) return false;
-            string path = file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
+            string? path = await choosePath();
+            if (path == null || !IsCurrentDocument(generation)) return false;
             if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".gmp16";
             if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Choose a file ending in .gmp16.");
             if (File.Exists(path)) throw new IOException("That file exists. Choose a new name.");
-            await Task.Run(() => current.SaveNewFile(path));
-            if (closed) return false;
-            savedProject = current;
+            await write(current, path);
+            if (!IsCurrentDocument(generation)) return false;
+            savedRevision = current.Revision;
             inputName = Path.GetFileName(path);
-            status.Text = "Saved layered project: " + inputName;
-            return true;
+            status.Text = HasUnsavedChanges ? "Saved " + inputName + ". Newer edits are still unsaved."
+                : "Saved layered project: " + inputName;
+            // A close/replacement prompt may only proceed when the active revision was saved.
+            return !HasUnsavedChanges;
         }
+        catch (OperationCanceledException) { return false; }
         catch (Exception error) when (IsFileError(error))
         {
-            if (!closed) status.Text = error.Message;
+            if (IsCurrentDocument(generation)) status.Text = error.Message;
             return false;
         }
-        finally { if (!closed) SetBusy(false); }
+        finally { if (IsCurrentDocument(generation)) SetBusy(false); }
     }
 
     private static NumericUpDown Number(string name, decimal min, decimal max, decimal value, decimal increment, string format)
@@ -817,7 +838,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (undoHistory.Count > MaxHistorySteps) undoHistory.RemoveAt(0);
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        long bytes = (project?.CountNewTileBytes(seen) ?? 0) + (savedProject?.CountNewTileBytes(seen) ?? 0);
+        long bytes = project?.CountNewTileBytes(seen) ?? 0;
         // Prefer recent revisions. Once they exceed the budget, drop all older states
         // rather than skipping a revision and making Undo jump across it.
         for (int i = undoHistory.Count - 1; i >= 0; i--)
