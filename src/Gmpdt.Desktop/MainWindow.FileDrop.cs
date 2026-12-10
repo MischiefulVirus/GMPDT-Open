@@ -141,15 +141,21 @@ namespace PaintClone
             };
         }
 
+        internal static bool HasFileDropPayload(IDataTransfer data)
+        {
+            if (data == null) return false;
+            return data.Contains(DataFormat.File)
+                || data.Contains(UriListText) || data.Contains(UriListBytes)
+                || data.Contains(GnomeCopiedFilesText) || data.Contains(GnomeCopiedFilesBytes);
+        }
+
         private static bool HasImagePayload(IDataTransfer data)
         {
             if (data == null) return false;
             // Metadata only: no payload is requested until the drop completes. Browser drags
             // advertise a link as plain text, text/uri-list or the Mozilla URL format; those are
             // negotiated here but only read and validated after release.
-            return data.Contains(DataFormat.File) || data.Contains(DataFormat.Bitmap)
-                || data.Contains(UriListText) || data.Contains(UriListBytes)
-                || data.Contains(GnomeCopiedFilesText) || data.Contains(GnomeCopiedFilesBytes)
+            return HasFileDropPayload(data) || data.Contains(DataFormat.Bitmap)
                 || data.Contains(DataFormat.Text) || data.Contains(PlainText) || data.Contains(PlainTextBytes)
                 || data.Contains(MozUrlText) || data.Contains(MozUrlBytes);
         }
@@ -161,9 +167,9 @@ namespace PaintClone
             bool accepted = HasImagePayload(e.DataTransfer);
             e.DragEffects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
             if (accepted && doc != null)
-                ShowDropStatus("Drop to choose a destination for the image.");
+                ShowDropStatus("Drop to place the image or install a dropped package.");
             else if (accepted)
-                ShowDropStatus("Drop to open the image in a new tab.");
+                ShowDropStatus("Drop to open the image or install a dropped package.");
             else
                 UpdateStatus();
             e.Handled = true;
@@ -758,10 +764,43 @@ namespace PaintClone
             || line.Equals("move", StringComparison.OrdinalIgnoreCase)
             || line.Equals("link", StringComparison.OrdinalIgnoreCase);
 
+        private static readonly string[] DroppedPaletteExtensions =
+        {
+            ".gpl", ".pal", ".ase", ".aco", ".act", ".kpl", ".swatches",
+        };
+
+        internal static bool IsDroppedPluginFolder(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try { return Directory.Exists(path) && File.Exists(Path.Combine(path, "plugin.json")); }
+            catch (Exception) { return false; }
+        }
+
+        internal static bool IsDroppedCodecPack(string path) =>
+            !string.IsNullOrWhiteSpace(path) &&
+            path.EndsWith(ImageCodecPack.Extension, StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsDroppedBrushPack(string path) =>
+            !string.IsNullOrWhiteSpace(path) &&
+            path.EndsWith(".gmpbrushes", StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsDroppedPaletteFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string ext = Path.GetExtension(path);
+            foreach (string candidate in DroppedPaletteExtensions)
+                if (ext.Equals(candidate, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
+        internal static bool IsInstallableDropFile(string path) =>
+            IsDroppedCodecPack(path) || IsDroppedBrushPack(path) || IsAbrBrushFile(path) || IsDroppedPaletteFile(path);
+
         /// <summary>
-        /// Keeps only supported local images and projects. Folders, missing files, plugin
-        /// directories, URL-like strings and unsupported extensions are all rejected here, so
-        /// the drop lane cannot reach any other file intake path.
+        /// Keeps supported local images, projects, plugin folders (containing <c>plugin.json</c>),
+        /// codec packs, brush packs, ABR brushes, and palette files. Plain folders, missing files,
+        /// URL-like strings and unsupported extensions are rejected.
         /// </summary>
         internal static string[] FilterDroppedLocalFiles(IEnumerable<string> paths) =>
             FilterDroppedLocalFiles(paths, out _);
@@ -792,11 +831,17 @@ namespace PaintClone
                         continue;
                     }
 
-                    if (Directory.Exists(path)) { rejected.Add("directory"); continue; }
+                    if (Directory.Exists(path))
+                    {
+                        if (!IsDroppedPluginFolder(path)) { rejected.Add("directory"); continue; }
+                        if (!seen.Add(path)) { rejected.Add("duplicate"); continue; }
+                        accepted.Add(path);
+                        continue;
+                    }
                     if (!File.Exists(path)) { rejected.Add("not-found"); continue; }
                     // PNG/APNG already pass CanOpen. Among the remaining formats,
                     // precision project recognition is only an extension check.
-                    if (!DocumentIo.CanOpen(path) && !DocumentIo.IsPrecisionPath(path))
+                    if (!IsInstallableDropFile(path) && !DocumentIo.CanOpen(path) && !DocumentIo.IsPrecisionPath(path))
                     { rejected.Add("unsupported"); continue; }
                     if (!seen.Add(path)) { rejected.Add("duplicate"); continue; }
                     accepted.Add(path);
@@ -841,6 +886,8 @@ namespace PaintClone
             bool openRemainingInTabs = false;
             foreach (string path in paths)
             {
+                if (windowClosed) return;
+                if (await TryHandleDroppedInstallableAsync(path)) continue;
                 if (windowClosed) return;
                 if (!File.Exists(path) || Directory.Exists(path)) continue;
                 if (await TryOpenDroppedPrecisionAsync(path))
@@ -1119,6 +1166,8 @@ namespace PaintClone
                 if (windowClosed) return;
                 try
                 {
+                    if (await TryHandleDroppedInstallableAsync(path)) continue;
+                    if (windowClosed) return;
                     if (!File.Exists(path) || Directory.Exists(path)) continue;
                     if (await TryOpenDroppedPrecisionAsync(path)) continue;
                     if (windowClosed) return;
@@ -1139,6 +1188,63 @@ namespace PaintClone
                         ShowDropStatus($"Could not open {Path.GetFileName(path)}: {error.Message}");
                 }
             }
+        }
+
+        private async Task<bool> TryHandleDroppedInstallableAsync(string path)
+        {
+            if (windowClosed || string.IsNullOrWhiteSpace(path)) return false;
+
+            if (IsDroppedPluginFolder(path))
+            {
+                await InstallPluginFolderAsync(path, this);
+                return true;
+            }
+
+            if (!File.Exists(path)) return false;
+
+            if (IsDroppedCodecPack(path))
+            {
+                if (await InstallDroppedCodecPackAsync(this, ImageCodecRegistry.Default, path) && !windowClosed)
+                    ShowDropStatus($"Installed codec pack {Path.GetFileNameWithoutExtension(path)}.");
+                return true;
+            }
+
+            if (IsDroppedBrushPack(path))
+            {
+                try
+                {
+                    int count = ImportBrushPack(path);
+                    if (!windowClosed)
+                        ShowDropStatus($"Imported {count} brush(es) from {Path.GetFileName(path)}.");
+                }
+                catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+                {
+                    if (!windowClosed) await Dialogs.Info(this, "Brush library", error.Message);
+                }
+                return true;
+            }
+
+            if (IsAbrBrushFile(path))
+            {
+                await ImportPickedAbrFileAsync(path);
+                return true;
+            }
+
+            if (IsDroppedPaletteFile(path))
+            {
+                if (TryImportPaletteFile(path, append: false, out string error))
+                {
+                    if (!windowClosed)
+                        ShowDropStatus($"Imported palette {Path.GetFileNameWithoutExtension(path)}.");
+                }
+                else if (!windowClosed)
+                {
+                    await Dialogs.Info(this, "Could not import palette", error);
+                }
+                return true;
+            }
+
+            return false;
         }
 
         // A recognized precision file never enters the normal 8-bit destination chooser,

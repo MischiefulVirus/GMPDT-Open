@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -521,6 +522,33 @@ namespace PaintClone
             populating = true;
             Populate();
             populating = false;
+            DragDrop.SetAllowDrop(window, true);
+            window.AddHandler(DragDrop.DragEnterEvent, (_, e) =>
+            {
+                e.DragEffects = HasFileDropPayload(e.DataTransfer) ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Handled = true;
+            });
+            window.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+            {
+                e.DragEffects = HasFileDropPayload(e.DataTransfer) ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Handled = true;
+            });
+            window.AddHandler(DragDrop.DropEvent, async (_, e) =>
+            {
+                e.Handled = true;
+                string[] folders = GetLocalDropPaths(e.DataTransfer)
+                    .Where(IsDroppedPluginFolder)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                e.DragEffects = folders.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+                if (folders.Length == 0) return;
+                await Task.Yield();
+                foreach (string folder in folders)
+                {
+                    await InstallPluginFolderAsync(folder, window);
+                    Populate(CollectStaged());
+                }
+            });
             await window.ShowDialog(owner ?? this);
         }
     }

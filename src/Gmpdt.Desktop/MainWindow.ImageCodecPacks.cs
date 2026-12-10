@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -18,6 +19,33 @@ public sealed partial class MainWindow
         var pack = ImageCodecPack.ReadFile(path);
         if (!await Dialogs.Confirm(owner, "Enable image formats", $"Install {pack.Name} for this user?\n\nImport and export: {pack.Description}.")) return;
         if (!registry.Install(pack)) await Dialogs.Info(owner, "Already installed", $"{pack.Name} is already enabled.");
+    }
+
+    internal static async Task<bool> InstallDroppedCodecPackAsync(Window owner, ImageCodecRegistry registry, string path)
+    {
+        registry ??= ImageCodecRegistry.Default;
+        if (registry.StartupDisabled)
+        {
+            await Dialogs.Info(owner, "Image Codec Packs", "Codec packs are disabled for this launch by --no-plugins. Reopen GMPDT normally to manage them.");
+            return false;
+        }
+        try
+        {
+            var pack = ImageCodecPack.ReadFile(path);
+            if (!await Dialogs.Confirm(owner, "Enable image formats", $"Install {pack.Name} for this user?\n\nImport and export: {pack.Description}."))
+                return false;
+            if (!registry.Install(pack))
+            {
+                await Dialogs.Info(owner, "Already installed", $"{pack.Name} is already enabled.");
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await Dialogs.Info(owner, "Could not install codec pack", ex.Message);
+            return false;
+        }
     }
 
     internal static async Task ShowImageCodecPacksAsync(Window owner, ImageCodecRegistry registry = null)
@@ -94,6 +122,33 @@ public sealed partial class MainWindow
             catch (Exception ex) { await Dialogs.Info(window, "Could not install codec pack", ex.Message); }
         };
         close.Click += (_, _) => window.Close();
+        DragDrop.SetAllowDrop(window, true);
+        window.AddHandler(DragDrop.DragEnterEvent, (_, e) =>
+        {
+            e.DragEffects = HasFileDropPayload(e.DataTransfer) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        });
+        window.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            e.DragEffects = HasFileDropPayload(e.DataTransfer) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        });
+        window.AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            e.Handled = true;
+            string[] paths = GetLocalDropPaths(e.DataTransfer)
+                .Where(IsDroppedCodecPack)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            e.DragEffects = paths.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+            if (paths.Length == 0) return;
+            await Task.Yield();
+            foreach (string path in paths)
+            {
+                if (await InstallDroppedCodecPackAsync(window, registry, path))
+                    Refresh();
+            }
+        });
         Refresh();
         await window.ShowDialog(owner);
     }

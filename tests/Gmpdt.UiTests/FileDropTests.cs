@@ -444,7 +444,7 @@ public class FileDropTests
             using var file = await window.StorageProvider.TryGetFileFromPathAsync(image);
             var transfer = new DataTransfer();
             var item = new DataTransferItem();
-            item.Set(DataFormat.File, () => file);
+            item.Set(DataFormat.File, file);
             transfer.Add(item);
 
             int before = TabCount(window);
@@ -542,7 +542,7 @@ public class FileDropTests
             using var file = await window.StorageProvider.TryGetFileFromPathAsync(ora);
             var transfer = new DataTransfer();
             var item = new DataTransferItem();
-            item.Set(DataFormat.File, () => file);
+            item.Set(DataFormat.File, file);
             transfer.Add(item);
 
             var point = CanvasCenter(window, canvas);
@@ -810,6 +810,207 @@ public class FileDropTests
             Assert.Equal(16, tabs[0].GetProperty("width").GetInt32());
             Assert.Equal(20, tabs[1].GetProperty("width").GetInt32());
             Assert.Equal(0, asked);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Drop_Filter_Accepts_Installable_Packages_And_Plugin_Folders_While_Rejecting_Plain_Directories()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-drop-pkg-" + Guid.NewGuid().ToString("N"));
+        string plainDir = Path.Combine(root, "plain-folder");
+        string pluginDir = Path.Combine(root, "sample-plugin");
+        Directory.CreateDirectory(plainDir);
+        Directory.CreateDirectory(pluginDir);
+        string manifest = Path.Combine(pluginDir, "plugin.json");
+        string codec = Path.Combine(root, "legacy.gmpdtcodecs");
+        string brushes = Path.Combine(root, "pack.gmpbrushes");
+        string abr = Path.Combine(root, "tips.abr");
+        string palette = Path.Combine(root, "swatches.gpl");
+        try
+        {
+            File.WriteAllText(manifest, "{}");
+            File.WriteAllText(codec, "{}");
+            File.WriteAllText(brushes, "{}");
+            File.WriteAllText(abr, "");
+            File.WriteAllText(palette, "GIMP Palette\n");
+
+            string[] accepted = MainWindow.FilterDroppedLocalFiles(new[]
+            {
+                plainDir,
+                pluginDir,
+                codec,
+                brushes,
+                abr,
+                palette,
+            }, out string[] reasons);
+
+            Assert.Equal(new[] { pluginDir, codec, brushes, abr, palette }, accepted);
+            Assert.Equal(new[] { "directory" }, reasons);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dropping_Codec_Pack_Onto_MainWindow_Installs_After_Confirmation()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-drop-codec-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string packName = "Drop Test Pack " + Guid.NewGuid().ToString("N");
+        string packFile = Path.Combine(root, "drop-test.gmpdtcodecs");
+        ImageCodecPack installed = null;
+        try
+        {
+            File.WriteAllBytes(packFile, JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                name = packName,
+                codecs = new[] { "sgi" },
+            }));
+
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(packFile);
+            var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            item.Set(DataFormat.File, file);
+            transfer.Add(item);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Enable image formats"),
+                "codec pack confirmation dialog did not open");
+            var confirm = window.OwnedWindows.Single(w => w.Title == "Enable image formats");
+            var ok = confirm.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"));
+            ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            PumpUntil(() =>
+            {
+                installed = ImageCodecRegistry.Default.List().FirstOrDefault(p => p.Name == packName);
+                return installed != null;
+            }, "dropped codec pack was not installed");
+        }
+        finally
+        {
+            if (installed != null) ImageCodecRegistry.Default.Remove(installed);
+            PluginHost.Load(null, true, null);
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dropping_Plugin_Folder_Onto_MainWindow_Installs_Without_Enabling()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        string pluginsRoot = Path.Combine(Path.GetTempPath(), "gmpdt-drop-plugins-root-" + Guid.NewGuid().ToString("N"));
+        string sourceRoot = Path.Combine(Path.GetTempPath(), "gmpdt-drop-plugin-src-" + Guid.NewGuid().ToString("N"));
+        string pluginFolder = Path.Combine(sourceRoot, "demo-plugin");
+        Directory.CreateDirectory(pluginsRoot);
+        Directory.CreateDirectory(pluginFolder);
+        string pluginId = "demo.drop.p" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(Path.Combine(pluginFolder, "plugin.json"), JsonSerializer.Serialize(new
+            {
+                id = pluginId,
+                name = "Drop Demo Plugin",
+                version = "1.0.0",
+                apiVersion = 1,
+                assembly = "Demo.dll",
+                entryType = "Demo.Plugin",
+                description = "Drop test plugin",
+            }));
+            File.WriteAllBytes(Path.Combine(pluginFolder, "Demo.dll"), new byte[] { 1, 2, 3, 4 });
+            PluginHost.Start(pluginsRoot, preferences: true, noPlugins: false, sessionEnabled: null);
+
+            var transfer = TransferWithBytes("text/uri-list", Encoding.UTF8.GetBytes(FileUri(pluginFolder) + "\r\n"));
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Install GMPDT plugin"),
+                "plugin install confirmation dialog did not open (owned: " +
+                string.Join(", ", window.OwnedWindows.Select(w => w.Title)) + ")");
+            var confirm = window.OwnedWindows.Single(w => w.Title == "Install GMPDT plugin");
+            confirm.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Plugin installed" || w.Title == "Could not install plugin"),
+                "plugin install result dialog did not open");
+            if (window.OwnedWindows.FirstOrDefault(w => w.Title == "Could not install plugin") is { } errWin)
+            {
+                string errText = string.Join(" | ", errWin.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+                Assert.Fail("Unexpected plugin install error: " + errText);
+            }
+            var done = window.OwnedWindows.Single(w => w.Title == "Plugin installed");
+            done.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(Directory.Exists(Path.Combine(pluginsRoot, pluginId)));
+            var installed = Assert.Single(PluginHost.Packages, p => p.Manifest?.Id == pluginId);
+            Assert.False(installed.Enabled);
+        }
+        finally
+        {
+            PluginHost.Load(null, true, null);
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            if (Directory.Exists(pluginsRoot)) Directory.Delete(pluginsRoot, true);
+            if (Directory.Exists(sourceRoot)) Directory.Delete(sourceRoot, true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dropping_Palette_Onto_MainWindow_Imports_Without_Destination_Dialog()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var canvas = window.FindControl<DocumentView>("View");
+        int destinationPromptCount = 0;
+        window.DropDestinationOverride = _ =>
+        {
+            destinationPromptCount++;
+            return Task.FromResult(MainWindow.FileDropNewImageTab);
+        };
+
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-drop-pal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string palettePath = Path.Combine(root, "drop-swatches.gpl");
+        try
+        {
+            File.WriteAllText(palettePath, "GIMP Palette\nName: Drop Swatches\n255 0 0 Red\n0 255 0 Green\n");
+
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(palettePath);
+            var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            item.Set(DataFormat.File, file);
+            transfer.Add(item);
+
+            var point = CanvasCenter(window, canvas);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => window.FindControl<TextBlock>("StatusLeft")?.Text?.Contains("Imported palette") == true,
+                "palette drop did not report import status");
+            Assert.Equal(0, destinationPromptCount);
         }
         finally
         {
