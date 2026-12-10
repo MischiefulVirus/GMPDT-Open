@@ -299,6 +299,10 @@ namespace PaintClone
                                 l.Settings = System.Text.Json.JsonSerializer.Deserialize<LayerSettings>(Convert.FromBase64String(settings))
                                     ?? new LayerSettings();
                                 // Keep the flattened layer if optional editable metadata is malformed.
+#if GMPDT_UNIFIED
+                                if (l.Settings.Artwork is { } artwork && !artwork.IsValid())
+                                    l.Settings = l.Settings.DropArtwork();
+#endif
                                 if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
                                     l.Settings = l.Settings with { ComicPanels = null };
                                 if (l.Settings.Adjustment is { } adjustment &&

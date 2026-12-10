@@ -18,6 +18,17 @@ namespace PaintClone
         internal int Columns { get; }
         internal int Rows { get; }
         internal bool SelectionOnly => selection != null;
+#if GMPDT_UNIFIED
+        internal bool IsPerspective => perspective;
+
+        internal ArtworkFrame MapArtworkFrame(ArtworkFrame frame)
+        {
+            if (!perspective) return null;
+            ArtworkPoint Corner(int i) => new(Knots[i].X, Knots[i].Y);
+            var target = new ArtworkFrame(Corner(0), Corner(1), Corner(2), Corner(3), frame.SourceAspect);
+            return target.ProjectFrame(frame, Document.W, Document.H);
+        }
+#endif
         internal override bool ReplacesLayer => true;
         internal override bool Resizable => false;
         internal bool Modified { get; private set; }

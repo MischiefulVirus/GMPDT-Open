@@ -175,15 +175,33 @@ namespace PaintClone
             {
                 if (windowClosed || doc == null || doc != current.Document || doc.Active != current.Layer) return true;
                 if (!current.Edit.Modified) return true; // no-op: never touch history
+                var oldArtwork = current.Layer.Settings.Artwork;
+                var artwork = oldArtwork;
+                if (!current.Edit.SelectionOnly && oldArtwork != null)
+                {
+                    artwork = current.Edit.MapArtworkFrame(oldArtwork);
+                    if (current.Edit.IsPerspective && artwork == null)
+                    {
+                        this.FindControl<TextBlock>("StatusLeft").Text = "Artwork placement needs four distinct, uncrossed corners.";
+                        return true;
+                    }
+                }
                 if (current.Edit.SelectionOnly)
                 {
                     if (!current.Edit.CommitSelection()) return true;
                 }
-                else current.Edit.Commit();
+                else
+                {
+                    current.Edit.Commit();
+                    if (!ReferenceEquals(artwork, oldArtwork))
+                        current.Layer.Settings = current.Layer.Settings with { Artwork = artwork };
+                }
                 current.Document.Commit(current.Edit.Name, pixels: true, selectionOnly: false,
                     preserveLayerAlpha: false, keepText: false);
                 view.Refresh();
                 UpdateStatus();
+                if (oldArtwork != null && artwork == null)
+                    this.FindControl<TextBlock>("StatusLeft").Text = "Mesh Warp baked the artwork frame. Mark it again to create a new replaceable frame.";
                 return true;
             }
             finally { current.Edit.Dispose(); }

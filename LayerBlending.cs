@@ -27,6 +27,45 @@ namespace PaintClone
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public ClippedCoverage ClippedCoverage { get; init; }
+
+#if GMPDT_UNIFIED
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ArtworkFrame Artwork { get; init; }
+#endif
+        internal bool HasArtworkFrame
+        {
+            get
+            {
+#if GMPDT_UNIFIED
+                return Artwork != null;
+#else
+                return false;
+#endif
+            }
+        }
+
+        internal LayerSettings MapArtwork(Func<double, double, (double X, double Y)> transform)
+        {
+#if GMPDT_UNIFIED
+            if (Artwork == null) return this;
+            var updated = Artwork.Map((x, y) =>
+            {
+                var (px, py) = transform(x, y);
+                return new ArtworkPoint(px, py);
+            });
+            return this with { Artwork = updated.IsValid() ? updated : null };
+#else
+            return this;
+#endif
+        }
+
+        internal LayerSettings DropArtwork()
+        {
+#if GMPDT_UNIFIED
+            if (Artwork != null) return this with { Artwork = null };
+#endif
+            return this;
+        }
     }
 
     // Centerline rectangles are kept separately from the exported raster pixels.

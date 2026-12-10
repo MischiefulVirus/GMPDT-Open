@@ -89,6 +89,29 @@ those roles; use a flattened PNG or flatten a delivery copy when matching the
 composite is more important than keeping all layers editable. Layered PSD
 export does not silently drop the controls.
 
+## Reuse a replaceable artwork layer
+
+1. Select an ordinary raster layer with your placeholder artwork (or make a
+   rectangular selection to specify the frame). Choose **Layers → Mark as
+   Replaceable Artwork**. The current pixels do not change.
+2. To place a cover or label at an angle, choose **Layers → Perspective Warp**,
+   drag the four handles and press **Enter**. Mark the layer before warping so
+   GMPDT can store the new frame. An ordinary layer mask can keep the artwork
+   behind other objects.
+3. Choose **Layers → Replace Artwork…** and pick a local image. Different aspect
+   ratios are center-cropped to fill the same frame. The swap keeps the layer
+   mask, opacity, blend mode, clipping and live effects; **Ctrl+Z** restores
+   the previous artwork.
+4. Save the template as **OpenRaster (.ora)**. Use **Export** to make a flattened
+   image without changing the template. To keep the current pixels but stop
+   treating the layer as a template, use **Layers → Remove Artwork Frame**.
+
+Different tools can still edit the raw pixels, which the next swap replaces.
+Full-layer Mesh Warp and nonrectangular image crops bake the frame; use
+Perspective Warp or a layer mask when you need the artwork to stay replaceable.
+This is a native GMPDT template feature, not a linked file or Photoshop Smart
+Object.
+
 ## Selections and transforms
 
 Start with **Rectangle Select**, **Ellipse Select**, **Lasso**, or **Magic Wand**.
