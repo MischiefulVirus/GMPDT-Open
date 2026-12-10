@@ -120,6 +120,38 @@ public class PencilBrushParityTests
         Assert.Equal(Red, pixels[y * doc.W + x]);
     }
 
+    [AvaloniaFact]
+    public void Brush_Release_After_History_Replaces_The_Bitmap_Does_Not_Paint_Or_Commit()
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var doc = DocumentOf(window);
+        var view = window.FindControl<DocumentView>("View");
+        SetField(window, "tool", PaintTool.Brush);
+        doc.Active.Bmp.SetPixel(12, 12, SD.Color.Red);
+        doc.Active.Dirty = true;
+        doc.Commit("Before brush");
+        var oldBitmap = doc.Active.Bmp;
+        view.Fit();
+        Dispatcher.UIThread.RunJobs();
+        using (window.CaptureRenderedFrame()) { }
+
+        Point OnCanvas(int x, int y) => view.TranslatePoint(
+            new Point(view.ImageRect.X + x * view.Zoom, view.ImageRect.Y + y * view.Zoom), window)!.Value;
+        window.MouseDown(OnCanvas(150, 150), MouseButton.Left);
+        Assert.True((bool)typeof(MainWindow).GetField("painting", Private)!.GetValue(window)!);
+        doc.Undo();  // History can replace the active layer while the pointer is still held.
+        Assert.NotSame(oldBitmap, doc.Active.Bmp);
+        int restoredIndex = doc.HI;
+        var restored = Px.Get(doc.Active.Bmp);
+        window.MouseUp(OnCanvas(195, 158), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False((bool)typeof(MainWindow).GetField("painting", Private)!.GetValue(window)!);
+        Assert.Equal(restoredIndex, doc.HI);
+        Assert.Equal(restored, Px.Get(doc.Active.Bmp));
+    }
+
     [Fact]
     public void Pencil_Right_Button_Selects_Secondary_Color()
     {

@@ -79,7 +79,7 @@ namespace PaintClone
 
         private void PaintPenSamples(PointerEventArgs e)
         {
-            if (brushRaster == null || doc == null || doc.Active != strokeLayer) return;
+            if (brushRaster == null || !HasCurrentStrokeTarget()) return;
             // Avalonia appends the current point to the intermediate points; render
             // every pressure sample in sequence, then invalidate the preview once.
             foreach (var sample in e.GetIntermediatePoints(view))

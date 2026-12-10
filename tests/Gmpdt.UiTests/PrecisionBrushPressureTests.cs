@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using PaintClone;
@@ -52,13 +53,28 @@ public sealed class PrecisionBrushPressureTests
             pane = Assert.IsType<HighDepthPngPane>(main.CreatePrecisionTab());
             pane.SetImage(HighDepthPng.Blank(Width, Height), "Pressure.png");
             Realize(main);
-            var setting = main.GetLogicalDescendants().OfType<MenuItem>()
-                .Single(item => AutomationProperties.GetName(item) == "Pen Pressure");
+            // Apply through the real Settings surface after mounting the precision
+            // tab. The test changes only this editor session, not user preferences.
+            typeof(MainWindow).GetField("penPressurePath", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(main, null);
+            var setting = main.FindControl<MenuItem>("OpenSettingsMenu")!;
             Assert.True(setting.IsEnabled);
-            // Configure once the precision tab is already mounted. The pane
-            // must fetch current settings at stroke start, not construction.
-            typeof(MainWindow).GetField("penPressureSettings", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(main, new PenPressureSettings(true, true, 2));
+            setting.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Realize(main);
+            var settings = Assert.Single(main.OwnedWindows);
+            var categories = settings.GetLogicalDescendants().OfType<ListBox>().Single(item => item.Name == "SettingsCategories");
+            categories.SelectedItem = categories.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, "pen"));
+            Realize(settings);
+            var controls = settings.GetLogicalDescendants().ToArray();
+            foreach (var option in controls.OfType<CheckBox>().Where(item =>
+                item.Content is string value && value.StartsWith("Pressure changes")))
+                option.IsChecked = true;
+            controls.OfType<NumericUpDown>().Single(item => AutomationProperties.GetName(item) == "Pressure curve").Value = 2m;
+            controls.OfType<Button>().Single(item => Equals(item.Content, "Apply pen settings"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new PenPressureSettings(true, true, 2), main.CurrentPenPressureSettings);
+            settings.Close();
+            Realize(main);
             SetupBrush(pane);
             var preview = Named<Image>(pane, "PNG inspection preview");
             using var pen = new Pointer(Pointer.GetNextFreeId(), PointerType.Pen, isPrimary: true);

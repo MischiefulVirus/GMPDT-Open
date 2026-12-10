@@ -64,7 +64,9 @@ namespace PaintClone
         private SD.PointF brushFiltered;
         private SColor strokeColor = SColor.Black;
         private int[] strokeOriginal;
+        private Document strokeDocument;
         private Layer strokeLayer;
+        private SD.Bitmap strokeBitmap;
         private BrushPresetRaster brushRaster;
         private BrushDwellTimer brushDwell;
         private long brushRateTime;
@@ -759,7 +761,7 @@ namespace PaintClone
             }
             if (painting && brushRaster != null)
                 AddBrushReleasePoint(view.ToImageUnclamped(e.GetPosition(view)));
-            else if (painting && eraserPassPoints != null)
+            else if (painting && eraserPassPoints != null && HasCurrentStrokeTarget())
                 PaintRulerEraser(view.ToImageUnclamped(e.GetPosition(view)));
             else if (allLayerErase != null)
                 PaintEraserSegment(lastPaint, view.ToImageUnclamped(e.GetPosition(view)));
@@ -806,7 +808,9 @@ namespace PaintClone
         private void BeginStroke(SD.PointF at, bool rightButton = false)
         {
             painting = true;
+            strokeDocument = doc;
             strokeLayer = doc.Active;
+            strokeBitmap = strokeLayer.Bmp;
             bool eraseAcrossLayers = tool == PaintTool.Eraser && allLayerErasePointer != null;
             strokeOriginal = !eraseAcrossLayers && doc.Mask != null ? Px.Get(strokeLayer.Bmp) : null;
             strokeColor = tool == PaintTool.Pencil ? PencilColor(rightButton, primary, secondary) : primary;
@@ -832,7 +836,7 @@ namespace PaintClone
                 if (brushRaster.UsesInkDwell && strokeRuler == null)
                     brushDwell = new BrushDwellTimer(at, brushRaster.InkDwellLimit, elapsed =>
                     {
-                        if (!painting || brushRaster == null || doc?.Active != strokeLayer || !IsVisible) return;
+                        if (!painting || brushRaster == null || !HasCurrentStrokeTarget() || !IsVisible) return;
                         if (!brushRaster.ApplyInkDwell(elapsed)) return;
                         doc.Touch();
                         view.Refresh();
@@ -863,11 +867,18 @@ namespace PaintClone
             view.Refresh();
         }
 
+        // History restore can dispose and replace every layer bitmap while the
+        // pointer is still down. An old stroke must not paint or commit to it.
+        private bool HasCurrentStrokeTarget() =>
+            strokeDocument != null && ReferenceEquals(doc, strokeDocument) &&
+            strokeLayer != null && (uint)doc.Cur < (uint)doc.Layers.Count && ReferenceEquals(doc.Active, strokeLayer) &&
+            ReferenceEquals(strokeLayer.Bmp, strokeBitmap);
+
         private void PaintTo(SD.PointF at)
         {
+            if (allLayerErase == null && !HasCurrentStrokeTarget()) return;
             if (brushRaster != null)
             {
-                if (doc == null || doc.Active != strokeLayer) return;
                 UpdateBrushPath(at);
                 doc.Touch();
                 view.Refresh();
@@ -940,6 +951,7 @@ namespace PaintClone
 
         private void AddMappedBrushPoint(SD.PointF raw)
         {
+            if (brushRaster == null || !HasCurrentStrokeTarget()) return;
             if (brushRaster.UsesSpeed)
             {
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1013,7 +1025,7 @@ namespace PaintClone
 
         private void AddBrushReleasePoint(SD.PointF at)
         {
-            if (brushRaster == null) return;
+            if (brushRaster == null || !HasCurrentStrokeTarget()) return;
             AddMappedBrushPoint(at);
             if (doc != null && doc.Active == strokeLayer) doc.Touch();
             view.Refresh();
@@ -1049,7 +1061,8 @@ namespace PaintClone
             penStrokePointer = null;
             penRawPressure = 1f;
             painting = false;
-            if (doc?.Active == strokeLayer)
+            bool currentTarget = HasCurrentStrokeTarget();
+            if (currentTarget)
             {
                 brushRaster?.Finish();
                 if (rulerBrushRasters != null)
@@ -1065,7 +1078,9 @@ namespace PaintClone
             strokeGraphics?.Dispose();
             strokeGraphics = null;
             var layer = strokeLayer;
+            strokeDocument = null;
             strokeLayer = null;
+            strokeBitmap = null;
             var throughStroke = allLayerErase;
             var throughPointer = allLayerErasePointer;
             allLayerErase = null;
@@ -1075,7 +1090,7 @@ namespace PaintClone
                 throughStroke.Finish();
                 if (throughPointer?.Captured == view) throughPointer.Capture(null);
             }
-            else if (doc != null && layer != null)
+            else if (currentTarget)
             {
                 if (strokeOriginal != null && doc.Mask != null)
                 {
@@ -1396,6 +1411,7 @@ namespace PaintClone
                 return;
             }
             if (doc == null) return;
+            if (painting) FinishStroke();
             doc.Undo();
             view.Refresh();
         }
@@ -1409,6 +1425,7 @@ namespace PaintClone
                 return;
             }
             if (doc == null) return;
+            if (painting) FinishStroke();
             doc.Redo();
             view.Refresh();
         }
