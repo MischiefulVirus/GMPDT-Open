@@ -1605,8 +1605,8 @@ namespace PaintClone
             if (document == null) return false;
             string path = document.FilePath;
             bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
-            bool hasArtwork = document.Layers.Any(layer => layer.Settings.HasArtworkFrame);
-            bool requireOra = document.PrintProfile != null || hasArtwork;
+            bool hasNativeCreativeMetadata = document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata);
+            bool requireOra = document.PrintProfile != null || hasNativeCreativeMetadata;
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
                 || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
             {
@@ -1626,8 +1626,8 @@ namespace PaintClone
             if (tab == null) return false;
             if (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase))
             {
-                if (hasArtwork)
-                    await Dialogs.Info(this, "Save Artwork Template", "Use OpenRaster (.ora) to keep replaceable artwork frames. Use Export for a flattened copy.");
+                if (hasNativeCreativeMetadata)
+                    await Dialogs.Info(this, "Save Editable Project", "Use OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use Export for a flattened copy.");
                 else
                     await Dialogs.Info(this, "Save Print Document", "Use OpenRaster (.ora) to keep the document print profile. Use Studio → Export CMYK PSD for a printer-ready copy.");
                 return false;

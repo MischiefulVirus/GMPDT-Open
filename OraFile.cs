@@ -299,20 +299,17 @@ namespace PaintClone
                                 l.Settings = System.Text.Json.JsonSerializer.Deserialize<LayerSettings>(Convert.FromBase64String(settings))
                                     ?? new LayerSettings();
                                 // Keep the flattened layer if optional editable metadata is malformed.
-#if GMPDT_UNIFIED
-                                if (l.Settings.Artwork is { } artwork && !artwork.IsValid())
-                                    l.Settings = l.Settings.DropArtwork();
-#endif
                                 if (l.Settings.ComicPanels is { } comic && !comic.IsValid(w, h))
                                     l.Settings = l.Settings with { ComicPanels = null };
+                                if (l.Settings.Adjustment is { } adjustment &&
+                                    !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
                                 if (l.Settings.VectorInk is { } ink && (x != 0 || y != 0 || !ink.IsValid() ||
                                     l.Settings.Text != null || l.Settings.Shape != null || l.Settings.ComicPanels != null ||
                                     l.Settings.Adjustment != null)) l.Settings = l.Settings with { VectorInk = null };
-                                if (l.Settings.Adjustment is { } adjustment &&
-                                    !ValidAdjustment(adjustment)) l.Settings = l.Settings with { Adjustment = null };
                                 if (l.Settings.LayerEffect is { } layerEffect &&
                                     !ValidAdjustment(layerEffect)) l.Settings = l.Settings with { LayerEffect = null };
-                                if (l.Settings.EffectStack is { } effectStack && !effectStack.IsValid())
+                                if (l.Settings.EffectStack is { } effectStack &&
+                                    (l.Settings.Adjustment != null || l.HasClippedCoverage || !effectStack.IsValid()))
                                     l.Settings = l.Settings with { EffectStack = null };
                             }
                             catch (FormatException) { }
@@ -321,6 +318,16 @@ namespace PaintClone
                         if (l.Settings.Draft && (string)el.Attribute(EditorNamespace + "draft-visible") == "true")
                             l.Visible = true;
                         TryRestoreInk(z, el, l, w, h, x, y);
+#if GMPDT_UNIFIED
+                        // A template can co-exist with live layer effects, but not another
+                        // editable pixel source. Keep the known source or plain raster on fallback.
+                        if (l.Settings.Artwork is { } artwork && (!artwork.IsValid() ||
+                            x != 0 || y != 0 || l.Ink != null || l.HasClippedCoverage ||
+                            l.Settings.VectorInk != null || l.Settings.Text != null ||
+                            l.Settings.Shape != null || l.Settings.ComicPanels != null ||
+                            l.Settings.Adjustment != null))
+                            l.Settings = l.Settings.DropArtwork();
+#endif
                         if (l.HasClippedCoverage)
                         {
                             l.Visible = l.Ink?.Depth == 8 && (string)el.Attribute(EditorNamespace + "coverage-visible") == "true";

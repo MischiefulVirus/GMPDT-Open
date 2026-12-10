@@ -198,7 +198,7 @@ namespace PaintClone
             var projection = model.Render(document.W, document.H);
             var previous = layer.Bmp;
             layer.Bmp = projection;
-            layer.Settings = layer.Settings with { VectorInk = model };
+            layer.Settings = (layer.Settings with { VectorInk = model }).DropArtwork();
             document.Commit(label, preserveLayerAlpha: false, keepText: true);
             previous.Dispose();
             view.Refresh();

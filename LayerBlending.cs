@@ -27,6 +27,7 @@ namespace PaintClone
         public VectorInkLayerData VectorInk { get; init; }
 
         internal bool HasLayerEffects => EffectStack?.HasEnabledSteps ?? (LayerEffect != null);
+        internal bool HasNativeCreativeMetadata => HasArtworkFrame || VectorInk != null || EffectStack != null;
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public ClippedCoverage ClippedCoverage { get; init; }

@@ -50,7 +50,8 @@ public sealed partial class MainWindow
 
     private static bool CanUseArtworkLayer(Layer layer) =>
         layer.Ink == null && !layer.HasClippedCoverage && layer.Settings.Adjustment == null &&
-        layer.Settings.Text == null && layer.Settings.Shape == null && layer.Settings.ComicPanels == null;
+        layer.Settings.Text == null && layer.Settings.Shape == null && layer.Settings.ComicPanels == null &&
+        layer.Settings.VectorInk == null;
 
     internal bool MarkReplaceableArtwork()
     {

@@ -526,8 +526,8 @@ namespace PaintClone
             var output = new List<OutputLayer>();
             if (doc.HasDraftLayers)
                 throw Unsupported("draft layers on export; keep them in OpenRaster, or remove them from a delivery copy");
-            if (doc.Layers.Any(layer => layer.Settings.HasArtworkFrame))
-                throw Unsupported("replaceable artwork frames on export; save as OpenRaster or remove the frames from a delivery copy");
+            if (doc.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata))
+                throw Unsupported("replaceable artwork frames, editable ink, or layer effect stacks on export; save as OpenRaster or rasterize a delivery copy");
             if (doc.Layers.Any(layer => layer.HasClippedCoverage))
                 throw Unsupported("clipped mask or stencil layers on export; save as OpenRaster or flatten a delivery copy");
             var completedFolders = new HashSet<string>();
