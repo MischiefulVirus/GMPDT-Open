@@ -25,7 +25,10 @@ public sealed partial class AnimationTimeline
     private static readonly XNamespace EditorNamespace = "urn:paintclone:openraster";
     private static readonly byte[] PngSignature = { 137, 80, 78, 71, 13, 10, 26, 10 };
 
-    private sealed record ProjectManifest(int Version, int Width, int Height, ProjectFrame[] Frames);
+    private sealed record ProjectManifest(int Version, int Width, int Height, ProjectFrame[] Frames,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        ProjectTween[] Tweens = null);
+    private sealed record ProjectTween(int FirstFrame, EffectTweenSettings Settings);
     private sealed record ProjectFrame(int Delay, bool Layered);
 
     private void CheckCelBytes(long addition, int replacing = -1)
@@ -63,7 +66,8 @@ public sealed partial class AnimationTimeline
         else
         {
             var previous = frames[index];
-            frames[index] = previous with { Image = image, Cel = cel };
+            DetachTween(previous.Tween);
+            frames[index] = previous with { Image = image, Cel = cel, Tween = null, TweenIndex = 0 };
             previous.Image.Dispose();
         }
         IsModified = true;
@@ -88,8 +92,14 @@ public sealed partial class AnimationTimeline
         string temporary = SiblingTemp(path);
         try
         {
-            var manifest = new ProjectManifest(1, timeline[0].Image.Width, timeline[0].Image.Height,
-                timeline.frames.Select(frame => new ProjectFrame(frame.Delay, frame.Cel != null)).ToArray());
+            var tweens = Enumerable.Range(0, timeline.Count)
+                .Select(i => timeline.EditableTweenAt(i))
+                .Where((entry, i) => entry.HasValue && entry.Value.Start == i)
+                .Select(entry => entry.Value).ToArray();
+            var manifest = new ProjectManifest(tweens.Length == 0 ? 1 : 2,
+                timeline[0].Image.Width, timeline[0].Image.Height,
+                timeline.frames.Select(frame => new ProjectFrame(frame.Delay, frame.Cel != null)).ToArray(),
+                tweens.Length == 0 ? null : tweens.Select(tween => new ProjectTween(tween.Start, tween.Segment.Settings)).ToArray());
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
@@ -101,6 +111,12 @@ public sealed partial class AnimationTimeline
                     using var entry = archive.CreateEntry(FrameName(index, frame.Cel != null), CompressionLevel.NoCompression).Open();
                     if (frame.Cel != null) entry.Write(frame.Cel);
                     else frame.Image.Save(entry, SDI.ImageFormat.Png);
+                }
+                foreach (var tween in tweens)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var entry = archive.CreateEntry(TweenSourceName(tween.Start), CompressionLevel.NoCompression).Open();
+                    entry.Write(tween.Segment.SourcePng);
                 }
             }
             if (new FileInfo(temporary).Length > MaximumProjectBytes)
@@ -118,12 +134,16 @@ public sealed partial class AnimationTimeline
         using var input = File.OpenRead(path);
         if (input.Length > MaximumProjectBytes) throw new InvalidDataException("The animation project is too large.");
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
-        var entries = EntryMap(archive, MaxFrames + 1);
+        var entries = EntryMap(archive, MaxFrames + MaxFrames / 2 + 1);
         if (!entries.TryGetValue("manifest.json", out var header)) throw new InvalidDataException("Missing animation manifest.");
 
-        var manifest = JsonSerializer.Deserialize<ProjectManifest>(ReadEntry(header, 32 * 1024));
-        if (manifest?.Version != 1 || manifest.Frames == null ||
-            entries.Count != manifest.Frames.Length + 1 || manifest.Frames.Any(frame => frame == null))
+        var manifest = JsonSerializer.Deserialize<ProjectManifest>(ReadEntry(header, 64 * 1024));
+        int tweenCount = manifest?.Tweens?.Length ?? 0;
+        if (manifest?.Version is not (1 or 2) || manifest.Frames == null ||
+            (manifest.Version == 1 && tweenCount != 0) || (manifest.Version == 2 && tweenCount == 0) ||
+            tweenCount > manifest.Frames.Length / 2 ||
+            entries.Count != manifest.Frames.Length + 1 + tweenCount ||
+            manifest.Frames.Any(frame => frame == null))
             throw new InvalidDataException("Unrecognized or invalid animation project.");
         ValidateCanvas(manifest.Width, manifest.Height, manifest.Frames.Length);
         if (entries.Values.Sum(entry => entry.Length) > MaximumProjectBytes)
@@ -151,6 +171,31 @@ public sealed partial class AnimationTimeline
                     timeline.frames.Add(NewFrame(new SD.Bitmap(png), frame.Delay));
                 }
             }
+            var reserved = new bool[timeline.Count];
+            long totalSources = 0;
+            foreach (var tween in manifest.Tweens ?? Array.Empty<ProjectTween>())
+            {
+                if (tween?.Settings == null)
+                    throw new InvalidDataException("Missing effect keyframe settings.");
+                tween.Settings.Validate();
+                if (tween.FirstFrame < 0 || tween.FirstFrame > timeline.Count - tween.Settings.Count ||
+                    !entries.TryGetValue(TweenSourceName(tween.FirstFrame), out var source))
+                    throw new InvalidDataException("Invalid effect keyframe range or source.");
+                totalSources += source.Length;
+                if (totalSources > MaximumCelBytes)
+                    throw new InvalidDataException("The animation's effect sources are too large.");
+                byte[] png = ReadEntry(source, MaximumTweenSourceBytes);
+                CheckPng(png, manifest.Width, manifest.Height);
+                var segment = new EffectTweenSegment(tween.Settings, png);
+                for (int i = 0; i < tween.Settings.Count; i++)
+                {
+                    int at = tween.FirstFrame + i;
+                    if (reserved[at] || timeline.frames[at].Cel != null)
+                        throw new InvalidDataException("Effect keyframe ranges overlap or contain an edited cel.");
+                    reserved[at] = true;
+                    timeline.frames[at] = timeline.frames[at] with { Tween = segment, TweenIndex = i };
+                }
+            }
             return timeline;
         }
         catch
@@ -170,6 +215,8 @@ public sealed partial class AnimationTimeline
 
     private static string FrameName(int index, bool layered) =>
         $"frames/{index + 1:000}.{(layered ? "ora" : "png")}";
+
+    private static string TweenSourceName(int index) => $"keyframes/{index + 1:000}.png";
 
     private static void ValidateCanvas(int width, int height, int count)
     {

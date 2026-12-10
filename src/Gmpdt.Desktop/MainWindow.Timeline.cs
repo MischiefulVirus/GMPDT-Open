@@ -43,6 +43,8 @@ namespace PaintClone
         {
             internal Guid Id { get; init; }
             internal byte[] Cel { get; init; }
+            internal EffectTweenSegment Tween { get; init; }
+            internal int TweenIndex { get; init; }
         }
 
         internal bool IsModified { get; private set; }
@@ -78,7 +80,9 @@ namespace PaintClone
             if (image == null) throw new ArgumentNullException(nameof(image));
             Validate(image);
             var previous = frames[index];
-            frames[index] = previous with { Image = Px.Clone(image), Cel = null };
+            var replacement = Px.Clone(image);
+            DetachTween(previous.Tween);
+            frames[index] = previous with { Image = replacement, Cel = null, Tween = null, TweenIndex = 0 };
             IsModified = true;
             previous.Image.Dispose();
         }
@@ -93,7 +97,10 @@ namespace PaintClone
             if (total > MaximumPixels)
                 throw new InvalidOperationException("The timeline is at its memory limit.");
             CheckCelBytes(source.Cel?.Length ?? 0);
-            frames.Insert(index + 1, NewFrame(Px.Clone(source.Image), source.Delay, source.Cel));
+            var duplicate = NewFrame(Px.Clone(source.Image), source.Delay, source.Cel);
+            if (index + 1 < Count && ReferenceEquals(frames[index + 1].Tween, source.Tween))
+                DetachTween(source.Tween);
+            frames.Insert(index + 1, duplicate);
             IsModified = true;
             return index + 1;
         }
@@ -102,6 +109,7 @@ namespace PaintClone
         {
             CheckIndex(index);
             var frame = frames[index];
+            DetachTween(frame.Tween);
             frames.RemoveAt(index);
             IsModified = true;
             frame.Image.Dispose();
@@ -113,6 +121,8 @@ namespace PaintClone
             int target = index + delta;
             if (delta == 0 || index < 0 || index >= frames.Count || target < 0 || target >= frames.Count)
                 return index;
+            DetachTween(frames[index].Tween);
+            DetachTween(frames[target].Tween);
             (frames[index], frames[target]) = (frames[target], frames[index]);
             IsModified = true;
             return target;
@@ -350,6 +360,7 @@ namespace PaintClone
 
             var controls = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Margin = new Thickness(8, 6) };
             controls.Children.Add(MakeButton("Capture canvas", CaptureFrame));
+            controls.Children.Add(MakeButton("Animate effect…", () => _ = AnimateEffectAsync()));
             controls.Children.Add(MakeButton("Replace frame", ReplaceFrame));
             controls.Children.Add(MakeButton("Remove frame", RemoveFrame));
             controls.Children.Add(MakeButton("Duplicate frame", DuplicateFrame));
