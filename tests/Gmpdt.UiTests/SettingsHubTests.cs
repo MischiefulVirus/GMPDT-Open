@@ -78,8 +78,8 @@ public class SettingsHubTests
         };
         var presets = EditorThemePalette.Presets;
         Assert.Equal(17, presets.Count);
-        Assert.Equal("Sakura · Cherry Blossom", presets[0].Name);
-        Assert.Equal("Kōbai · Red Plum", presets[6].Name);
+        Assert.Equal(new[] { "Cherry Blossom", "Willow", "Wisteria", "Yellow Rose", "Autumn Maple", "Snow", "Red Plum" },
+            presets.Take(7).Select(item => item.Name));
         Assert.Equal(added, presets.Skip(7).Select(item => item.Name));
         Assert.Equal(17, presets.Select(item => item.Palette[EditorThemeRole.Window]).Distinct().Count());
         Assert.Equal("#000000", EditorThemePalette.Hex(EditorThemePalette.Black[EditorThemeRole.Window]));

@@ -33,7 +33,7 @@
 
 ## Workspace themes
 
-GMPDT starts with the Black theme. Under **Settings → User Interface**, choose a **Theme preset**, then click **Apply Theme** to keep it for future launches. The built-in palettes include the original seasonal colors Sakura, Yanagi, Fuji, Yamabuki, Momiji, Yuki, and Kōbai.
+GMPDT starts with the Black theme. Under **Settings → User Interface**, choose a **Theme preset**, then click **Apply Theme** to keep it for future launches. The built-in palettes include the original seasonal colors Cherry Blossom, Willow, Wisteria, Yellow Rose, Autumn Maple, Snow, and Red Plum.
 
 For individual colors, choose **Customize / Import / Export Theme…**. Type a `#RRGGBB` value or click **Pick…** to preview the change immediately. **Apply** keeps it and **Cancel** restores the previous theme. **Reset to Black** followed by **Apply** restores the default.
 
