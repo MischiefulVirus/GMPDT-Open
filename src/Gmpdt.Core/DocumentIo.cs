@@ -2,6 +2,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 
 namespace PaintClone
 {
@@ -77,6 +78,9 @@ namespace PaintClone
         {
             if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep the document print profile. Use explicit export for other formats.");
+            if (document.Layers.Any(layer => layer.Settings.HasArtworkFrame) &&
+                !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Save to OpenRaster (.ora) to keep replaceable artwork frames. Use explicit export for a flattened copy.");
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
             {
                 AtomicDocumentWrite.Write(path, temporary => Ora.Save(document, temporary));

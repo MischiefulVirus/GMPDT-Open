@@ -213,6 +213,8 @@ namespace PaintClone
 
         private static LayerSettings OffsetFolderLayerSettings(LayerSettings settings, int dx, int dy)
         {
+            if (settings.HasArtworkFrame)
+                settings = settings.MapArtwork((x, y) => (x + dx, y + dy));
             var text = settings.Text;
             if (text != null) settings = settings with { Text = text with { X = text.X + dx, Y = text.Y + dy } };
             var shape = settings.Shape;

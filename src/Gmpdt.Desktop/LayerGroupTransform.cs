@@ -104,6 +104,10 @@ internal static class LayerGroupTransform
             {
                 var layer = entry.Layer;
                 var settings = map.Translation ? TranslateSettings(layer.Settings, map.DX, map.DY) : layer.Settings;
+                if (settings.HasArtworkFrame)
+                    settings = settings.MapArtwork((x, y) => (
+                        map.XX * (x - .5) + map.XY * (y - .5) + map.DX + .5,
+                        map.YX * (x - .5) + map.YY * (y - .5) + map.DY + .5));
                 var outputPixels = new int[entry.Pixels.Length];
                 var sourceMask = layer.RasterMask;
                 var outputMask = sourceMask == null ? null : new byte[sourceMask.Length];

@@ -194,6 +194,9 @@
         <MenuItem Header="D_uplicate Layer" InputGesture="Ctrl+Shift+D" Click="OnDuplicateLayer" />
         <MenuItem Header="_Merge Layer Down" InputGesture="Ctrl+M" Click="OnMergeDown" />
         <MenuItem Header="_Import From File…" Click="OnImportLayer" />
+        <MenuItem Header="Mark as Replaceable Artwork" x:Name="MarkArtworkMenu" Click="OnMarkReplaceableArtwork" />
+        <MenuItem Header="Replace Artwork…" x:Name="ReplaceArtworkMenu" Click="OnReplaceArtwork" />
+        <MenuItem Header="Remove Artwork Frame" Click="OnRemoveArtworkFrame" />
         <Separator />
         <MenuItem Header="Flip Layer _Horizontal" Click="OnFlipLayerHorizontal" />
         <MenuItem Header="Flip Layer _Vertical" Click="OnFlipLayerVertical" />

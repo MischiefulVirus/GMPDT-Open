@@ -883,6 +883,7 @@ namespace PaintClone
             {
                 Settings = bottom.Settings with { Adjustment = null, Text = null, Shape = null, ComicPanels = null, LayerEffect = null }
             };
+            Layers[Cur - 1].Settings = Layers[Cur - 1].Settings.DropArtwork();
             Layers.RemoveAt(Cur);
             Cur--;
             Commit("Merge Layer Down", preserveLayerAlpha: false);
@@ -917,6 +918,8 @@ namespace PaintClone
         {
             int w = layer.Bmp.Width, h = layer.Bmp.Height;
             RemapRasterMask(layer, w, h, (x, y) => horizontal ? (w - 1 - x, y) : (x, h - 1 - y));
+            if (layer.Settings.HasArtworkFrame)
+                layer.Settings = layer.Settings.MapArtwork((x, y) => horizontal ? (w - x, y) : (x, h - y));
         }
 
         public void FlipLayer(bool horizontal)
@@ -943,6 +946,9 @@ namespace PaintClone
             {
                 RemapRasterMask(l, deg == 180 ? W : H, deg == 180 ? H : W,
                     (x, y) => deg == 90 ? (y, H - 1 - x) : deg == 180 ? (W - 1 - x, H - 1 - y) : (W - 1 - y, x));
+                if (l.Settings.HasArtworkFrame)
+                    l.Settings = l.Settings.MapArtwork((x, y) => deg == 90 ? (H - y, x) :
+                        deg == 180 ? (W - x, H - y) : (y, W - x));
                 l.Bmp.RotateFlip(t);
             }
             if (deg != 180) { int x = W; W = H; H = x; }
@@ -962,6 +968,8 @@ namespace PaintClone
                     g.DrawImage(l.Bmp, new Rectangle(0, 0, nw, nh), 0, 0, l.Bmp.Width, l.Bmp.Height, GraphicsUnit.Pixel, ia);
                 }
                 RemapRasterMask(l, nw, nh, (x, y) => ((int)(((long)x * 2 + 1) * W / (2L * nw)), (int)(((long)y * 2 + 1) * H / (2L * nh))));
+                if (l.Settings.HasArtworkFrame)
+                    l.Settings = l.Settings.MapArtwork((x, y) => (x * nw / W, y * nh / H));
                 l.Bmp.Dispose(); l.Bmp = n;
             }
             W = nw; H = nh; Mask = null; TouchAll(); Commit("Resize Image");
@@ -974,6 +982,8 @@ namespace PaintClone
                 var n = Px.Make(nw, nh);
                 using (var g = Graphics.FromImage(n)) g.DrawImage(l.Bmp, ox, oy, W, H);
                 RemapRasterMask(l, nw, nh, (x, y) => (x - ox, y - oy));
+                if (l.Settings.HasArtworkFrame)
+                    l.Settings = l.Settings.MapArtwork((x, y) => (x + ox, y + oy));
                 l.Bmp.Dispose(); l.Bmp = n;
             }
             W = nw; H = nh; Mask = null; TouchAll(); if (commit) Commit("Canvas Size");
@@ -987,9 +997,17 @@ namespace PaintClone
                 var n = Px.Make(r.Width, r.Height);
                 using (var g = Graphics.FromImage(n)) { g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(l.Bmp, new Rectangle(0, 0, r.Width, r.Height), r, GraphicsUnit.Pixel); }
                 var px = Px.Get(n);
+                bool irregular = false;
                 for (int y = 0; y < r.Height; y++) for (int x = 0; x < r.Width; x++)
-                    { int m = Mask[(r.Y + y) * W + r.X + x]; if (m == 0) px[y * r.Width + x] = 0; }
+                {
+                    if (Mask[(r.Y + y) * W + r.X + x] != 0) continue;
+                    px[y * r.Width + x] = 0;
+                    irregular = true;
+                }
                 RemapRasterMask(l, r.Width, r.Height, (x, y) => (x + r.X, y + r.Y));
+                if (l.Settings.HasArtworkFrame)
+                    l.Settings = irregular ? l.Settings.DropArtwork() :
+                        l.Settings.MapArtwork((x, y) => (x - r.X, y - r.Y));
                 Px.Set(n, px); l.Bmp.Dispose(); l.Bmp = n;
             }
             W = r.Width; H = r.Height; Mask = null; TouchAll(); Commit("Crop to Selection"); return true;
