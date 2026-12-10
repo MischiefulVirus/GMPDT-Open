@@ -35,7 +35,7 @@ def smoke_start(folder, version, scratch):
     import base64
     picture = scratch / "picture with a space.png"
     picture.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AAQQxwFgBB0gX7h/C5SAAAAABJRU5ErkJggg=="))
-    cmd = [folder / ("GMPDT" + suffix), picture]
+    cmd = [folder / ("GMPDT" + suffix), "--enable-mcp", picture]
     started = subprocess.Popen(cmd, cwd=scratch, env=env)
     pid = None if windows else started.pid
     try:
