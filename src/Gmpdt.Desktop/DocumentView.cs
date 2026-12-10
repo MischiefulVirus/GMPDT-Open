@@ -99,6 +99,7 @@ namespace PaintClone
         internal Action<DrawingContext, Rect> RenderOnionSkin { get; set; }
         internal Action<DrawingContext, Rect> RenderOnionBackground { get; set; }
         internal Action<DrawingContext, Rect> RenderPaperPreview { get; set; }
+        internal Action<DrawingContext, Rect> RenderVectorInkPreview { get; set; }
         internal Func<Document, bool> ShowOnlyActiveLayer { get; set; }
         private static readonly IPen CloneSourcePen = new Pen(Brushes.Red, 1);
         public event Action FitCompleted;
@@ -303,6 +304,7 @@ namespace PaintClone
                 DrawCheckerboard(context, destination, imageRect);
                 context.DrawImage(editSurface, destination);
             }
+            RenderVectorInkPreview?.Invoke(context, imageRect);
             RenderOnionSkin?.Invoke(context, imageRect);
             RenderPaperPreview?.Invoke(context, imageRect);
             if (ShowPixelGrid && Zoom >= 8)

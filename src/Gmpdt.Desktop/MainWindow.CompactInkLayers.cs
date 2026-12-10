@@ -74,7 +74,7 @@ public sealed partial class MainWindow
 
     private static bool IsInkConvertible(Layer layer) =>
         layer != null && layer.Settings.Text == null && layer.Settings.Shape == null &&
-        layer.Settings.Adjustment == null && layer.Settings.ComicPanels == null && !layer.HasClippedCoverage;
+        layer.Settings.Adjustment == null && layer.Settings.ComicPanels == null && layer.Settings.VectorInk == null && !layer.HasClippedCoverage;
 
     private static Layer FindCoverageBasis(Document document, int slot)
     {

@@ -59,8 +59,8 @@ internal static class LayerGroupTransform
         bool orientation = action is >= LayerGroupAction.FlipHorizontal and <= LayerGroupAction.RotateCounterclockwise;
         if (layers.Any(layer => layer.Settings.ComicPanels != null))
             throw new InvalidOperationException("Edit the comic panel geometry separately, or rasterize that layer before transforming it as a group.");
-        if (orientation && layers.Any(layer => layer.Settings.Text != null || layer.Settings.Shape != null))
-            throw new InvalidOperationException("Rasterize editable text or shapes before flipping or rotating them as a group.");
+        if (orientation && layers.Any(layer => layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.VectorInk != null))
+            throw new InvalidOperationException("Rasterize editable text, shapes, or ink before flipping or rotating them as a group.");
         if (action == LayerGroupAction.Move && x == 0 && y == 0) return false;
         var canvas = new SD.Rectangle(0, 0, document.W, document.H);
         if (Math.Abs((long)x) > document.W || Math.Abs((long)y) > document.H)
@@ -126,9 +126,9 @@ internal static class LayerGroupTransform
                         else if (outputMask != null) outputMask[i] = 255;
                     }
 
-                var bitmap = Px.Make(width, height);
+                var bitmap = settings.VectorInk?.Render(width, height) ?? Px.Make(width, height);
                 prepared.Add(new Prepared(layer, bitmap, outputMask, settings));
-                Px.Set(bitmap, outputPixels);
+                if (settings.VectorInk == null) Px.Set(bitmap, outputPixels);
             }
         }
         catch
@@ -192,6 +192,9 @@ internal static class LayerGroupTransform
     {
         if (settings.Text is { } text)
             settings = settings with { Text = text with { X = text.X + dx, Y = text.Y + dy } };
+        if (settings.VectorInk is { } ink)
+            settings = settings with { VectorInk = ink.Offset(dx, dy) ??
+                throw new InvalidOperationException("The editable ink offset is out of range.") };
         if (settings.Shape is not { } shape) return settings;
         var geometry = (float[])shape.Geometry?.Clone();
         if (geometry != null)

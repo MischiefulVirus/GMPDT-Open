@@ -23,6 +23,9 @@ namespace PaintClone
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public EffectRecipe EffectStack { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public VectorInkLayerData VectorInk { get; init; }
+
         internal bool HasLayerEffects => EffectStack?.HasEnabledSteps ?? (LayerEffect != null);
 
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

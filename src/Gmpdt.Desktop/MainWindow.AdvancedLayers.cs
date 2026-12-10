@@ -301,10 +301,10 @@ namespace PaintClone
             layer = document?.Active;
             if (layer == null) return;
 
-            if (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null)
+            if (layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null)
             {
                 // The raster is already painted; drop the editable metadata only.
-                layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null };
+                layer.Settings = layer.Settings with { Text = null, Shape = null, ComicPanels = null, VectorInk = null };
                 document.Commit("Rasterize Layer", false);
                 view.Refresh();
                 return;

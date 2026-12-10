@@ -115,7 +115,7 @@ namespace PaintClone
             {
                 var document = tab.Document;
                 var layer = document.Active;
-                if (layer.Ink != null || layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null)
+                if (layer.Ink != null || layer.Settings.Text != null || layer.Settings.Shape != null || layer.Settings.ComicPanels != null || layer.Settings.VectorInk != null)
                 {
                     await Dialogs.Info(this, "Regular raster layer required",
                         "Select a regular raster layer or rasterize a copy of the active layer first.");

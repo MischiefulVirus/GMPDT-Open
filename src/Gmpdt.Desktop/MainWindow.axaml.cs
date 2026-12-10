@@ -134,11 +134,13 @@ namespace PaintClone
             view.PointerWheelChanged += OnViewWheel;
             Closed += (_, _) => brushDwell?.Stop();
             InitializeLayerMasks();
+            view.RenderVectorInkPreview = DrawVectorInkPreview;
             InitializeCompactInkLayers();
             view.PointerCaptureLost += (_, capture) =>
             {
                 if (penStrokePointer != null && capture.Pointer != penStrokePointer ||
                     allLayerErasePointer != null && capture.Pointer != allLayerErasePointer) return;
+                CancelVectorInk(capture.Pointer);
                 CancelAreaPainting(capture.Pointer);
                 ReleaseTextPointerCapture();
                 if (gradient != null) gradient.Pointer = null;
@@ -222,6 +224,7 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
+            CancelVectorInk();
             if (allLayerErase != null) FinishStroke();
             EndMaskStroke(false);
             CancelDrawingGuidePlacement();
@@ -247,6 +250,7 @@ namespace PaintClone
 
         private void OnDocumentChanged()
         {
+            CancelVectorInk();
             EndMaskStroke(false);
             CancelCanvasDraft();
             CancelSelectionGesture();
@@ -295,6 +299,8 @@ namespace PaintClone
             SyncLayerMaskMenu();
             this.FindControl<TextBlock>("StatusLeft").Text = doc == null ? "" : ToolNames[(int)tool] +
                 (EditingLayerMask ? " · Editing mask (black hides, white reveals)" : "");
+            SyncVectorInkControls();
+            this.FindControl<TextBlock>("StatusLeft").Text += VectorInkStatus();
             var selection = doc?.HasSel == true ? doc.SelBounds() : default;
             this.FindControl<TextBlock>("StatusSelection").Text = doc?.HasSel == true ? $"Selection: {selection.Width} × {selection.Height}" : "";
             this.FindControl<TextBlock>("StatusSize").Text = doc == null ? "" : $"{doc.W} × {doc.H}";
@@ -340,6 +346,7 @@ namespace PaintClone
         {
             if (tool != ToolValues[index])
             {
+                CancelVectorInk();
                 if (allLayerErase != null) FinishStroke();
                 CancelAreaPainting();
                 FinishRetouch();
@@ -364,7 +371,7 @@ namespace PaintClone
             view.CloneSource = tool == PaintTool.CloneStamp ? CloneStampSource : null;
             view.Cursor = tool == PaintTool.Text ? new Cursor(StandardCursorType.Ibeam) : null;
             this.FindControl<ToggleButton>("BrushSmoothing").IsVisible = tool == PaintTool.Brush;
-            this.FindControl<CheckBox>("EraseAllLayers").IsVisible = tool == PaintTool.Eraser;
+            SyncVectorInkControls();
             this.FindControl<StackPanel>("GradientOptions").IsVisible = tool == PaintTool.Gradient;
             this.FindControl<StackPanel>("LineOptions").IsVisible = IsShapeTool;
             this.FindControl<ComboBox>("LineMode").IsVisible = tool == PaintTool.Line;
@@ -480,7 +487,7 @@ namespace PaintClone
         // ------------------------------------------------------------ pointer input
         private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (doc == null || penStrokePointer != null || allLayerErasePointer != null) return;
+            if (doc == null || penStrokePointer != null || allLayerErasePointer != null || vectorInkDraft != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
@@ -535,6 +542,7 @@ namespace PaintClone
                 BeginShape(e, at, rightEdit);
                 return;
             }
+            if (BeginVectorInk(e, at)) return;
             switch (tool)
             {
                 case PaintTool.Gradient:
@@ -632,7 +640,7 @@ namespace PaintClone
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
             if (doc == null) return;
-            if (MoveTextPointer(e) || MoveAreaPainting(e) || MoveRetouch(e, view.ToImageUnclamped(point)) || MoveRecolor(e, view.ToImageUnclamped(point)))
+            if (MoveVectorInk(e.Pointer, point) || MoveTextPointer(e) || MoveAreaPainting(e) || MoveRetouch(e, view.ToImageUnclamped(point)) || MoveRecolor(e, view.ToImageUnclamped(point)))
             {
                 e.Handled = true;
                 return;
@@ -714,6 +722,7 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (FinishVectorInk(e)) { e.Handled = true; return; }
             var strokePointer = penStrokePointer ?? allLayerErasePointer;
             if (strokePointer != null &&
                 (e.Pointer != strokePointer || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased))
@@ -1820,6 +1829,10 @@ namespace PaintClone
                 case Key.O: SelectTool((int)ShapeTools[(Array.IndexOf(ShapeTools, tool) + 1) % ShapeTools.Length]); e.Handled = true; break;
                 case Key.Space: spaceDown = true; e.Handled = true; break;
                 case Key.Enter when HasCanvasDraft: FinishCanvasDraft(); e.Handled = true; break;
+                case Key.Escape when vectorInkDraft != null: CancelVectorInk(); e.Handled = true; break;
+                case Key.Escape when InkWidthPicker:
+                    this.FindControl<ToggleButton>("VectorInkWidthPicker").IsChecked = false;
+                    UpdateStatus(); e.Handled = true; break;
                 case Key.Escape when HasCanvasDraft: CancelCanvasDraft(); e.Handled = true; break;
                 case Key.Escape when areaPainting != null: CancelAreaPainting(); e.Handled = true; break;
                 case Key.Escape: Deselect(); e.Handled = true; break;

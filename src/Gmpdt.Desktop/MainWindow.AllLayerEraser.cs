@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             selection = document.Mask;
             targets = document.Layers.Where(layer => layer.Visible && !layer.Settings.AlphaLock && !layer.HasClippedCoverage &&
                     layer.Settings.Adjustment == null && layer.Settings.Text == null && layer.Settings.Shape == null &&
-                    layer.Settings.ComicPanels == null)
+                    layer.Settings.ComicPanels == null && layer.Settings.VectorInk == null)
                 .Select(layer => new Target(layer)).ToArray();
         }
 
