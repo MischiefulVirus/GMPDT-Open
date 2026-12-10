@@ -6,12 +6,12 @@ namespace PaintClone;
 
 internal static partial class BatchRecipeAdapter
 {
-    static partial void Register(ref Func<Stream, Func<int[], int, int, int[]>> open)
+    static partial void Register(ref Func<Stream, BatchRecipeRenderer> open)
     {
         open = stream =>
         {
             var recipe = EffectRecipe.Read(stream);
-            return (pixels, width, height) => recipe.Render(pixels, width, height);
+            return recipe.RenderBackground;
         };
     }
 }

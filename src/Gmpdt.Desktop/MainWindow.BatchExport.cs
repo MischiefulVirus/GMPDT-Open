@@ -44,14 +44,14 @@ public sealed partial class MainWindow
 // The batch service doesn't parse recipes or need another copy of the effect registry.
 internal static partial class BatchRecipeAdapter
 {
-    internal static readonly Func<Stream, Func<int[], int, int, int[]>> OpenRecipe;
+    internal static readonly Func<Stream, BatchRecipeRenderer> OpenRecipe;
     static BatchRecipeAdapter()
     {
-        Func<Stream, Func<int[], int, int, int[]>> open = null;
+        Func<Stream, BatchRecipeRenderer> open = null;
         Register(ref open);
         OpenRecipe = open;
     }
-    static partial void Register(ref Func<Stream, Func<int[], int, int, int[]>> open);
+    static partial void Register(ref Func<Stream, BatchRecipeRenderer> open);
 }
 
 internal sealed class BatchExportWindow : Window
@@ -75,7 +75,7 @@ internal sealed class BatchExportWindow : Window
     private readonly Button cancel = new() { Content = "Cancel", IsEnabled = false };
     private readonly StackPanel options = new() { Spacing = 6 };
     private BatchExportPlan plan;
-    private Func<int[], int, int, int[]> effect;
+    private BatchRecipeRenderer effect;
     private CancellationTokenSource operation;
     private bool closed;
     private Bitmap image;
@@ -301,7 +301,7 @@ internal sealed class BatchExportWindow : Window
                 var layout = variants
                     ? BatchExport.PlanVariants(templatePath, csvPath, outputPath, batch, work.Token)
                     : BatchExport.PlanFolder(sourcePath, outputPath, batch, work.Token);
-                Func<int[], int, int, int[]> render = null;
+                BatchRecipeRenderer render = null;
                 if (!string.IsNullOrWhiteSpace(recipePath))
                 {
                     using var file = File.OpenRead(recipePath);

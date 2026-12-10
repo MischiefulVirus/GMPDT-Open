@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 namespace PaintClone;
 
@@ -59,21 +60,39 @@ internal sealed record EffectRecipe(int Version, string Name, ImmutableArray<Lay
         Steps.All(step => step != null && step.IsValid());
 
     // Callers outside composition retain their input array. Compose passes a newly read layer buffer.
-    internal int[] Render(int[] source, int width, int height, bool copySource = true)
+    internal int[] Render(int[] source, int width, int height, bool copySource = true) =>
+        RenderCore(source, width, height, copySource, background: false, CancellationToken.None);
+
+    // Call only from an existing background worker. The thread-local compute
+    // scope must never cross an await or affect live layer composition.
+    internal int[] RenderBackground(int[] source, int width, int height, CancellationToken cancellation)
     {
+        using var compute = EffectComputeContext.BeginBackgroundEffect();
+        return RenderCore(source, width, height, copySource: true, background: true, cancellation);
+    }
+
+    private int[] RenderCore(int[] source, int width, int height, bool copySource, bool background,
+        CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         if (source == null || width <= 0 || height <= 0 || (long)width * height != source.Length)
             throw new ArgumentException("Effect recipe pixels do not match the image dimensions.");
         if (!IsValid()) throw new InvalidDataException("Invalid effect stack.");
         var result = copySource ? (int[])source.Clone() : source;
         foreach (var step in Steps)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (!step.Enabled) continue;
             var effect = step.Resolve();
             var values = step.Values.ToArray();
-            result = effect.RunSeeded != null
-                ? effect.RunSeeded(result, width, height, values, step.Seed)
-                : Fx.RenderLiveEffect(effect, result, width, height, values) ?? result;
+            if (effect.RunSeeded != null)
+                result = effect.RunSeeded(result, width, height, values, step.Seed);
+            else if (background)
+                result = Fx.RenderEffect(effect, result, width, height, values, null, cancellation) ?? result;
+            else
+                result = Fx.RenderLiveEffect(effect, result, width, height, values) ?? result;
         }
+        cancellation.ThrowIfCancellationRequested();
         return result;
     }
 

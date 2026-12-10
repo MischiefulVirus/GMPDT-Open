@@ -14,6 +14,8 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace PaintClone;
 
+internal delegate int[] BatchRecipeRenderer(int[] pixels, int width, int height, CancellationToken cancellation);
+
 internal enum BatchFit { Fit, Fill }
 
 internal sealed record BatchExportOptions(int Size, BatchFit Fit, bool Png, bool WebP)
@@ -156,7 +158,7 @@ internal static class BatchExport
         return result;
     }
 
-    internal static BatchExportResult Run(BatchExportPlan plan, Func<int[], int, int, int[]> effect,
+    internal static BatchExportResult Run(BatchExportPlan plan, BatchRecipeRenderer effect,
         Action<BatchExportProgress> progress, CancellationToken token)
     {
         int saved = 0, failed = 0, completed = 0;
@@ -199,7 +201,7 @@ internal static class BatchExport
     internal static bool Reportable(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or
         ArgumentException or InvalidOperationException or NotSupportedException or FormatException or MalformedLineException;
 
-    internal static byte[] Sample(BatchExportPlan plan, Func<int[], int, int, int[]> effect, CancellationToken token)
+    internal static byte[] Sample(BatchExportPlan plan, BatchRecipeRenderer effect, CancellationToken token)
     {
         using var image = Render(plan.Items[0], plan.Options, effect, token);
         using var preview = Square(image, Math.Min(plan.Options.Size, 320), BatchFit.Fit);
@@ -209,7 +211,7 @@ internal static class BatchExport
     }
 
     private static Bitmap Render(BatchExportItem item, BatchExportOptions options,
-        Func<int[], int, int, int[]> effect, CancellationToken token)
+        BatchRecipeRenderer effect, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         CheckInput(item.Source, MaxImageBytes);
@@ -220,7 +222,7 @@ internal static class BatchExport
         {
             if (effect != null)
             {
-                var pixels = effect(Px.Get(square), square.Width, square.Height);
+                var pixels = effect(Px.Get(square), square.Width, square.Height, token);
                 if (pixels == null || pixels.Length != square.Width * square.Height)
                     throw new InvalidOperationException("The recipe did not return a complete image.");
                 Px.Set(square, pixels);

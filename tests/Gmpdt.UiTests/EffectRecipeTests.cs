@@ -43,6 +43,30 @@ public sealed class EffectRecipeTests
         Assert.Equal(input, bypass.Render(input, width, height));
     }
 
+    [Fact]
+    public async Task BackgroundRecipesMatchCpuAndHonorCancellation()
+    {
+        const int side = 256;
+        var input = Pixels(side, side);
+        var original = (int[])input.Clone();
+        var recipe = new EffectRecipe(EffectRecipe.CurrentVersion, "Surface recipe",
+            [new("Surface Blur", [7, 20], true, 0)]);
+        var expected = recipe.Render(input, side, side);
+        var actual = await Task.Run(() =>
+        {
+            var result = recipe.RenderBackground(input, side, side, TestContext.Current.CancellationToken);
+            Assert.False(EffectComputeContext.IsBackgroundEffect);
+            return result;
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, actual);
+        Assert.Equal(original, input);
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => recipe.RenderBackground(input, side, side, canceled.Token));
+        Assert.False(EffectComputeContext.IsBackgroundEffect);
+    }
+
     [Theory]
     [InlineData("""{"version":2,"name":"Bad","steps":[{"effect":"Film Grain","values":[20,30],"enabled":true,"seed":42}]}""")]
     [InlineData("""{"version":1,"name":"Bad","steps":[{"effect":"Unknown effect","values":[],"enabled":false,"seed":42}]}""")]

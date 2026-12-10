@@ -148,7 +148,7 @@ public sealed class BatchExportTests
         Input(temp);
         var plan = BatchExport.PlanFolder(temp.Inputs, temp.Outputs, Both, TestContext.Current.CancellationToken);
         int calls = 0;
-        var result = BatchExport.Run(plan, (pixels, width, height) =>
+        var result = BatchExport.Run(plan, (pixels, width, height, _) =>
         {
             calls++;
             Assert.Equal(64, width);

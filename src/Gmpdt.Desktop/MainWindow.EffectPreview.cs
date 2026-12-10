@@ -12,6 +12,9 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private static readonly TimeSpan EffectPreviewDebounce = TimeSpan.FromMilliseconds(33);
+        // Some CPU effects cannot stop mid-pass. Keep one preview worker per editor even
+        // if a user cancels a dialog and immediately opens another.
+        private readonly SemaphoreSlim effectPreviewRenderSlot = new(1, 1);
 
         // WinForms keeps the last effect that actually committed, together with the exact
         // values that produced the accepted pixels. Quick/default/parameterless runs retain
@@ -234,8 +237,14 @@ namespace PaintClone
                 var cancellation = new CancellationTokenSource();
                 activePreview = cancellation;
                 int requested = version;
+                bool holdsSlot = false;
                 try
                 {
+                    // Cancelled waiters leave immediately. Only the newest version can
+                    // capture values and start after a non-cooperative render drains.
+                    await effectPreviewRenderSlot.WaitAsync(cancellation.Token);
+                    holdsSlot = true;
+                    if (closed || requested != version || cancellation.IsCancellationRequested) return;
                     if (!StillValid()) throw new InvalidOperationException("The document changed while the preview was running.");
                     var values = dialog.ReadValues();
                     // Capture authored formulas once on the UI thread. The worker
@@ -275,6 +284,7 @@ namespace PaintClone
                 }
                 finally
                 {
+                    if (holdsSlot) effectPreviewRenderSlot.Release();
                     if (ReferenceEquals(activePreview, cancellation)) activePreview = null;
                     cancellation.Dispose();
                 }
@@ -282,20 +292,28 @@ namespace PaintClone
 
             async void SchedulePreview()
             {
-                int requested = ++version;
+                bool hadCurrentPreview = renderedVersion == version;
+                version++;
                 apply.IsEnabled = false;
                 wipe.IsEnabled = false;
-                view.ClearEditFrame();
-                status.Text = "Rendering preview…";
+                if (hadCurrentPreview)
+                {
+                    view.ClearEditFrame();
+                    rendered = null;
+                    renderedValues = null;
+                    renderedEffect = null;
+                }
+                if (status.Text != "Rendering preview…") status.Text = "Rendering preview…";
                 activePreview?.Cancel();
-                debounce?.Cancel();
+                // Coalesce a burst without restarting the clock on every pointer event.
+                if (debounce != null) return;
                 using var delay = new CancellationTokenSource();
                 debounce = delay;
                 try
                 {
                     await Task.Delay(EffectPreviewDebounce, delay.Token);
-                    if (!closed && requested == version)
-                        await PreviewLatest();
+                    if (ReferenceEquals(debounce, delay)) debounce = null;
+                    if (!closed) await PreviewLatest();
                 }
                 catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
                 finally
@@ -391,8 +409,10 @@ namespace PaintClone
         {
             // Hand every render a private copy so the captured source stays immutable even
             // if an effect writes into its input buffer.
+            cancellation.ThrowIfCancellationRequested();
             using var backgroundEffect = EffectComputeContext.BeginBackgroundEffect();
             var result = Fx.RenderEffect(effect, (int[])source.Clone(), width, height, values, mask, cancellation);
+            cancellation.ThrowIfCancellationRequested();
             if (result == null || result.Length != source.Length)
                 throw new InvalidOperationException("The effect did not produce a full-size image.");
             if (alphaLock)

@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -275,6 +278,180 @@ public class EffectPreviewTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(history, document.HI);
         Assert.True(baseline.SequenceEqual(Px.Get(document.Active.Bmp)));
+    }
+
+    [AvaloniaFact]
+    public void Slow_Effect_Coalesces_Slider_Changes_Without_Previewing_Or_Applying_Stale_Pixels()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var view = session.View;
+        var document = view.Document;
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var latestGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new ConcurrentQueue<int>();
+        int active = 0, overlapped = 0;
+        const int first = 10, latest = 67;
+        var effect = GatedTestEffect(value =>
+        {
+            if (Interlocked.Increment(ref active) != 1) Interlocked.Exchange(ref overlapped, 1);
+            calls.Enqueue(value);
+            try
+            {
+                if (value == first) WaitForTestGate(firstGate);
+                if (value == latest) WaitForTestGate(latestGate);
+            }
+            finally { Interlocked.Decrement(ref active); }
+        });
+
+        int history = document.HI;
+        var baseline = Px.Get(document.Active.Bmp);
+        int baselinePixel = CapturePixel(window, view, 400, 300);
+        var completion = StartInjectedEffect(window, effect);
+        try
+        {
+            var dialog = GetInjectedEffectDialog(window, effect);
+            var apply = DialogButton(dialog, "Apply");
+            var amount = dialog.GetVisualDescendants().OfType<Slider>().Single(slider => slider.Name != "EffectComparisonWipe");
+            PumpUntil(window, () => calls.TryPeek(out _));
+
+            // Give each change time to reach the dispatcher and age past a normal debounce;
+            // a slow, non-cooperative render must not start additional workers meanwhile.
+            amount.Value = 22;
+            PumpDispatcherFor(100);
+            amount.Value = 38;
+            PumpDispatcherFor(100);
+            amount.Value = latest;
+            PumpDispatcherFor(100);
+            Assert.Equal(new[] { first }, calls.ToArray());
+            Assert.False(apply.IsEnabled);
+
+            firstGate.TrySetResult();
+            PumpUntil(window, () => calls.Contains(latest));
+            Assert.False(apply.IsEnabled);
+            Assert.Equal(baselinePixel, CapturePixel(window, view, 400, 300));
+            Assert.Equal(history, document.HI);
+            Assert.False(document.Dirty);
+            Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+
+            latestGate.TrySetResult();
+            PumpUntil(window, () => apply.IsEnabled && PreviewStatus(dialog).Text == "Preview ready");
+            Assert.Equal(FakeEffectPixel(latest), CapturePixel(window, view, 400, 300));
+            Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+            Assert.Equal(0, Volatile.Read(ref overlapped));
+            Assert.Equal(new[] { first, latest }, calls.ToArray());
+
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(window, () => completion.IsCompleted && document.HI == history + 1);
+            completion.GetAwaiter().GetResult();
+            Assert.Equal(effect.Name, document.Hist[document.HI].Name);
+            Assert.Equal(new[] { (double)latest }, window.RepeatableEffectValues);
+            Assert.True(Px.Get(document.Active.Bmp).All(pixel => pixel == FakeEffectPixel(latest)), "Only latest pixels may commit.");
+            Assert.Equal(new[] { first, latest }, calls.ToArray());
+        }
+        finally
+        {
+            firstGate.TrySetResult();
+            latestGate.TrySetResult();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Cancelling_A_Slow_Preview_Leaves_Queued_Slider_Values_Unrendered()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var view = session.View;
+        var document = view.Document;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new ConcurrentQueue<int>();
+        var effect = GatedTestEffect(value =>
+        {
+            calls.Enqueue(value);
+            if (value == 10)
+            {
+                WaitForTestGate(gate);
+                returned.TrySetResult();
+            }
+        });
+
+        int history = document.HI;
+        var baseline = Px.Get(document.Active.Bmp);
+        int baselinePixel = CapturePixel(window, view, 400, 300);
+        var completion = StartInjectedEffect(window, effect);
+        try
+        {
+            var dialog = GetInjectedEffectDialog(window, effect);
+            var amount = dialog.GetVisualDescendants().OfType<Slider>().Single(slider => slider.Name != "EffectComparisonWipe");
+            PumpUntil(window, () => calls.TryPeek(out _));
+            amount.Value = 89;
+            PumpDispatcherFor(100);
+            DialogButton(dialog, "Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            // The modal closes even though the effect deliberately ignores cancellation.
+            PumpUntil(window, () => !window.OwnedWindows.Contains(dialog));
+            Assert.False(returned.Task.IsCompleted);
+            gate.TrySetResult();
+            PumpUntil(window, () => completion.IsCompleted && returned.Task.IsCompleted);
+            completion.GetAwaiter().GetResult();
+            PumpDispatcherFor(100);
+            Assert.Equal(new[] { 10 }, calls.ToArray());
+            Assert.Equal(history, document.HI);
+            Assert.False(document.Dirty);
+            Assert.Equal(baseline, Px.Get(document.Active.Bmp));
+            Assert.Equal(baselinePixel, CapturePixel(window, view, 400, 300));
+        }
+        finally { gate.TrySetResult(); }
+    }
+
+    private static Effect GatedTestEffect(Action<int> onRun) => new()
+    {
+        Name = "Gated Test Effect",
+        Ps = new[] { new Param { Name = "Amount", Min = 0, Max = 100, Def = 10 } },
+        Run = (pixels, _, _, values) =>
+        {
+            int value = (int)values[0];
+            onRun(value);
+            Array.Fill(pixels, FakeEffectPixel(value));
+            return pixels;
+        },
+    };
+
+    private static int FakeEffectPixel(int value) => unchecked((int)0xff003000) | value;
+
+    private static void WaitForTestGate(TaskCompletionSource gate)
+    {
+        if (!gate.Task.Wait(TimeSpan.FromSeconds(15)))
+            throw new TimeoutException("The effect test gate was not released.");
+    }
+
+    private static Task StartInjectedEffect(MainWindow window, Effect effect)
+    {
+        // Exercise the same command as the effect menu without mutating its shared registry.
+        var command = typeof(MainWindow).GetMethod("ApplyEffect", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(command);
+        return Assert.IsAssignableFrom<Task>(command.Invoke(window, new object[] { effect }));
+    }
+
+    private static Window GetInjectedEffectDialog(MainWindow window, Effect effect)
+    {
+        PumpUntil(window, () => window.OwnedWindows.Any(candidate => candidate.Title == effect.Name));
+        var dialog = Assert.Single(window.OwnedWindows, candidate => candidate.Title == effect.Name);
+        dialog.CaptureRenderedFrame().Dispose();
+        Dispatcher.UIThread.RunJobs();
+        return dialog;
+    }
+
+    private static void PumpDispatcherFor(int milliseconds)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < milliseconds)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void FillHorizontalGradient(Document document)

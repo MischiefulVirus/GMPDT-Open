@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -538,20 +537,34 @@ namespace PaintClone
             return Document.Compose(new[] { layer }, document.W, document.H);
         }
 
-        private static void CopyToSurface(WriteableBitmap target, SD.Bitmap source)
+        internal static unsafe void CopyToSurface(WriteableBitmap target, SD.Bitmap source)
         {
-            var pixels = Px.Get(source);
-            using var frame = target.Lock();
-            int rowBytes = source.Width * 4;
-            if (frame.RowBytes == rowBytes)
+            // Both surfaces carry straight BGRA bytes. A raw copy avoids an intermediate
+            // int array without premultiplying or losing RGB in fully transparent pixels.
+            var area = new SD.Rectangle(0, 0, source.Width, source.Height);
+            int rowBytes = checked(area.Width * sizeof(int));
+            var pixels = source.LockBits(area, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
+            try
             {
-                Marshal.Copy(pixels, 0, frame.Address, pixels.Length);
+                using var frame = target.Lock();
+                if (frame.Size.Width != area.Width || frame.Size.Height != area.Height ||
+                    pixels.Width != area.Width || pixels.Height != area.Height ||
+                    pixels.Scan0 == IntPtr.Zero || frame.Address == IntPtr.Zero ||
+                    Math.Abs((long)pixels.Stride) < rowBytes || frame.RowBytes < rowBytes)
+                    throw new InvalidOperationException("Invalid canvas bitmap layout.");
+
+                if (pixels.Stride == rowBytes && frame.RowBytes == rowBytes)
+                {
+                    long bytes = (long)rowBytes * area.Height;
+                    Buffer.MemoryCopy((void*)pixels.Scan0, (void*)frame.Address, bytes, bytes);
+                    return;
+                }
+
+                for (int y = 0; y < area.Height; y++)
+                    Buffer.MemoryCopy((byte*)pixels.Scan0 + (long)y * pixels.Stride,
+                        (byte*)frame.Address + (long)y * frame.RowBytes, rowBytes, rowBytes);
             }
-            else
-            {
-                for (int y = 0; y < source.Height; y++)
-                    Marshal.Copy(pixels, y * source.Width, IntPtr.Add(frame.Address, y * frame.RowBytes), source.Width);
-            }
+            finally { source.UnlockBits(pixels); }
         }
 
         public void DisposeSurface()

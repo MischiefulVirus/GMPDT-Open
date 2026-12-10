@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         bool accepted = false, busy = false, opened = false, closed = false, rendering = false;
         int previewRevision = 0;
+        CancellationTokenSource previewCancellation = null;
         int[] previewSource = null;
         EffectRecipe parameterPreview = null;
         var originalEntries = entries.ToArray();
@@ -101,6 +103,7 @@ public sealed partial class MainWindow
         async void QueuePreview()
         {
             previewRevision++;
+            previewCancellation?.Cancel();
             if (!opened || closed) return;
             if (preview.IsChecked != true || (long)document.W * document.H > 4_194_304)
             {
@@ -125,7 +128,16 @@ public sealed partial class MainWindow
                     var source = previewSource;
                     var width = document.W;
                     var height = document.H;
-                    var pixels = await Task.Run(() => recipe.Steps.IsEmpty ? source : recipe.Render(source, width, height));
+                    using var work = new CancellationTokenSource();
+                    previewCancellation = work;
+                    int[] pixels;
+                    try
+                    {
+                        pixels = await Task.Run(() => recipe.Steps.IsEmpty ? source :
+                            recipe.RenderBackground(source, width, height, work.Token), work.Token);
+                    }
+                    catch (OperationCanceledException) when (work.IsCancellationRequested) { continue; }
+                    finally { previewCancellation = null; }
                     if (closed || preview.IsChecked != true) return;
                     if (revision != previewRevision) continue;
                     if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot)) return;
@@ -327,7 +339,7 @@ public sealed partial class MainWindow
         window.Content = layout;
         Refresh(0);
         try { await window.ShowDialog(this); }
-        finally { closed = true; view.ClearEditFrame(); }
+        finally { closed = true; previewCancellation?.Cancel(); view.ClearEditFrame(); }
         if (!accepted || (entries.SequenceEqual(originalEntries) && (entries.Count == 0 || CurrentRecipe().Name == originalName)) ||
             !EffectTargetIsCurrent(tab, document, layer, layerIndex, document.W, document.H, snapshot)) return;
 
