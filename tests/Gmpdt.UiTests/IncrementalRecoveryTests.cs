@@ -114,6 +114,54 @@ public sealed class IncrementalRecoveryTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void ADirectoryAtTheRecoveryPathDoesNotDiscardTheSidecar()
+    {
+        var directory = Directory.CreateTempSubdirectory("gmpdt-recovery-delta-");
+        try
+        {
+            var store = new RecoveryStore(directory.FullName);
+            string name = RecoveryStore.NewFileName("Directory");
+            string path = Path.Combine(directory.FullName, name);
+            Directory.CreateDirectory(path);
+            File.WriteAllText(path + ".delta", "keep");
+            Assert.Throws<IOException>(() => store.Delete(name));
+            Assert.True(Directory.Exists(path));
+            Assert.Equal("keep", File.ReadAllText(path + ".delta"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void WindowsDeleteSharingFailureKeepsTheLatestRecoverableEdit()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsWindows(), "Windows-only file deletion sharing semantics.");
+        var directory = Directory.CreateTempSubdirectory("gmpdt-recovery-delta-");
+        try
+        {
+            var store = new RecoveryStore(directory.FullName);
+            string name = RecoveryStore.NewFileName("Locked base");
+            string path = Path.Combine(directory.FullName, name);
+            using var doc = Fixture();
+            var state = Save(store, doc, name);
+            doc.Active.Bmp.SetPixel(7, 19, SD.Color.Blue);
+            doc.Touch();
+            doc.Commit("One-layer painting");
+            Assert.Same(state, Save(store, doc, name, state));
+
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.ThrowsAny<IOException>(() => store.Delete(name));
+
+            using (var restored = store.Restore(name))
+                Assert.Equal(SD.Color.Blue.ToArgb(), restored.Active.Bmp.GetPixel(7, 19).ToArgb());
+
+            store.Delete(name);
+            Assert.Empty(store.List());
+            Assert.False(File.Exists(path + ".delta"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static Document Fixture()
     {
         var document = new Document(256, 256, false) { Name = "Base art" };

@@ -144,14 +144,27 @@ internal sealed partial class RecoveryStore
     {
         string path = Resolve(fileName);
         using var guard = Lock();
-        if (File.Exists(path + DeltaSuffix))
-        {
-            CheckOrdinaryFile(path + DeltaSuffix);
-            File.Delete(path + DeltaSuffix);
-        }
-        if (!File.Exists(path)) return;
-        CheckOrdinaryFile(path);
+        string delta = path + DeltaSuffix;
+        CheckDeletableRecoveryPath(path);
+        CheckDeletableRecoveryPath(delta);
+
+        // Removing the base is the commit point. If it fails (for example,
+        // Windows denies deletion while another process is reading), the
+        // sidecar must still be there to restore the latest checkpoint.
         File.Delete(path);
+        // A sidecar without a base cannot be restored. If it is temporarily
+        // in use, normal recovery pruning can retry the cleanup later.
+        TryDeleteOrdinary(delta);
+    }
+
+    private static void CheckDeletableRecoveryPath(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("GMPDT only deletes ordinary recovery files.");
+        }
+        catch (FileNotFoundException) { }
     }
 
     private static void ValidateBudget(int width, int height, int layerCount)
