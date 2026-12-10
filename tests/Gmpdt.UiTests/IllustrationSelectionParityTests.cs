@@ -10,6 +10,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PaintClone;
@@ -219,6 +220,100 @@ public class IllustrationSelectionParityTests
         Assert.Same(originalMask, document.Mask);
         Assert.Equal(0, (int)document.Mask![130 * document.W + 95]);
         Assert.False(document.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void Feather_Selection_Menu_Affects_Fill_And_Has_Its_Own_Undo()
+    {
+        using var s = new Session();
+        var document = s.Document;
+        var blank = new int[document.W * document.H];
+        Px.Set(document.Active.Bmp, blank);
+        document.Commit("Blank Fixture", preserveLayerAlpha: false);
+        SeedMask(document, 100, 100, 160, 160);
+        var originalMask = document.Mask;
+        int originalHistory = document.HI;
+        var command = Assert.Single(s.Window.GetLogicalDescendants().OfType<MenuItem>(),
+            item => Equals(item.Header, "Feather Selection…"));
+
+        command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var canceled = OpenDialog(s.Window, "Feather Selection");
+        var radius = canceled.GetVisualDescendants().OfType<NumericUpDown>().Single();
+        Assert.Equal(5m, radius.Value);
+        Assert.Equal(127m, radius.Maximum);
+        Click(canceled, "Cancel");
+        PumpUntil(s.Window, () => !s.Window.OwnedWindows.Contains(canceled));
+        Assert.Same(originalMask, document.Mask);
+        Assert.Equal(originalHistory, document.HI);
+
+        command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var dialog = OpenDialog(s.Window, "Feather Selection");
+        dialog.GetVisualDescendants().OfType<NumericUpDown>().Single().Value = 2;
+        Click(dialog, "OK");
+        PumpUntil(s.Window, () => document.HI == originalHistory + 1);
+        Assert.Equal("Feather Selection", document.Hist[document.HI].Name);
+        Assert.False(document.Dirty);
+        Assert.Equal(blank, Px.Get(document.Active.Bmp));
+
+        var softenedMask = document.Mask;
+        Assert.Equal(new byte[] { 0, 51, 102, 153, 204, 255 },
+            softenedMask.AsSpan(130 * document.W + 97, 6).ToArray());
+        s.View.Focus();
+        s.Window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Fill Selection", document.Hist[document.HI].Name);
+        Assert.Equal(51, document.Active.Bmp.GetPixel(98, 130).A);
+        Assert.Equal(153, document.Active.Bmp.GetPixel(100, 130).A);
+        Assert.Equal(255, document.Active.Bmp.GetPixel(130, 130).A);
+        Assert.Equal(0, document.Active.Bmp.GetPixel(97, 130).A);
+
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(softenedMask, document.Mask);
+        Assert.Equal(blank, Px.Get(document.Active.Bmp));
+        s.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(originalMask, document.Mask);
+        Assert.False(document.Dirty);
+        s.Window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(softenedMask, document.Mask);
+    }
+
+    [Theory]
+    [InlineData(6, 9, 2, 0, 1)]
+    [InlineData(7, 7, 3, 3, 3)]
+    [InlineData(1, 7, 5, 0, 1)]
+    [InlineData(7, 1, 8, 1, 0)]
+    public void Feather_Uses_Exact_Coverage_And_Extends_The_Canvas_Edges(
+        int width, int height, int radius, int inkX, int inkY)
+    {
+        var source = new byte[width * height];
+        source[inkY * width + inkX] = 201;
+        var before = (byte[])source.Clone();
+        var expected = new byte[source.Length];
+        int diameter = radius * 2 + 1, area = diameter * diameter;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int sum = 0;
+                for (int dy = -radius; dy <= radius; dy++)
+                    for (int dx = -radius; dx <= radius; dx++)
+                        sum += source[Math.Clamp(y + dy, 0, height - 1) * width + Math.Clamp(x + dx, 0, width - 1)];
+                expected[y * width + x] = (byte)((sum + area / 2) / area);
+            }
+        Assert.Equal(expected, SelectionMask.Feather(source, width, height, radius));
+        Assert.Equal(before, source);
+    }
+
+    [Fact]
+    public void Feather_Keeps_Uniform_And_Sub_Quantization_Masks()
+    {
+        byte[] solid = Enumerable.Repeat((byte)255, 25).ToArray();
+        Assert.Same(solid, SelectionMask.Feather(solid, 5, 5, 4));
+        var tiny = new byte[25];
+        tiny[12] = 255;
+        Assert.Same(tiny, SelectionMask.Feather(tiny, 5, 5, SelectionMask.MaxFeatherRadius));
     }
 
     // ------------------------------------------------------------ 4. enclosed vs exterior

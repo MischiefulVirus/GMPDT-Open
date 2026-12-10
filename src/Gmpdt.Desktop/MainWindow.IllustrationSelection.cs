@@ -15,10 +15,7 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         // ------------------------------------------------- illustration selection
-        // Menus are wired by the root: OnSelectColorRange, OnExpandSelection,
-        // OnContractSelection, OnFillEnclosedAreas, OnEraseEnclosedAreas. These mirror
-        // MainForm.IllustrationSelection / PaintingTools.cs:268-363 and, like the Windows
-        // dialogs, never preview pixels on the canvas while a dialog is open.
+        private bool featherSelectionPending;
 
         internal async void OnSelectColorRange(object sender, RoutedEventArgs e)
         {
@@ -60,6 +57,45 @@ namespace PaintClone
         internal async void OnExpandSelection(object sender, RoutedEventArgs e) => await ResizeSelection(true);
 
         internal async void OnContractSelection(object sender, RoutedEventArgs e) => await ResizeSelection(false);
+
+        internal async void OnFeatherSelection(object sender, RoutedEventArgs e)
+        {
+            const string title = "Feather Selection";
+            var tab = activeTab;
+            var document = tab?.Document;
+            if (document?.Mask == null || featherSelectionPending) return;
+
+            featherSelectionPending = true;
+            try
+            {
+                if (await ShowPixelRadiusDialog(title, SelectionMask.MaxFeatherRadius) is not { } radius ||
+                    !StillOnDocument(tab, document)) return;
+
+                EndInteractions();
+                FinishCanvasDraft();
+                var source = document.Mask;
+                if (source == null) return;
+
+                int width = document.W, height = document.H, history = document.HI;
+                byte[] mask;
+                try { mask = await Task.Run(() => SelectionMask.Feather(source, width, height, radius)); }
+                catch (OutOfMemoryException)
+                {
+                    if (StillOnDocument(tab, document))
+                        await Dialogs.Info(this, title, "There is not enough memory to feather this selection.");
+                    return;
+                }
+                if (!StillOnDocument(tab, document) || !ReferenceEquals(document.Mask, source) ||
+                    document.HI != history || painting || selecting || HasCanvasDraft || ReferenceEquals(mask, source))
+                    return;
+
+                document.SetSelection(mask, SelMode.Replace);
+                document.Commit(title, pixels: false, selectionOnly: true);
+                view.Refresh();
+                UpdateStatus();
+            }
+            finally { featherSelectionPending = false; }
+        }
 
         private async Task ResizeSelection(bool expand)
         {
@@ -221,14 +257,14 @@ namespace PaintClone
             return ((int)Math.Clamp(Math.Round(tolerance.Value ?? 32), 0, 255), compareAlpha.IsChecked == true);
         }
 
-        private async Task<int?> ShowPixelRadiusDialog(string title)
+        private async Task<int?> ShowPixelRadiusDialog(string title, int maximum = 400)
         {
             var window = DialogShell(title, 320, 175);
 
             var radius = new NumericUpDown
             {
                 Minimum = 1,
-                Maximum = 400,
+                Maximum = maximum,
                 Increment = 1,
                 Value = 5,
                 FormatString = "0",
@@ -260,7 +296,7 @@ namespace PaintClone
 
             await window.ShowDialog(this);
             if (!accepted) return null;
-            return (int)Math.Clamp(Math.Round(radius.Value ?? 5), 1, 400);
+            return (int)Math.Clamp(Math.Round(radius.Value ?? 5), 1, maximum);
         }
 
         private static Window DialogShell(string title, double width, double height) => new()
