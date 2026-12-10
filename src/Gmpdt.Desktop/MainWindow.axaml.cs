@@ -1666,7 +1666,8 @@ namespace PaintClone
             {
                 var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
-                    Title = JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
+                    Title = AnimatedSourceProtection.Applies(document) ? "Save a copy (animation frames are not edited here)"
+                        : JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
                     FileTypeChoices = requireOra ? SaveTypes().Take(1).ToArray() : layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
@@ -1727,6 +1728,7 @@ namespace PaintClone
             var picked = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
             {
                 Title = JpegSourceProtection.CameraDetails(document) != null ? "Export a copy (JPEG camera details optional)"
+                    : AnimatedSourceProtection.Applies(document) ? "Export a flattened copy (original animation is kept)"
                     : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 // The selected type may add an extension after this dialog closes. Confirm the
@@ -1747,6 +1749,7 @@ namespace PaintClone
             {
                 LegacySourceProtection.RequireDifferentPath(document, path);
                 JpegSourceProtection.RequireDifferentPath(document, path);
+                AnimatedSourceProtection.RequireDifferentPath(document, path);
                 // Freeze create-only vs. replace before any further dialogs or encoding. If a
                 // new file appears later, the atomic writer must leave it alone.
                 bool overwrite = File.Exists(path);

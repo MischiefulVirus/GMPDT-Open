@@ -608,11 +608,10 @@ internal sealed class CodecPluginRegistry : IDisposable
 
     /// <summary>
     /// Shuts down every running codec worker and releases plugin files.
-    /// Loaded state is cleared, so the registry remains usable (workers
-    /// restart lazily on next use). Used at app shutdown and by tests that
-    /// delete temporary install directories.
+    /// Loaded state is cleared, so the registry remains usable afterwards
+    /// (workers restart lazily on next use). Used by tests that delete
+    /// temporary install directories.
     /// </summary>
-    /// <summary>Shuts down all workers; the registry remains usable afterwards (workers restart lazily).</summary>
     public void Dispose() => ShutdownWorkers();
 
     internal void ShutdownWorkers()
@@ -625,6 +624,7 @@ internal sealed class CodecPluginRegistry : IDisposable
             }
             _plugins.Clear();
             _codecs.Clear();
+            _loadWarnings.Clear();
             _loaded = false;
         }
     }

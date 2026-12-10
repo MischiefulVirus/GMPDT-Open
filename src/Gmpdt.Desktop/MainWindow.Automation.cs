@@ -309,6 +309,7 @@ namespace PaintClone
             }
             RefreshAutomationUi();
             bool exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null);
+            if (AnimatedSourceProtection.Applies(doc)) return new { path, exported, metadataWarning = AnimatedSourceProtection.CopyWarning };
             if (JpegSourceProtection.Applies(doc)) return new { path, exported, metadataWarning = JpegSourceProtection.CopyWarning };
             return new { path, exported };
         }

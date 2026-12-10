@@ -142,10 +142,15 @@ public sealed class LegacyCodecPackExportTests
                 File.WriteAllBytes(other, sentinel);
                 Assert.ThrowsAny<IOException>(() => DocumentIo.Export(doc, image, other, codecs, overwrite: false));
                 Assert.Equal(sentinel, File.ReadAllBytes(other));
-                // Save() consults the Default registry (not this test's temp
-                // registry), so .mtv is unknown there: the standard saver
-                // rejects it and nothing is written either way.
-                Assert.ThrowsAny<Exception>(() => DocumentIo.Save(doc, other));
+                // Save() consults the Default registry, not this test's temp
+                // registry. Either legitimate rejection proves the invariant
+                // (nothing is written): NotSupportedException when the Default
+                // registry knows .mtv as an export-only codec format, or
+                // ArgumentException from the standard saver when it does not.
+                // Any other exception type fails here rather than passing.
+                var saveError = Assert.ThrowsAny<Exception>(() => DocumentIo.Save(doc, other));
+                Assert.True(saveError is NotSupportedException or ArgumentException,
+                    $"Save must reject .mtv by a documented path, not {saveError.GetType().Name}: {saveError.Message}");
                 Assert.Equal(sentinel, File.ReadAllBytes(other));
                 Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, Path.Combine(folder, "mono.bw"), codecs));
                 codecs.StartupDisabled = true;
