@@ -22,7 +22,7 @@ using Xunit;
 
 namespace Gmpdt.UiTests;
 
-public sealed class HighDepthPngTests
+public sealed partial class HighDepthPngTests
 {
     [Theory]
     [InlineData(false)]

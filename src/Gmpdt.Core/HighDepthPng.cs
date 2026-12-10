@@ -85,52 +85,37 @@ internal sealed partial class HighDepthPng
         return Read(input);
     }
 
-    internal static HighDepthPng Read(Stream input)
+    internal static HighDepthPng Read(Stream input) => Read(input, MaxFileBytes);
+
+    // Callers may impose a smaller import budget; none may raise the format's hard limit.
+    internal static HighDepthPng Read(Stream input, int byteLimit)
     {
         ArgumentNullException.ThrowIfNull(input);
-        if (!input.CanRead || !input.CanSeek)
-            throw new ArgumentException("The PNG input must be a readable, seekable stream.", nameof(input));
-        if (input.Length - input.Position > MaxFileBytes)
-            throw new InvalidDataException("This tool only opens PNG files up to 96 MiB.");
-
-        Span<byte> signature = stackalloc byte[8];
-        input.ReadExactly(signature);
-        if (!signature.SequenceEqual(Signature)) throw new InvalidDataException("Choose a valid PNG.");
-
-        int width = 0, height = 0, channels = 0, chunks = 0;
+        if (!input.CanRead) throw new ArgumentException("The PNG input must be readable.", nameof(input));
+        if (byteLimit is < 1 or > MaxFileBytes) throw new ArgumentOutOfRangeException(nameof(byteLimit));
+        var chunks = new PngChunks(input, byteLimit);
+        int width = 0, height = 0, channels = 0;
         byte colorType = 0;
-        bool interlaced = false, sawData = false, finishedData = false, ended = false;
+        bool interlaced = false;
+        PrecisionTileRaster.Editor? pixels = null;
         var metadata = new Dictionary<uint, byte[]>();
-        using var compressed = new MemoryStream();
         var scratch = new byte[64 * 1024];
-        Span<byte> header = stackalloc byte[8], checksum = stackalloc byte[4];
-        while (input.Position < input.Length)
+
+        chunks.Next();
+        while (true)
         {
-            if (++chunks > MaxChunks) throw new InvalidDataException("The PNG has too many chunks.");
-            input.ReadExactly(header);
-            uint rawLength = BinaryPrimitives.ReadUInt32BigEndian(header);
-            var typeBytes = header[4..];
-            uint type = BinaryPrimitives.ReadUInt32BigEndian(typeBytes);
-            if (rawLength > input.Length - input.Position - 4 || rawLength > MaxFileBytes)
-                throw new InvalidDataException("The PNG contains an invalid chunk size.");
-            foreach (byte value in typeBytes)
-                if (!(value is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z'))
-                    throw new InvalidDataException("The PNG contains an invalid chunk type.");
-            int length = (int)rawLength;
+            uint type = chunks.Type;
+            int length = chunks.Remaining;
             if (width == 0 && type != 0x49484452) throw new InvalidDataException("The PNG is missing its header.");
-            if (sawData && type != 0x49444154) finishedData = true;
             if (type is 0x6163544C or 0x6663544C or 0x66644154)
                 throw new InvalidDataException("This tool does not open animated PNGs.");
-
-            uint crc = UpdateCrc(uint.MaxValue, typeBytes);
             switch (type)
             {
                 case 0x49484452: // IHDR
                 {
                     if (width != 0 || length != 13) throw new InvalidDataException("Invalid PNG header.");
                     var data = scratch.AsSpan(0, 13);
-                    input.ReadExactly(data);
-                    crc = UpdateCrc(crc, data);
+                    chunks.ReadPayload(data);
                     width = BinaryPrimitives.ReadInt32BigEndian(data);
                     height = BinaryPrimitives.ReadInt32BigEndian(data[4..]);
                     colorType = data[9];
@@ -144,68 +129,46 @@ internal sealed partial class HighDepthPng
                     interlaced = data[12] == 1;
                     break;
                 }
-                case 0x49444154: // IDAT
-                    if (finishedData) throw new InvalidDataException("PNG image chunks must be consecutive.");
-                    sawData = true;
-                    crc = Transfer(crc, length, compressed);
-                    break;
+                case IdatType:
+                {
+                    if (pixels != null) throw new InvalidDataException("PNG image chunks must be consecutive.");
+                    pixels = PrecisionTileRaster.Blank(width, height, channels).Edit();
+                    using var idat = new IdatPayloadReader(chunks);
+                    using (var zlib = new ZLibStream(idat, CompressionMode.Decompress, leaveOpen: true))
+                    {
+                        if (interlaced)
+                            foreach (var pass in Adam7) DecodePass(zlib, pixels, width, height, channels, pass.X, pass.Y, pass.Dx, pass.Dy);
+                        else DecodePass(zlib, pixels, width, height, channels, 0, 0, 1, 1);
+                        if (zlib.ReadByte() != -1) throw new InvalidDataException("The PNG inflated beyond its declared dimensions.");
+                    }
+                    idat.Finish(scratch);
+                    continue; // The first non-IDAT header is already in chunks.
+                }
                 case 0x49454E44: // IEND
-                    if (length != 0 || !sawData) throw new InvalidDataException("Invalid PNG end chunk.");
-                    ended = true;
-                    break;
+                    if (length != 0 || pixels == null) throw new InvalidDataException("Invalid PNG end chunk.");
+                    chunks.EndChunk();
+                    chunks.RequireEnd();
+                    return new HighDepthPng(width, height, colorType, channels, pixels.Freeze(), metadata);
                 default:
                     if (KnownMetadata(type))
                     {
-                        if ((sawData && type != 0x70485973) || metadata.ContainsKey(type) ||
+                        if ((pixels != null && type != 0x70485973) || metadata.ContainsKey(type) ||
                             !ValidMetadataSize(type, length, colorType, channels))
                             throw new InvalidDataException("Invalid PNG color or resolution metadata.");
                         var data = new byte[length];
-                        input.ReadExactly(data);
-                        crc = UpdateCrc(crc, data);
+                        chunks.ReadPayload(data);
                         metadata.Add(type, data);
                     }
                     else
                     {
-                        if (type != 0x504C5445 && (typeBytes[0] & 32) == 0) // suggested PLTE is not used by 16-bit RGB
+                        if (type != 0x504C5445 && ((type >> 24) & 32) == 0)
                             throw new InvalidDataException("The PNG contains an unsupported required chunk.");
-                        crc = Transfer(crc, length, null);
+                        chunks.SkipPayload(scratch);
                     }
                     break;
             }
-
-            input.ReadExactly(checksum);
-            if (BinaryPrimitives.ReadUInt32BigEndian(checksum) != ~crc)
-                throw new InvalidDataException("The PNG contains a damaged chunk.");
-            if (ended) break;
-        }
-
-        if (!ended || input.Position != input.Length || compressed.Length == 0)
-            throw new InvalidDataException("The PNG has missing or extra image data.");
-
-        // Header pixel count and all chunk lengths have been validated before decompression.
-        var pixels = PrecisionTileRaster.Blank(width, height, channels).Edit();
-        compressed.Position = 0;
-        using var zlib = new ZLibStream(compressed, CompressionMode.Decompress);
-        if (interlaced)
-        {
-            foreach (var pass in Adam7)
-                DecodePass(zlib, pixels, width, height, channels, pass.X, pass.Y, pass.Dx, pass.Dy);
-        }
-        else DecodePass(zlib, pixels, width, height, channels, 0, 0, 1, 1);
-        if (zlib.ReadByte() != -1) throw new InvalidDataException("The PNG inflated beyond its declared dimensions.");
-        return new HighDepthPng(width, height, colorType, channels, pixels.Freeze(), metadata);
-
-        uint Transfer(uint crc, int remaining, Stream? destination)
-        {
-            while (remaining > 0)
-            {
-                var buffer = scratch.AsSpan(0, Math.Min(remaining, scratch.Length));
-                input.ReadExactly(buffer);
-                crc = UpdateCrc(crc, buffer);
-                destination?.Write(buffer);
-                remaining -= buffer.Length;
-            }
-            return crc;
+            chunks.EndChunk();
+            chunks.Next();
         }
     }
 
