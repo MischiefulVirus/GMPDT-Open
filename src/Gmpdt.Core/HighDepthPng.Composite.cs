@@ -81,12 +81,25 @@ internal sealed partial class HighDepthPng
         return new HighDepthPng(first.Width, first.Height, gray ? (byte)4 : (byte)6, stride, output, metadata);
     }
 
-    internal static (ushort R, ushort G, ushort B, ushort A) CompositeAt(HighDepthProject.Layer[] layers, int x, int y, bool linearLight = false)
+    // Keep the unrounded premultiplied channels between passes. A cached
+    // 16-bit straight-color composite would round twice and alter the preview.
+    internal readonly record struct CompositePixelState(double Alpha, double R, double G, double B,
+        (ushort R, ushort G, ushort B, ushort A) Hidden, bool Recorded)
+    {
+        internal (ushort R, ushort G, ushort B, ushort A) Finish(bool linearLight) =>
+            Alpha > 0 ? (SrgbCurve.End(R / Alpha, linearLight), SrgbCurve.End(G / Alpha, linearLight),
+                SrgbCurve.End(B / Alpha, linearLight), SrgbCurve.End(Alpha, false)) : Hidden;
+    }
+
+    internal static (ushort R, ushort G, ushort B, ushort A) CompositeAt(HighDepthProject.Layer[] layers, int x, int y, bool linearLight = false) =>
+        AccumulateCompositeAt(layers, x, y, linearLight).Finish(linearLight);
+
+    // A split is only valid at a clipping-group boundary.
+    internal static CompositePixelState AccumulateCompositeAt(ReadOnlySpan<HighDepthProject.Layer> layers,
+        int x, int y, bool linearLight, CompositePixelState initial = default)
     {
         const double max = ushort.MaxValue;
-        double alpha = 0, r = 0, g = 0, b = 0;
-        (ushort R, ushort G, ushort B, ushort A) hidden = default;
-        bool recorded = false;
+        var (alpha, r, g, b, hidden, recorded) = initial;
         for (int i = 0; i < layers.Length;)
         {
             var basis = layers[i++];
@@ -130,8 +143,7 @@ internal sealed partial class HighDepthPng
                 return (incoming * (1 - alpha) + blended * alpha) * strength + backdrop * (1 - strength);
             }
         }
-        return alpha > 0 ? (SrgbCurve.End(r / alpha, linearLight), SrgbCurve.End(g / alpha, linearLight),
-            SrgbCurve.End(b / alpha, linearLight), SrgbCurve.End(alpha, false)) : hidden;
+        return new(alpha, r, g, b, hidden, recorded);
     }
 
     private static double SourceStrength(HighDepthProject.Layer layer, ushort alpha, int x, int y)

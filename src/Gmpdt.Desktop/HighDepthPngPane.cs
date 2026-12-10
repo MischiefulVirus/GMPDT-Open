@@ -67,6 +67,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private Point lastStrokePoint;
     private long previewUpdated;
     private WriteableBitmap? bitmap;
+    private PrecisionStrokeBackdrop? liveBackdrop;
     private string inputName = "Image";
     private bool busy, closed, confirmingReplacement;
 
@@ -306,6 +307,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         if (closed) return;
         closed = true;
+        liveBackdrop = null;
         AbandonPrecisionWandSearch();
         CancelPrecisionIccConversion(invalidate: true);
         CancelPrecisionGradientGesture();
@@ -874,10 +876,17 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     {
         var liveRevision = stroke?.Image ?? smudgeStroke?.Image;
         if (project is not { } current || (liveRevision ?? Png) is not { } image) return;
-        var previewLayers = current.PreviewLayers(activeLayer, liveRevision, maskStroke?.Freeze());
-        double scale = Math.Min(1, Math.Min(760.0 / image.Width, 510.0 / image.Height));
+        var liveMask = maskStroke?.Freeze();
+        var previewLayers = current.PreviewLayers(activeLayer, liveRevision, liveMask);
+        double scale = Math.Min(1, Math.Min((double)PrecisionStrokeBackdrop.MaxWidth / image.Width, (double)PrecisionStrokeBackdrop.MaxHeight / image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * scale));
         int height = Math.Max(1, (int)Math.Round(image.Height * scale));
+        bool canReuseBackdrop = (liveRevision != null || liveMask != null) &&
+            PrecisionStrokeBackdrop.CanReuse(current, activeLayer);
+        if (!canReuseBackdrop) liveBackdrop = null;
+        else if (liveBackdrop == null || !liveBackdrop.Matches(current, width, height))
+            liveBackdrop = new PrecisionStrokeBackdrop(current, width, height);
+
         var next = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
             PixelFormat.Bgra8888, AlphaFormat.Unpremul);
         using (var buffer = next.Lock())
@@ -890,13 +899,17 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
                     int sx = x * image.Width / width, sy = y * image.Height / height;
                     var p = previewLayers.Length == 1 && previewLayers[0].Visible && previewLayers[0].Opacity == ushort.MaxValue
                         && !previewLayers[0].Clipped && (previewLayers[0].Mask == null || !previewLayers[0].MaskEnabled)
-                        ? image.Pixel(sx, sy) : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
+                        ? image.Pixel(sx, sy)
+                        : liveBackdrop is { } backdrop
+                            ? backdrop.Pixel(x, y, sx, sy, previewLayers.AsSpan(activeLayer))
+                            : HighDepthPng.CompositeAt(previewLayers, sx, sy, current.LinearLight);
                     // Only the preview is converted. Its pixels cannot feed back into the image.
                     scanline[x] = ((p.A >> 8) << 24) | ((p.R >> 8) << 16) | ((p.G >> 8) << 8) | (p.B >> 8);
                 }
                 Marshal.Copy(scanline, 0, IntPtr.Add(buffer.Address, y * buffer.RowBytes), width);
             }
         }
+        liveBackdrop?.FinishFirstFrame();
         UpdatePrecisionViewportGeometry();
         preview.Source = next;
         bitmap?.Dispose();
