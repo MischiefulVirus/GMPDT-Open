@@ -266,6 +266,87 @@ public class LayerPropertiesTests
         Assert.Equal("Paint", document.Active.Name);
     }
 
+    [AvaloniaFact]
+    public void DoubleClickingUnselectedRowEditsThatLayerInOneUndoStep()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.Document;
+        PrepareDocument(document);
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame().Dispose();
+        Assert.Equal("Paint", document.Active.Name);
+        int before = document.HI;
+
+        var rows = window.FindControl<ListBox>("LayerList")!;
+        var bottomName = rows.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Background");
+        var rowPoint = ControlCenter(window, bottomName);
+        ClickAt(window, rowPoint);
+        Assert.Empty(window.OwnedWindows);
+        ClickAt(window, rowPoint);
+        PumpUntil(window, () => window.OwnedWindows.Any(owned => owned.Title == "Layer Properties"));
+        var dialog = window.OwnedWindows.Single(owned => owned.Title == "Layer Properties");
+        dialog.CaptureRenderedFrame().Dispose();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("Background", document.Active.Name);
+        Assert.Equal(before, document.HI);
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Text == "Layer opacity (%)" && item.IsEffectivelyVisible);
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Text == "Blend mode" && item.IsEffectivelyVisible);
+        dialog.GetVisualDescendants().OfType<NumericUpDown>().Single().Value = 35;
+        dialog.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = (int)BlendMode.Multiply;
+        DialogButton(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpUntil(window, () => document.HI == before + 1 && !window.OwnedWindows.Contains(dialog));
+        Assert.Equal(0.35f, document.Active.Opacity);
+        Assert.Equal(BlendMode.Multiply, document.Active.Blend);
+        Assert.Equal(1, document.Layers[1].Opacity);
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(before, document.HI);
+        Assert.Equal(1, document.Layers[0].Opacity);
+        Assert.Equal(BlendMode.Normal, document.Layers[0].Blend);
+    }
+
+    [AvaloniaFact]
+    public void DoubleClickEyeDoesNotOpenPropertiesAndPanelButtonDoes()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var document = session.Document;
+        PrepareDocument(document);
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame().Dispose();
+
+        var eye = window.FindControl<ListBox>("LayerList")!.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Primitives.ToggleButton>()
+            .Single(button => AutomationProperties.GetName(button) == "Visibility of Paint");
+        var eyePoint = ControlCenter(window, eye);
+        ClickAt(window, eyePoint);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(document.Active.Visible);
+        ClickAt(window, eyePoint);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(document.Active.Visible);
+        Assert.Empty(window.OwnedWindows);
+
+        var action = window.FindControl<Button>("LayerPropertiesAction")!;
+        ClickAt(window, ControlCenter(window, action));
+        PumpUntil(window, () => window.OwnedWindows.Any(owned => owned.Title == "Layer Properties"));
+    }
+
+    private static Point ControlCenter(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+    private static void ClickAt(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static void PrepareDocument(Document document)
     {
         var background = new int[document.W * document.H];

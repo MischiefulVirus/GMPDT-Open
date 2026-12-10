@@ -280,6 +280,7 @@ namespace PaintClone
         {
             SyncFloodOptions();
             this.FindControl<StackPanel>("LayerControls").IsEnabled = doc != null;
+            this.FindControl<Button>("LayerPropertiesAction").IsEnabled = doc != null;
             layerOpacityDirty = false;
             if (doc == null) return;
             syncing = true;
