@@ -196,4 +196,52 @@ public sealed class BatchExportTests
             editor.Close();
         }
     }
+
+    [AvaloniaFact]
+    public async Task Saved_vhs_recipe_is_rendered_in_batch_by_the_shared_engine()
+    {
+        using var temp = new Scratch();
+        string source = Path.Combine(temp.Inputs, "vhs-source.png");
+        string recipe = Path.Combine(temp.Inputs, "VHS Cover.gmpfx");
+        using (var image = Px.Make(64, 64))
+        {
+            var colors = Enumerable.Range(0, 4096).Select(i =>
+                unchecked((int)0xff000000) | (i * 3571 & 0xffffff)).ToArray();
+            Px.Set(image, colors);
+            DocumentIo.Export(image, source);
+        }
+        using (var preset = File.Create(recipe)) EffectRecipe.VhsCover.Write(preset);
+        var original = File.ReadAllBytes(source);
+        var editor = new MainWindow();
+        try
+        {
+            editor.Show();
+            var item = editor.GetLogicalDescendants().OfType<MenuItem>()
+                .Single(control => control.Header is string title && title.StartsWith("Batch Export and Cover Variants"));
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var batch = Assert.IsType<BatchExportWindow>(Assert.Single(editor.OwnedWindows));
+            T Find<T>(string name) where T : Control =>
+                batch.GetLogicalDescendants().OfType<T>().Single(control => control.Name == name);
+            Find<TextBox>("BatchSource").Text = temp.Inputs;
+            Find<TextBox>("BatchOutput").Text = temp.Outputs;
+            Find<TextBox>("BatchRecipe").Text = recipe;
+            Find<NumericUpDown>("BatchSize").Value = 64;
+            await batch.PreviewPlanAsync();
+            Assert.True(Find<Button>("BatchRun").IsEnabled);
+            await batch.RunPlanAsync();
+            using var input = ImageCodecs.Load(source);
+            using var actual = ImageCodecs.Load(Path.Combine(temp.Outputs, "vhs-source.png"));
+            var originalPixels = Px.Get(input);
+            var expected = EffectRecipe.VhsCover.Render(originalPixels, 64, 64);
+            Assert.NotEqual(originalPixels, expected);
+            Assert.Equal(expected, Px.Get(actual));
+            Assert.Equal(original, File.ReadAllBytes(source));
+        }
+        finally
+        {
+            foreach (var dialog in editor.OwnedWindows.ToArray()) dialog.Close();
+            editor.Close();
+        }
+    }
 }

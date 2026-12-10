@@ -65,7 +65,7 @@ internal sealed class BatchExportWindow : Window
     private readonly TextBox template = new() { Name = "BatchTemplate", IsReadOnly = true, Watermark = "No .ora template selected" };
     private readonly TextBox csv = new() { Name = "BatchCsv", IsReadOnly = true, Watermark = "No .csv file selected" };
     private readonly TextBox output = new() { Name = "BatchOutput", IsReadOnly = true, Watermark = "No output folder selected" };
-    private readonly TextBox recipe = new() { IsReadOnly = true, Watermark = "None" };
+    private readonly TextBox recipe = new() { Name = "BatchRecipe", IsReadOnly = true, Watermark = "None" };
     private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, IsVisible = false, Height = 10 };
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ListBox names = new() { Name = "BatchNames", MaxHeight = 160, MinHeight = 110 };

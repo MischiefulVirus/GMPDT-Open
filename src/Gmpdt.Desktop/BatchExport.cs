@@ -272,6 +272,8 @@ internal static class BatchExport
 
     private static Bitmap Square(Bitmap source, int size, BatchFit fit)
     {
+        // A source that already matches the requested size must not be resampled.
+        if (source.Width == size && source.Height == size) return Px.Clone(source);
         var target = Px.Make(size, size);
         try
         {
