@@ -65,19 +65,21 @@ internal sealed partial class HighDepthPng
         var first = layers[0].Image;
         bool gray = first.IsGrayscale;
         int stride = gray ? 2 : 4;
-        var output = new ushort[first.Width * first.Height * stride];
         var metadata = first.CloneMetadata();
         metadata.Remove(0x74524E53); // transparency now has its own channel
         metadata.Remove(0x73424954); // composite samples do not retain a source sBIT bound
-        int p = 0;
-        for (int y = 0; y < first.Height; y++)
-            for (int x = 0; x < first.Width; x++)
-            {
-                var c = CompositeAt(visible, x, y, linearLight);
-                output[p++] = c.R;
-                if (!gray) { output[p++] = c.G; output[p++] = c.B; }
-                output[p++] = c.A;
-            }
+        var output = PrecisionTileRaster.FromTiles(first.Width, first.Height, stride, (left, top, width, height, tile) =>
+        {
+            int p = 0;
+            for (int y = top; y < top + height; y++)
+                for (int x = left; x < left + width; x++)
+                {
+                    var c = CompositeAt(visible, x, y, linearLight);
+                    tile[p++] = c.R;
+                    if (!gray) { tile[p++] = c.G; tile[p++] = c.B; }
+                    tile[p++] = c.A;
+                }
+        });
         return new HighDepthPng(first.Width, first.Height, gray ? (byte)4 : (byte)6, stride, output, metadata);
     }
 

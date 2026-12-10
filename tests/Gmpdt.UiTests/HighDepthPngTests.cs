@@ -272,6 +272,22 @@ public sealed partial class HighDepthPngTests
     }
 
     [Fact]
+    public void TiledGrayscaleCompositeExportsOnlyGrayAndAlpha()
+    {
+        using var gray = Fixture(67, 65, 0, false);
+        var source = HighDepthPng.Read(gray);
+        var layered = new HighDepthProject(source, "Gray").Add(source.BlankLayer(), "Clear");
+        using var output = new MemoryStream();
+        layered.Composite().Write(output);
+        output.Position = 0;
+        var reopened = HighDepthPng.Read(output);
+        Assert.True(reopened.IsGrayscale);
+        Assert.Equal("Grayscale + alpha", reopened.Channels);
+        foreach (var point in new[] { (0, 0), (63, 63), (64, 64), (66, 64) })
+            Assert.Equal(source.Pixel(point.Item1, point.Item2), reopened.Pixel(point.Item1, point.Item2));
+    }
+
+    [Fact]
     public void LinearSrgbCompositesLightAndPersistsWithoutMislabelingGammaOnlyInputs()
     {
         var blank = HighDepthPng.Blank(2, 2);

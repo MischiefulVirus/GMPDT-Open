@@ -70,6 +70,32 @@ internal sealed class PrecisionTileRaster
         return new PrecisionTileRaster(width, height, channels, tiles);
     }
 
+    internal delegate void FillTile(int left, int top, int width, int height, Span<ushort> samples);
+
+    /// <summary>Build tiles with a single scratch buffer instead of a full interleaved frame.
+    /// The callback writes row-major interleaved samples for the supplied rectangle.</summary>
+    internal static PrecisionTileRaster FromTiles(int width, int height, int channels, FillTile fill)
+    {
+        ArgumentNullException.ThrowIfNull(fill);
+        ValidateDimensions(width, height, channels);
+        var tiles = new Dictionary<long, ushort[]>();
+        int columns = ((width - 1) >> TileShift) + 1;
+        int rows = ((height - 1) >> TileShift) + 1;
+        var scratch = new ushort[Math.Min(width, TileSide) * Math.Min(height, TileSide) * channels];
+        for (int ty = 0; ty < rows; ty++)
+            for (int tx = 0; tx < columns; tx++)
+            {
+                int left = tx << TileShift, top = ty << TileShift;
+                int w = Math.Min(width - left, TileSide), h = Math.Min(height - top, TileSide);
+                var block = scratch.AsSpan(0, w * h * channels);
+                block.Clear();
+                fill(left, top, w, h, block);
+                if (block.IndexOfAnyExcept((ushort)0) >= 0)
+                    tiles.Add((long)ty * columns + tx, block.ToArray());
+            }
+        return new PrecisionTileRaster(width, height, channels, tiles);
+    }
+
     internal ushort Get(int x, int y, int channel)
     {
         Locate(x, y, out long key, out int offset);
