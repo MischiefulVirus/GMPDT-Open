@@ -448,6 +448,8 @@ Painting directly onto an editable text layer converts it to raster. Save a copy
 
 ### Shapes
 
+To clean up a hand-drawn shape, choose **Freeform Shape** in the shape preset picker and turn on **Draw and hold**. Sketch a roughly straight line or closed, axis-aligned ellipse with the mouse or stylus, then hold still for about half a second without lifting. Recognized strokes snap to a regular shape. Release, then drag its endpoints or corner handles to refine it. Press **Enter** to finish or **Esc** to cancel. Turn on **Vector layer** before sketching to keep the result editable after finishing. Unrecognized strokes and strokes released before the hold ends use the normal freeform behavior.
+
 GMPDT includes **32 named shape presets**, covering:
 
 - Lines and Bézier curves
