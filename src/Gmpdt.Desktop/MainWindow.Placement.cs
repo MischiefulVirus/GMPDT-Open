@@ -82,7 +82,7 @@ namespace PaintClone
             var document = doc;
             if (document == null)
             {
-                AddDocument(new Document(bitmap, string.IsNullOrEmpty(name) ? "Pasted Image" : name));
+                AddDocument(new Document(bitmap, string.IsNullOrEmpty(name) ? "Pasted Image" : name, initialEdit: "Place Image"));
                 return true;
             }
 

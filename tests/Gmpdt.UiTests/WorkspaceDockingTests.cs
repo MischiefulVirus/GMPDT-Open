@@ -115,6 +115,62 @@ public sealed class WorkspaceDockingTests
     }
 
     [AvaloniaFact]
+    public void IllustrationShortcutsCanBeToggledWithoutResettingPanelsAndRestoredByName()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-shortcuts-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            // A profile written by a previous version doesn't have a shortcut setting.
+            File.WriteAllText(path, """
+                {"version":1,"profiles":[{"name":"Plain","toolsVisible":true,"inspectorVisible":true,
+                "toolsWidth":100,"inspectorWidth":276}]}
+                """);
+            var first = Show(path);
+            try
+            {
+                var tools = first.FindControl<DockPanel>("ToolsPanel");
+                var layout = (Grid)tools.Parent;
+                Click(first, "Swap Tools and Inspector");
+                layout.ColumnDefinitions[4].Width = new GridLength(163);
+                Click(first, "Float Layers");
+                var floatingLayers = Assert.Single(first.OwnedWindows);
+                Click(first, "Show Illustration Shortcuts");
+                Assert.True(Shortcuts(first)!.IsVisible);
+                Assert.Equal(4, Grid.GetColumn(tools));
+                Assert.Equal(163, layout.ColumnDefinitions[4].Width.Value);
+                Assert.Same(floatingLayers, Assert.Single(first.OwnedWindows));
+                Assert.True(first.SaveStudioLayoutProfile("Paint"));
+            }
+            finally { first.Close(); }
+
+            var reopened = Show(path);
+            try
+            {
+                var document = reopened.FindControl<DocumentView>("View").Document;
+                Assert.Null(Shortcuts(reopened)); // Named profiles are opt-in, even after restart.
+                Click(reopened, "Paint");
+                var strip = Shortcuts(reopened)!;
+                Assert.True(strip.IsVisible);
+                Assert.Contains(strip.Children.OfType<Button>(), item => Equals(item.Content, "Drawing Ruler…"));
+                Click(reopened, "Plain");
+                Assert.False(strip.IsVisible);
+                Click(reopened, "Paint");
+                Assert.Same(strip, Shortcuts(reopened));
+                Assert.True(strip.IsVisible);
+                Click(reopened, "Show Illustration Shortcuts");
+                Assert.False(strip.IsVisible);
+                Assert.False(document.Dirty);
+            }
+            finally { reopened.Close(); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static WrapPanel Shortcuts(MainWindow editor) =>
+        ((DockPanel)editor.Content).Children.OfType<WrapPanel>()
+            .SingleOrDefault(panel => panel.Name == "IllustrationQuickTools");
+
+    [AvaloniaFact]
     public void NamedProfileRestoresDockingAndFloatingButStartupStaysDefault()
     {
         string path = Path.Combine(Path.GetTempPath(), "gmpdt-dock-" + Guid.NewGuid().ToString("N") + ".json");

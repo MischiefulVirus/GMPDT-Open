@@ -31,6 +31,8 @@ namespace PaintClone
         private Menu studioMenu;
         private Grid studioLayoutGrid;
         private WrapPanel illustrationQuickTools;
+        private bool IllustrationShortcutsVisible => illustrationQuickTools?.IsVisible == true;
+        private MenuItem studioShowShortcutsItem;
         private ColumnDefinition studioToolsColumn;
         private ColumnDefinition studioToolsSplitterColumn;
         private ColumnDefinition studioInspectorSplitterColumn;
@@ -385,7 +387,8 @@ namespace PaintClone
                 : studioInspectorWidth;
 
             store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
-                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask()));
+                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask())
+                { IllustrationShortcuts = IllustrationShortcutsVisible });
             return true;
         }
 
@@ -401,6 +404,7 @@ namespace PaintClone
             RedockAllStudioPanels();
             SetStudioSidesSwapped(profile.DockSwapped);
             SetWorkspacePanelOrder(profile.InspectorOrder);
+            SetIllustrationQuickToolsVisible(profile.IllustrationShortcuts);
             studioToolsVisible = profile.ToolsVisible;
             studioInspectorVisible = profile.InspectorVisible;
             studioToolsWidth = profile.ToolsWidth;
@@ -499,6 +503,7 @@ namespace PaintClone
         {
             if (studioShowToolsItem != null) studioShowToolsItem.IsChecked = studioToolsVisible;
             if (studioShowInspectorItem != null) studioShowInspectorItem.IsChecked = studioInspectorVisible;
+            if (studioShowShortcutsItem != null) studioShowShortcutsItem.IsChecked = IllustrationShortcutsVisible;
             SyncWorkspacePanelsCommand();
         }
     }

@@ -18,13 +18,15 @@ project or export.
 ## Make space for a drawing
 
 - **Studio → Illustration Workspace** opens an optional preset with wider tool
-  and inspector areas and illustration shortcuts.
+  and inspector areas and illustration shortcuts. To show just the shortcut row
+  without moving or resizing your panels, choose
+  **Studio → Arrange Panels → Show Illustration Shortcuts**.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
 - Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
-  Apply it from the same submenu. **Restore Defaults** returns to the original
-  arrangement. The editor doesn't apply a saved layout automatically at startup.
+  The saved setup remembers whether that shortcut row is shown. Apply it from
+  the same submenu. **Restore Defaults** returns to the original arrangement. The editor doesn't apply a saved layout automatically at startup.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
 - **View → Repeat Pattern Preview** repeats the current canvas without editing

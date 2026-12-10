@@ -481,7 +481,12 @@
         </Border>
         <DockPanel DockPanel.Dock="Left" x:Name="BrushPane" Width="220" Background="{DynamicResource GmpdtThemeSurface}"
                    IsVisible="False" AutomationProperties.Name="Brush browser">
-          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Brushes" />
+          <DockPanel DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeRaised}">
+            <Button x:Name="FindBrushButton" Width="54" Height="27" DockPanel.Dock="Right" Classes="workspaceAction"
+                    Content="Find…" Padding="6,0" Margin="0,1,6,1" ToolTip.Tip="Search all brush collections"
+                    AutomationProperties.Name="Find a brush" Click="OnFindBrush" />
+            <TextBlock Classes="workspaceHeader" Text="Brushes" />
+          </DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource GmpdtThemeWindow}" BorderBrush="#9A9A9A"
                   BorderThickness="1" Margin="2,0,6,0" Padding="8,3">
             <TextBlock Text="Digital illustration" FontSize="11" />

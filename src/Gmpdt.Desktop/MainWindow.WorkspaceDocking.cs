@@ -42,6 +42,13 @@ public sealed partial class MainWindow
             () => SetStudioSidesSwapped(!studioSidesSwapped)));
         var reset = CreateItem("Reset _Panel Positions", "Reset Panel Positions", ResetWorkspaceDocking);
         menu.Items.Add(reset);
+        studioShowShortcutsItem = CreateCheckItem("Show Illustration _Shortcuts", "Show Illustration Shortcuts", IllustrationShortcutsVisible);
+        studioShowShortcutsItem.Click += (_, _) =>
+        {
+            SetIllustrationQuickToolsVisible(!IllustrationShortcutsVisible);
+            Avalonia.Threading.Dispatcher.UIThread.Post(SyncStudioMenuState);
+        };
+        menu.Items.Add(studioShowShortcutsItem);
         if (workspacePanels.Length == 0) return menu;
         menu.Items.Add(new Separator());
 

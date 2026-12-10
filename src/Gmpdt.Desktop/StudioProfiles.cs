@@ -34,6 +34,7 @@ namespace PaintClone
         public bool DockSwapped { get; }
         public string InspectorOrder { get; }
         public int FloatingPanels { get; }
+        public bool IllustrationShortcuts { get; init; }
 
         internal static string NormalizeInspectorOrder(string order)
         {
@@ -124,7 +125,8 @@ namespace PaintClone
                     if (name == null || !seen.Add(name)) continue;
                     profiles.Add(new StudioProfile(name, dto.ToolsVisible, dto.InspectorVisible,
                         ClampTools(dto.ToolsWidth), ClampInspector(dto.InspectorWidth),
-                        dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels));
+                        dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels)
+                        { IllustrationShortcuts = dto.IllustrationShortcuts });
                     if (profiles.Count >= MaxProfiles) break;
                 }
                 return profiles;
@@ -161,7 +163,8 @@ namespace PaintClone
                     profiles.Add(existing);
             profiles.Add(new StudioProfile(name, profile.ToolsVisible, profile.InspectorVisible,
                 ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth),
-                profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels));
+                profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels)
+                { IllustrationShortcuts = profile.IllustrationShortcuts });
             if (profiles.Count > MaxProfiles)
                 profiles.RemoveRange(0, profiles.Count - MaxProfiles);
 
@@ -195,6 +198,7 @@ namespace PaintClone
                     DockSwapped = profile.DockSwapped,
                     InspectorOrder = profile.InspectorOrder,
                     FloatingPanels = profile.FloatingPanels,
+                    IllustrationShortcuts = profile.IllustrationShortcuts,
                 });
 
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(file, SerializerOptions);
@@ -250,6 +254,7 @@ namespace PaintClone
             public bool DockSwapped { get; set; }
             public string InspectorOrder { get; set; }
             public int FloatingPanels { get; set; }
+            public bool IllustrationShortcuts { get; set; }
         }
     }
 }
