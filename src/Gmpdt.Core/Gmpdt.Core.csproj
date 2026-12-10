@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Compile Include="../../AdvancedDither.cs" Link="Linked/AdvancedDither.cs" />
+    <Compile Include="../../PluginPackageIntake*.cs" Link="Linked/%(Filename)%(Extension)" />
     <Compile Include="../../BrushPreset.cs" Link="Linked/BrushPreset.cs" />
     <Compile Include="../../AnimeBrushPresets*.cs" Link="Linked/%(Filename)%(Extension)" />
     <Compile Include="../../BrushTipLibrary.cs" Link="Linked/BrushTipLibrary.cs" />
