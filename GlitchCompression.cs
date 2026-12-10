@@ -58,12 +58,28 @@ namespace PaintClone
             var dest = new int[source.Length];
             double angle = degrees * Math.PI / 180, dx = Math.Cos(angle), dy = Math.Sin(angle);
             int columns = (w + block - 1) / block, rows = (h + block - 1) / block;
+            int tapCount = Math.Max(1, taps);
+            int sampleCount = checked(Math.Min(block, w) * tapCount);
             RenderRows(w * block, rows, (start, end) =>
             {
+                // One small scratch set per row partition, not per block or pixel.
+                // The editor's range tops out at 8 taps and a 128-pixel block.
+                Span<int> xOffsets = tapCount <= 8 ? stackalloc int[tapCount] : new int[tapCount];
+                Span<int> yOffsets = tapCount <= 8 ? stackalloc int[tapCount] : new int[tapCount];
+                Span<int> sampleRows = tapCount <= 8 ? stackalloc int[tapCount] : new int[tapCount];
+                Span<int> weights = tapCount <= 8 ? stackalloc int[tapCount] : new int[tapCount];
+                Span<double> sweeps = tapCount <= 8 ? stackalloc double[tapCount] : new double[tapCount];
+                Span<int> xSamples = sampleCount <= 1024 ? stackalloc int[sampleCount] : new int[sampleCount];
+                for (int tap = 1; tap < tapCount; tap++)
+                {
+                    sweeps[tap] = 1 - .8 * tap / taps;
+                    weights[tap] = 120 / (tap + 1);
+                }
                 for (int by = start; by < end; by++)
                 {
                     for (int bx = 0; bx < columns; bx++)
                     {
+                        if ((bx & 15) == 0) CheckRenderCancellation();
                         int left = bx * block, top = by * block, right = Math.Min(left + block, w), bottom = Math.Min(top + block, h);
                         var edge = Sobel(source, w, h, Math.Min(left + block / 2, w - 1), Math.Min(top + block / 2, h - 1));
                         double length = Math.Sqrt(edge.X * edge.X + edge.Y * edge.Y);
@@ -72,19 +88,35 @@ namespace PaintClone
                         double nx = SignedNoise(seed, bx / 3, by / 2, 1), ny = SignedNoise(seed, bx / 3, by / 2, 2);
                         double vx = distance * ((dx * .58 + nx * .75) * (1 - turn) - tangent * turn * edge.Y / Math.Max(1, length));
                         double vy = distance * ((dy * .58 + ny * .42) * (1 - turn) + tangent * turn * edge.X / Math.Max(1, length));
-                        double mix = amount * (.45 + .55 * Chance(seed, bx / 2, by / 2, 5));
-                        for (int y = top; y < bottom; y++)
-                        for (int x = left; x < right; x++)
+                        int mix = Cl(255 * (amount * (.45 + .55 * Chance(seed, bx / 2, by / 2, 5))));
+
+                        // Precompute the same clamped x addresses once for the whole
+                        // block. Each scanline then needs only one clamped source row per tap.
+                        xOffsets[0] = (int)Math.Round(vx);
+                        yOffsets[0] = (int)Math.Round(vy);
+                        for (int tap = 1; tap < tapCount; tap++)
                         {
-                            int pixel = At(source, w, h, x + (int)Math.Round(vx), y + (int)Math.Round(vy));
-                            for (int tap = 1; tap < taps; tap++)
+                            xOffsets[tap] = (int)Math.Round(vx * sweeps[tap]);
+                            yOffsets[tap] = (int)Math.Round(vy * sweeps[tap]);
+                        }
+                        int blockWidth = right - left;
+                        for (int dxIndex = 0, index = 0; dxIndex < blockWidth; dxIndex++)
+                        for (int tap = 0; tap < tapCount; tap++, index++)
+                            xSamples[index] = Cp(left + dxIndex + xOffsets[tap], w);
+
+                        for (int y = top; y < bottom; y++)
+                        {
+                            if (block >= 64 && ((y - top) & 15) == 0) CheckRenderCancellation();
+                            for (int tap = 0; tap < tapCount; tap++)
+                                sampleRows[tap] = Cp(y + yOffsets[tap], h) * w;
+                            int destIndex = y * w + left;
+                            for (int dxIndex = 0, lookup = 0; dxIndex < blockWidth; dxIndex++, lookup += tapCount, destIndex++)
                             {
-                                double sweep = 1 - .8 * tap / taps;
-                                int echo = At(source, w, h, x + (int)Math.Round(vx * sweep), y + (int)Math.Round(vy * sweep));
-                                pixel = Px.Lerp(pixel, echo, 120 / (tap + 1));
+                                int pixel = source[sampleRows[0] + xSamples[lookup]];
+                                for (int tap = 1; tap < tapCount; tap++)
+                                    pixel = Px.Lerp(pixel, source[sampleRows[tap] + xSamples[lookup + tap]], weights[tap]);
+                                dest[destIndex] = Px.Lerp(source[destIndex], pixel, mix);
                             }
-                            int i = y * w + x;
-                            dest[i] = MixPixel(source[i], pixel, mix);
                         }
                     }
                 }

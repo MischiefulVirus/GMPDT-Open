@@ -12,6 +12,7 @@ namespace PaintClone
     public sealed partial class MainWindow
     {
         private static readonly TimeSpan EffectPreviewDebounce = TimeSpan.FromMilliseconds(33);
+        private static readonly TimeSpan DatamoshExactSettle = TimeSpan.FromMilliseconds(160);
         // Some CPU effects cannot stop mid-pass. Keep one preview worker per editor even
         // if a user cancels a dialog and immediately opens another.
         private readonly SemaphoreSlim effectPreviewRenderSlot = new(1, 1);
@@ -204,6 +205,13 @@ namespace PaintClone
             double[] renderedValues = null;
             Effect renderedEffect = null;
             CancellationTokenSource activePreview = null, debounce = null;
+            bool proxyEnabled = captureEffect == null && effect.Name == "Datamosh Motion Vectors" &&
+                Math.Max(width, height) > 480;
+            bool proxyRunning = false, proxyShowing = false, proxyFailed = false;
+            int proxyVersion = -1;
+            DatamoshDragPreview proxySource = null;
+            using var proxyLifetime = new CancellationTokenSource();
+            var proxyToken = proxyLifetime.Token;
 
             bool StillValid() =>
                 EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot);
@@ -211,8 +219,9 @@ namespace PaintClone
             void UpdateComparison()
             {
                 if (closed) return;
-                // A stale result must never reappear while a new parameter set is pending.
-                if (rendered == null || renderedVersion != version || !StillValid())
+                // The Datamosh drag frame is display-only. All other effects continue to
+                // clear stale output, and only a current exact version can enable Apply.
+                if ((!proxyShowing && (rendered == null || renderedVersion != version)) || !StillValid())
                 {
                     wipe.IsEnabled = false;
                     view.ClearEditFrame();
@@ -222,13 +231,58 @@ namespace PaintClone
                 bool allOriginal = showOriginal.IsChecked == true;
                 wipe.IsEnabled = !allOriginal;
                 view.SetEditFrameWipe(allOriginal ? 1.0 : wipe.Value / wipe.Maximum);
-                status.Text = allOriginal
-                    ? "Preview ready. Showing original; Apply uses the effect."
-                    : "Preview ready";
+                status.Text = proxyShowing
+                    ? (allOriginal ? "Fast preview. Showing original." : "Fast preview. Pause for full quality.")
+                    : (allOriginal ? "Preview ready. Showing original; Apply uses the effect." : "Preview ready");
             }
 
             showOriginal.IsCheckedChanged += (_, _) => UpdateComparison();
             wipe.ValueChanged += (_, _) => UpdateComparison();
+
+            async Task ShowDatamoshDragFramesAsync()
+            {
+                if (!proxyEnabled || proxyRunning || proxyFailed || closed) return;
+                proxyRunning = true;
+                try
+                {
+                    // An in-flight proxy frame may finish even as the pointer moves.
+                    // Retain that frame until its replacement, but never use it for Apply.
+                    while (!closed && proxyVersion != version && renderedVersion != version && StillValid())
+                    {
+                        await effectPreviewRenderSlot.WaitAsync(proxyToken);
+                        try
+                        {
+                            if (closed || renderedVersion == version || !StillValid()) return;
+                            int requested = version;
+                            var values = dialog.ReadValues();
+                            var (input, pixels) = await Task.Run(() =>
+                            {
+                                var sample = proxySource ?? new DatamoshDragPreview(source, mask, width, height, proxyToken);
+                                return (sample, RenderEffectPixels(effect, sample.Pixels, sample.Width, sample.Height,
+                                    sample.ScaleValues(values), sample.Mask, alphaLock, proxyToken));
+                            }, proxyToken);
+                            if (closed || renderedVersion == version || !StillValid()) return;
+                            proxySource = input;
+                            proxyVersion = requested;
+                            proxyShowing = true;
+                            ShowEffectPreviewFrame(document, layer, pixels, width, height, dragPreview: input);
+                            UpdateComparison();
+                        }
+                        finally { effectPreviewRenderSlot.Release(); }
+                        if (proxyVersion != version) await Task.Delay(16, proxyToken);
+                    }
+                }
+                catch (OperationCanceledException) when (proxyToken.IsCancellationRequested) { }
+                catch (Exception)
+                {
+                    // The optional proxy is disposable. The exact path still reports
+                    // render errors and can complete without it.
+                    proxyFailed = true;
+                    proxyShowing = false;
+                    if (!closed) UpdateComparison();
+                }
+                finally { proxyRunning = false; }
+            }
 
             async Task PreviewLatest()
             {
@@ -264,6 +318,7 @@ namespace PaintClone
                     renderedValues = values;
                     renderedEffect = requestedEffect;
                     renderedVersion = requested;
+                    proxyShowing = false;
                     ShowEffectPreviewFrame(document, layer, rendered, width, height);
                     UpdateComparison();
                     apply.IsEnabled = true;
@@ -278,6 +333,7 @@ namespace PaintClone
                         apply.IsEnabled = false;
                         wipe.IsEnabled = false;
                         renderedVersion = -1;
+                        proxyShowing = false;
                         view.ClearEditFrame();
                         status.Text = "Preview failed: " + error.Message;
                     }
@@ -295,23 +351,34 @@ namespace PaintClone
                 bool hadCurrentPreview = renderedVersion == version;
                 version++;
                 apply.IsEnabled = false;
-                wipe.IsEnabled = false;
                 if (hadCurrentPreview)
                 {
-                    view.ClearEditFrame();
+                    if (proxyEnabled && !proxyFailed) proxyShowing = true;
+                    else view.ClearEditFrame();
                     rendered = null;
                     renderedValues = null;
                     renderedEffect = null;
                 }
-                if (status.Text != "Rendering preview…") status.Text = "Rendering preview…";
+                if (!proxyShowing)
+                {
+                    wipe.IsEnabled = false;
+                    if (status.Text != "Rendering preview…") status.Text = "Rendering preview…";
+                }
+                else UpdateComparison();
                 activePreview?.Cancel();
-                // Coalesce a burst without restarting the clock on every pointer event.
-                if (debounce != null) return;
+                if (proxyEnabled && !proxyFailed)
+                {
+                    _ = ShowDatamoshDragFramesAsync();
+                    // A full-size job would compete with the drag; refine after a pause.
+                    debounce?.Cancel();
+                }
+                // Other effects keep their existing fixed refresh cadence.
+                else if (debounce != null) return;
                 using var delay = new CancellationTokenSource();
                 debounce = delay;
                 try
                 {
-                    await Task.Delay(EffectPreviewDebounce, delay.Token);
+                    await Task.Delay(proxyEnabled && !proxyFailed ? DatamoshExactSettle : EffectPreviewDebounce, delay.Token);
                     if (ReferenceEquals(debounce, delay)) debounce = null;
                     if (!closed) await PreviewLatest();
                 }
@@ -327,7 +394,8 @@ namespace PaintClone
             {
                 apply.IsEnabled = false;
                 status.Text = "Rendering preview…";
-                await PreviewLatest();
+                if (proxyEnabled) SchedulePreview();
+                else await PreviewLatest();
             };
 
             bool accepted;
@@ -339,6 +407,7 @@ namespace PaintClone
             finally
             {
                 closed = true;
+                proxyLifetime.Cancel();
                 debounce?.Cancel();
                 activePreview?.Cancel();
                 activePreview = null;
@@ -434,7 +503,7 @@ namespace PaintClone
         /// Only the viewport-sized overlay is written; document bitmaps stay read-only.
         /// </summary>
         private void ShowEffectPreviewFrame(Document document, Layer layer, int[] pixels, int width, int height,
-            bool pixelsIncludeLayerEffects = false)
+            bool pixelsIncludeLayerEffects = false, DatamoshDragPreview dragPreview = null)
         {
             if (!view.TryEditPreviewViewport(out var bounds, out var size))
             {
@@ -448,7 +517,9 @@ namespace PaintClone
                 foreach (var current in document.Layers)
                 {
                     var sample = current == layer
-                        ? EffectPreviewArgbSampler.Sample(pixels, width, height, bounds, size)
+                        ? (dragPreview == null
+                            ? EffectPreviewArgbSampler.Sample(pixels, width, height, bounds, size)
+                            : dragPreview.Sample(pixels, width, height, bounds, size))
                         : CanvasViewport.Sample(current.Bmp, bounds, size);
                     var previewLayer = current.View(sample, bounds);
                     if (pixelsIncludeLayerEffects && current == layer)
