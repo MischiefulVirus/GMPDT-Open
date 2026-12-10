@@ -229,7 +229,17 @@ namespace PaintClone
         internal EditTimelapse Timelapse { get; } = new();
         internal CmykPrintProfile PrintProfile { get; set; }
         internal long DisplayRevision { get; private set; }
-        internal void InvalidateComposite() { compDirty = true; compRegion = null; DisplayRevision++; }
+        // The navigator and other readers can consume compRegion before the canvas paints.
+        // Keep the pending surface transfer independent of the composite cache.
+        private long displayRegionStart;
+        private Rectangle? displayRegion;
+        internal void InvalidateComposite()
+        {
+            compDirty = true;
+            compRegion = null;
+            displayRegionStart = ++DisplayRevision;
+            displayRegion = null;
+        }
         long nextRevision, savedRevision = -1;
         public void MarkSaved() => savedRevision = Hist[HI].Revision;
         Bitmap comp; bool compDirty = true;
@@ -275,9 +285,22 @@ namespace PaintClone
         }
         internal void InvalidateComposite(Rectangle region)
         {
+            region.Intersect(new Rectangle(0, 0, W, H));
+            if (region.Width <= 0 || region.Height <= 0) return;
             DisplayRevision++;
+            displayRegion = displayRegion is { } pending ? Rectangle.Union(pending, region) : region;
             if (!compDirty)
                 compRegion = compRegion.HasValue ? Rectangle.Union(compRegion.Value, region) : region;
+        }
+
+        internal Rectangle? DisplayRegionSince(long previousRevision) =>
+            previousRevision >= displayRegionStart && Layers.All(IsIndependentRaster) ? displayRegion : null;
+
+        internal void AcknowledgeDisplayRevision(long revision)
+        {
+            if (revision != DisplayRevision) return;
+            displayRegionStart = revision;
+            displayRegion = null;
         }
         public void TouchAll()
         {

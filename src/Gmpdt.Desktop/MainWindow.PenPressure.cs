@@ -87,8 +87,7 @@ namespace PaintClone
                 penRawPressure = sample.Properties.Pressure;
                 UpdateBrushPath(view.ToImageUnclamped(sample.Position));
             }
-            doc.Touch();
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         private void InitializePenPressure()

@@ -483,7 +483,7 @@ internal sealed record LoadedPlugin(InstalledCodecPackage Package, CodecWorkerCl
 /// isolated and reported instead of breaking the host, and removal/update
 /// unloads its collectible load context.
 /// </summary>
-internal sealed class CodecPluginRegistry
+internal sealed class CodecPluginRegistry : IDisposable
 {
     private readonly string? _root;
     private readonly object _gate = new();
@@ -604,6 +604,29 @@ internal sealed class CodecPluginRegistry
         var installed = Install(replacementPackagePath);
         File.Delete(legacy.Path);
         return installed;
+    }
+
+    /// <summary>
+    /// Shuts down every running codec worker and releases plugin files.
+    /// Loaded state is cleared, so the registry remains usable (workers
+    /// restart lazily on next use). Used at app shutdown and by tests that
+    /// delete temporary install directories.
+    /// </summary>
+    /// <summary>Shuts down all workers; the registry remains usable afterwards (workers restart lazily).</summary>
+    public void Dispose() => ShutdownWorkers();
+
+    internal void ShutdownWorkers()
+    {
+        lock (_gate)
+        {
+            foreach (var loaded in _plugins.Values.ToArray())
+            {
+                try { loaded.Client.Dispose(); } catch { }
+            }
+            _plugins.Clear();
+            _codecs.Clear();
+            _loaded = false;
+        }
     }
 
     internal void Remove(string pluginId)

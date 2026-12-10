@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using PaintClone;
+using SkiaSharp;
 using Xunit;
+using SD = System.Drawing;
 
 namespace Gmpdt.UiTests;
 
@@ -36,6 +42,84 @@ public sealed class DocumentViewSurfaceCopyTests
         Px.Set(source, sourcePixels);
         DocumentView.CopyToSurface(target, source);
         Assert.Equal(sourcePixels, ReadRows(target, width, height));
+    }
+
+    [AvaloniaFact]
+    public void PartialCopyPreservesNeighborsAndHiddenRgbAcrossRows()
+    {
+        const int width = 5, height = 4;
+        const int unchanged = unchecked((int)0xff554433);
+        using var source = Px.Make(width, height);
+        using var target = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        int[] expected = Enumerable.Repeat(unchanged, width * height).ToArray();
+        Px.Set(source, expected);
+        DocumentView.CopyToSurface(target, source);
+
+        int[] replacement = Enumerable.Range(0, width * height).Select(index => 0x00123450 + index).ToArray();
+        Px.Set(source, replacement);
+        var area = new SD.Rectangle(2, 1, 2, 3);
+        for (int y = area.Top; y < area.Bottom; y++)
+            for (int x = area.Left; x < area.Right; x++)
+                expected[y * width + x] = replacement[y * width + x];
+
+        DocumentView.CopyToSurface(target, source, area);
+        Assert.Equal(expected, ReadRows(target, width, height));
+    }
+
+    [AvaloniaFact]
+    public void CanvasPresentsBothLocalEditsEvenWhenNavigatorReadsCompositeBetweenThem()
+    {
+        using var document = new Document(32, 32, white: true);
+        document.AddLayer();
+        var view = new DocumentView { Document = document };
+        RenderOptions.SetBitmapInterpolationMode(view, BitmapInterpolationMode.None);
+        var window = new Window { Width = 220, Height = 220, Content = view };
+        window.Show();
+        try
+        {
+            view.RestoreViewport((4, 16, 16));
+            using (window.CaptureRenderedFrame()) { }
+
+            document.Active.Bmp.SetPixel(4, 7, SD.Color.Red);
+            document.Touch(new SD.Rectangle(4, 7, 1, 1));
+            Assert.Equal(SD.Color.Red.ToArgb(), document.Composite().GetPixel(4, 7).ToArgb());
+            document.Active.Bmp.SetPixel(19, 13, SD.Color.Blue);
+            document.Touch(new SD.Rectangle(19, 13, 1, 1));
+            view.RefreshFromDocument();
+            using (var frame = Capture(window))
+            {
+                Assert.Equal(SKColors.Red, frame.GetPixel(34, 46));
+                Assert.Equal(SKColors.Blue, frame.GetPixel(94, 70));
+                Assert.Equal(SKColors.White, frame.GetPixel(94, 66));
+            }
+
+            // A stack-wide visibility change followed by another local edit needs a full copy.
+            document.Active.Visible = false;
+            document.InvalidateComposite();
+            document.Touch(new SD.Rectangle(19, 13, 1, 1));
+            view.RefreshFromDocument();
+            using (var frame = Capture(window))
+            {
+                Assert.Equal(SKColors.White, frame.GetPixel(34, 46));
+                Assert.Equal(SKColors.White, frame.GetPixel(94, 70));
+            }
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
+    }
+
+    private static SKBitmap Capture(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var frame = window.CaptureRenderedFrame();
+        using var encoded = new MemoryStream();
+        frame.Save(encoded, PngBitmapEncoderOptions.Default);
+        encoded.Position = 0;
+        return SKBitmap.Decode(encoded);
     }
 
     private static int[] ReadRows(WriteableBitmap target, int width, int height)

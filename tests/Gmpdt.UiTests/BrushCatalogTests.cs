@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -20,6 +21,118 @@ namespace Gmpdt.UiTests;
 
 public sealed class BrushCatalogTests
 {
+    [AvaloniaFact]
+    public void Search_and_favorite_presets_across_collections_without_editing_the_document()
+    {
+        string directory = MakeDirectory();
+        var store = new CustomBrushLibrary(directory);
+        var custom = new BrushPreset("Gouache Texture", DefaultSize: 33);
+        store.Save(custom);
+        try
+        {
+            WithWindow(window =>
+            {
+                var pane = window.FindControl<DockPanel>("BrushPane")!;
+                // The pane hosts both the in-pane search row and other rows
+                // (collection combo, finder entry); select by automation name.
+                var search = pane.GetVisualDescendants().OfType<TextBox>()
+                    .Single(t => AutomationProperties.GetName(t) == "Search all brush presets");
+                var star = pane.GetVisualDescendants().OfType<Button>()
+                    .Single(b => (AutomationProperties.GetName(b) ?? "").Contains("current brush to favorites", StringComparison.Ordinal)
+                        || (AutomationProperties.GetName(b) ?? "").Contains("current brush from favorites", StringComparison.Ordinal));
+                var list = window.FindControl<ListBox>("BrushPaneList")!;
+                var size = window.FindControl<NumericUpDown>("BrushSize")!;
+                var combo = pane.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(c => c.Items.Cast<object>().Any(i => i?.ToString() == "Favorites"));
+                var document = window.FindControl<DocumentView>("View")!.Document;
+                int history = document.HI;
+                var first = window.CurrentBrush;
+
+                size.Value = 22m;
+                Assert.True(search.Focus());
+                window.KeyTextInput("   texture    GOUACHE ");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("Gouache Texture", AutomationProperties.GetName(Assert.Single(list.Items.OfType<ListBoxItem>())));
+                Assert.Same(first, window.CurrentBrush);
+                Assert.Equal(22m, size.Value);
+
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Assert.Equal(custom.Name, window.CurrentBrush.Name);
+                Assert.Equal(33m, size.Value);
+                Click(window, star);
+                Assert.Equal("Remove current brush from favorites", AutomationProperties.GetName(star));
+
+                Assert.True(search.Focus());
+                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(string.IsNullOrEmpty(search.Text));
+                Assert.Equal("Digital illustration", combo.SelectedItem);
+                Assert.Equal(custom.Name, window.CurrentBrush.Name);
+
+                // Watercolor is in Other brushes, but is searchable from Digital illustration.
+                window.KeyTextInput("Watercolor");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("Watercolor", AutomationProperties.GetName((ListBoxItem)list.Items[0]!));
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Assert.Equal("Watercolor", window.CurrentBrush.Name);
+                Click(window, star);
+                combo.SelectedItem = "Favorites";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { custom.Name, "Watercolor" }, BrushRows(list));
+                Assert.True(string.IsNullOrEmpty(search.Text));
+                Assert.Equal(history, document.HI);
+            });
+
+            WithWindow(window =>
+            {
+                var pane = window.FindControl<DockPanel>("BrushPane")!;
+                var combo = pane.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(c => c.Items.Cast<object>().Any(i => i?.ToString() == "Favorites"));
+                var list = window.FindControl<ListBox>("BrushPaneList")!;
+                var star = pane.GetVisualDescendants().OfType<Button>()
+                    .Single(b => (AutomationProperties.GetName(b) ?? "").Contains("current brush to favorites", StringComparison.Ordinal)
+                        || (AutomationProperties.GetName(b) ?? "").Contains("current brush from favorites", StringComparison.Ordinal));
+                combo.SelectedItem = "Favorites";
+                Assert.Equal(new[] { custom.Name, "Watercolor" }, BrushRows(list));
+                list.SelectedIndex = 1;
+                Click(window, star);
+                Assert.Equal(new[] { custom.Name }, BrushRows(list));
+                window.DeleteCustomBrush(custom.Name);
+                Assert.Empty(BrushCatalog.ReadFavorites(store));
+                Assert.Empty(BrushCatalog.ReadSettings(store).Groups);
+            });
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+
+        void WithWindow(Action<MainWindow> exercise)
+        {
+            var window = new MainWindow { CustomBrushStore = new CustomBrushLibrary(directory) };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                using (window.CaptureRenderedFrame()) { }
+                exercise(window);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+
+        static string[] BrushRows(ListBox list) =>
+            list.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName).ToArray();
+
+        static void Click(MainWindow window, Button button)
+        {
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
     [AvaloniaFact]
     public void Brush_pane_groups_show_duplicates_and_size_favorites_without_touching_document_history()
     {

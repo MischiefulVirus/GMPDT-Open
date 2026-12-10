@@ -166,17 +166,26 @@ namespace PaintClone
         }
 
         /// <summary>Adds or replaces a profile by name and writes the set atomically.</summary>
-        public bool Save(StudioProfile profile)
+        public bool Save(StudioProfile profile) => Save(profile, replace: true);
+
+        internal bool Save(StudioProfile profile, bool replace)
         {
             if (profile == null) throw new ArgumentNullException(nameof(profile));
             string name = NormalizeName(profile.Name) ??
                 throw new ArgumentException(
                     $"Give the layout a name of at most {MaxNameLength} characters.", nameof(profile));
 
+            using var update = LockUpdate();
             var profiles = new List<StudioProfile>();
             foreach (var existing in Load())
-                if (!string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!replace) return false;
+                }
+                else
                     profiles.Add(existing);
+            }
             profiles.Add(new StudioProfile(name, profile.ToolsVisible, profile.InspectorVisible,
                 ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth),
                 profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels)
@@ -188,9 +197,44 @@ namespace PaintClone
             return true;
         }
 
+        internal bool Rename(string name, string replacement)
+        {
+            replacement = NormalizeName(replacement) ?? throw new ArgumentException(
+                $"Give the layout a name of at most {MaxNameLength} characters.", nameof(replacement));
+            using var update = LockUpdate();
+            var profiles = new List<StudioProfile>(Load());
+            int index = profiles.FindIndex(profile => string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (index < 0) return false;
+            int existing = profiles.FindIndex(profile => string.Equals(profile.Name, replacement, StringComparison.OrdinalIgnoreCase));
+            if (existing >= 0 && existing != index)
+                throw new ArgumentException("A layout with that name already exists.", nameof(replacement));
+
+            var profile = profiles[index];
+            profiles[index] = new StudioProfile(replacement, profile.ToolsVisible, profile.InspectorVisible,
+                profile.ToolsWidth, profile.InspectorWidth, profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels);
+            Write(profiles);
+            return true;
+        }
+
+        internal bool Delete(string name)
+        {
+            using var update = LockUpdate();
+            var profiles = new List<StudioProfile>(Load());
+            if (profiles.RemoveAll(profile => string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase)) == 0)
+                return false;
+            Write(profiles);
+            return true;
+        }
+
+        private FileStream LockUpdate()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath));
+            return new FileStream(filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+
         private static byte[] ReadBounded(string path)
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var buffer = new byte[MaxFileBytes + 1];
             int total = 0, read;
             while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)

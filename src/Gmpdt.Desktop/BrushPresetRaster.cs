@@ -99,6 +99,7 @@ namespace PaintClone
         private readonly bool aa;
         private readonly int color, secondaryColor;
         private readonly RecolorOptions recolor;
+        private readonly Action<SD.Rectangle> touch;
         private readonly PenPressureSettings pressure;
         private readonly AutomationOptions automation;
         private readonly int recolorTolerance;
@@ -125,10 +126,12 @@ namespace PaintClone
         internal BrushPresetRaster(SD.Bitmap target, int width, int height, BrushPreset preset,
             SD.Color primary, SD.Color secondary, double diameter, double hardnessPercent, double opacity, bool antialias,
             RecolorOptions recolor = null, AutomationOptions automation = null, PenPressureSettings pressure = default,
-            bool usePresetPressure = false, bool allowEndTaper = true, byte[] pigmentSelection = null)
+            bool usePresetPressure = false, bool allowEndTaper = true, byte[] pigmentSelection = null,
+            Action<SD.Rectangle> touch = null)
         {
             bitmap = target ?? throw new ArgumentNullException(nameof(target));
             this.recolor = recolor;
+            this.touch = touch ?? recolor?.Touch;
             this.automation = automation;
             preset = recolor != null ? BrushPreset.Builtins[0] : preset;
             this.preset = preset ?? throw new ArgumentNullException(nameof(preset));
@@ -747,7 +750,7 @@ namespace PaintClone
             if (changed)
             {
                 Modified = true;
-                recolor?.Touch?.Invoke(region);
+                touch?.Invoke(region);
             }
         }
 

@@ -56,6 +56,10 @@ namespace PaintClone
         private SD.RectangleF? shapeGuide;
         private PointF? shapeGuideTail;
         private bool dirty = true;
+        private bool fullRefreshPending = true;
+        private Document surfaceDocument;
+        private long surfaceRevision = -1;
+        private bool surfaceSolo;
         private bool fitPending = true;
         private bool fitShrinkOnly;
         private Point pointer;
@@ -133,6 +137,13 @@ namespace PaintClone
         }
 
         public void Refresh()
+        {
+            fullRefreshPending = true;
+            RefreshFromDocument();
+        }
+
+        // Only use when all pixel changes were registered with the document.
+        internal void RefreshFromDocument()
         {
             dirty = true;
             InvalidateVisual();
@@ -512,26 +523,37 @@ namespace PaintClone
         {
             if (Document == null || Document.W <= 0 || Document.H <= 0) return;
             if (surface != null && (surface.PixelSize.Width != Document.W || surface.PixelSize.Height != Document.H))
-            {
-                surface.Dispose();
-                surface = null;
-                dirty = true;
-            }
+                DisposeSurface();
             if (surface == null)
             {
                 surface = new WriteableBitmap(new PixelSize(Document.W, Document.H), new Vector(96, 96),
                     PixelFormat.Bgra8888, AlphaFormat.Unpremul);
-                dirty = true;
+                dirty = fullRefreshPending = true;
             }
-            if (!dirty) return;
-            dirty = false;
-
-            if (ShowOnlyActiveLayer?.Invoke(Document) == true)
+            bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
+            bool reuse = !fullRefreshPending && ReferenceEquals(Document, surfaceDocument) && solo == surfaceSolo;
+            long revision = Document.DisplayRevision;
+            if (reuse && (!dirty || surfaceRevision == revision))
             {
-                using var solo = CreateSoloLayerPreview(Document);
-                CopyToSurface(surface, solo);
+                dirty = false;
+                return;
             }
-            else CopyToSurface(surface, Document.Composite());
+
+            if (solo)
+            {
+                using var preview = CreateSoloLayerPreview(Document);
+                CopyToSurface(surface, preview);
+            }
+            else
+            {
+                SD.Rectangle? region = reuse ? Document.DisplayRegionSince(surfaceRevision) : null;
+                CopyToSurface(surface, Document.Composite(), region);
+            }
+            Document.AcknowledgeDisplayRevision(revision);
+            surfaceDocument = Document;
+            surfaceRevision = revision;
+            surfaceSolo = solo;
+            dirty = fullRefreshPending = false;
         }
 
         internal static SD.Bitmap CreateSoloLayerPreview(Document document)
@@ -542,32 +564,37 @@ namespace PaintClone
             return Document.Compose(new[] { layer }, document.W, document.H);
         }
 
-        internal static unsafe void CopyToSurface(WriteableBitmap target, SD.Bitmap source)
+        internal static unsafe void CopyToSurface(WriteableBitmap target, SD.Bitmap source, SD.Rectangle? region = null)
         {
             // Both surfaces carry straight BGRA bytes. A raw copy avoids an intermediate
             // int array without premultiplying or losing RGB in fully transparent pixels.
-            var area = new SD.Rectangle(0, 0, source.Width, source.Height);
+            var bounds = new SD.Rectangle(0, 0, source.Width, source.Height);
+            var area = region ?? bounds;
+            if (!bounds.Contains(area) || area.Width <= 0 || area.Height <= 0)
+                throw new ArgumentOutOfRangeException(nameof(region));
             int rowBytes = checked(area.Width * sizeof(int));
+            int canvasRowBytes = checked(source.Width * sizeof(int));
             var pixels = source.LockBits(area, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
             try
             {
                 using var frame = target.Lock();
-                if (frame.Size.Width != area.Width || frame.Size.Height != area.Height ||
+                if (frame.Size.Width != source.Width || frame.Size.Height != source.Height ||
                     pixels.Width != area.Width || pixels.Height != area.Height ||
                     pixels.Scan0 == IntPtr.Zero || frame.Address == IntPtr.Zero ||
-                    Math.Abs((long)pixels.Stride) < rowBytes || frame.RowBytes < rowBytes)
+                    Math.Abs((long)pixels.Stride) < rowBytes || frame.RowBytes < canvasRowBytes)
                     throw new InvalidOperationException("Invalid canvas bitmap layout.");
 
+                byte* destination = (byte*)frame.Address + (long)area.Y * frame.RowBytes + (long)area.X * sizeof(int);
                 if (pixels.Stride == rowBytes && frame.RowBytes == rowBytes)
                 {
                     long bytes = (long)rowBytes * area.Height;
-                    Buffer.MemoryCopy((void*)pixels.Scan0, (void*)frame.Address, bytes, bytes);
+                    Buffer.MemoryCopy((void*)pixels.Scan0, destination, bytes, bytes);
                     return;
                 }
 
                 for (int y = 0; y < area.Height; y++)
                     Buffer.MemoryCopy((byte*)pixels.Scan0 + (long)y * pixels.Stride,
-                        (byte*)frame.Address + (long)y * frame.RowBytes, rowBytes, rowBytes);
+                        destination + (long)y * frame.RowBytes, rowBytes, rowBytes);
             }
             finally { source.UnlockBits(pixels); }
         }
@@ -576,6 +603,7 @@ namespace PaintClone
         {
             surface?.Dispose();
             surface = null;
+            surfaceDocument = null;
         }
     }
 }

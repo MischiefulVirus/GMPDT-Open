@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using PaintClone;
@@ -136,7 +137,52 @@ public class StudioProfilesTests : IDisposable
             .Select(item => AutomationProperties.GetName(item)).ToList();
         Assert.Contains("Restore Defaults", children);
         Assert.Contains("Save Layout", children);
+        Assert.Contains("Manage Layouts", children);
         Assert.Contains("Bench", children);
+    }
+
+    [AvaloniaFact]
+    public void ManageLayoutsRenamesAndDeletesThroughTheMenu()
+    {
+        var store = new StudioProfileStore(file);
+        store.Save(new StudioProfile("Bench", true, true, 150, 340, true, "CLH", 3));
+        using var s = new Session(store);
+        var menu = s.Window.GetLogicalDescendants().OfType<Menu>().First();
+        var studio = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Studio");
+        var layouts = Assert.Single(studio.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Workspace Layouts");
+        var manage = Assert.Single(layouts.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Manage Layouts");
+
+        manage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var dialog = Assert.Single(s.Window.OwnedWindows);
+        Click(dialog, "Rename…");
+        var prompt = Assert.Single(dialog.OwnedWindows);
+        Assert.Single(prompt.GetLogicalDescendants().OfType<TextBox>()).Text = "Painting";
+        Click(prompt, "OK");
+
+        Assert.Null(new StudioProfileStore(file).Find("Bench"));
+        var renamed = new StudioProfileStore(file).Find("Painting");
+        Assert.NotNull(renamed);
+        Assert.Equal(340, renamed.InspectorWidth);
+        Assert.Equal("CLH", renamed.InspectorOrder);
+        Assert.Equal(3, renamed.FloatingPanels);
+        Assert.Contains(layouts.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Painting");
+
+        Click(dialog, "Delete…");
+        Click(Assert.Single(dialog.OwnedWindows), "Cancel");
+        Assert.NotNull(store.Find("Painting"));
+        Click(dialog, "Delete…");
+        Click(Assert.Single(dialog.OwnedWindows), "OK");
+        Assert.Empty(new StudioProfileStore(file).Load());
+        Assert.DoesNotContain(layouts.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Painting");
+        Click(dialog, "Close");
+
+        static void Click(Window owner, string label)
+        {
+            var button = Assert.Single(owner.GetLogicalDescendants().OfType<Button>(), item => Equals(item.Content, label));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
     }
 
     [Fact]
@@ -160,13 +206,31 @@ public class StudioProfilesTests : IDisposable
     {
         var store = new StudioProfileStore(file);
         store.Save(new StudioProfile("Shared", true, true, 120, 280));
-        store.Save(new StudioProfile("shared", false, false, 210, 400));
+        var replacement = new StudioProfile("shared", false, false, 210, 400);
+        Assert.False(new StudioProfileStore(file).Save(replacement, replace: false));
+        Assert.Equal(120, store.Find("Shared").ToolsWidth);
+        store.Save(replacement);
 
         var loaded = store.Load();
         Assert.Single(loaded);
         Assert.Equal("shared", loaded[0].Name);
         Assert.False(loaded[0].ToolsVisible);
         Assert.Equal(210, loaded[0].ToolsWidth);
+    }
+
+    [Fact]
+    public void RenameRejectsNameCollisionAndHandlesCaseChanges()
+    {
+        var store = new StudioProfileStore(file);
+        store.Save(new StudioProfile("Paint", true, true, 140, 300));
+        store.Save(new StudioProfile("Photo", false, true, 100, 340));
+        Assert.Throws<ArgumentException>(() => store.Rename("Paint", " pHoTo "));
+        Assert.True(store.Rename("paint", "PAINT"));
+        Assert.False(store.Rename("Missing", "New"));
+
+        Assert.Equal("PAINT", store.Find("Paint").Name);
+        Assert.Equal(140, store.Find("Paint").ToolsWidth);
+        Assert.Equal(340, store.Find("Photo").InspectorWidth);
     }
 
     [Fact]
