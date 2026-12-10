@@ -1,17 +1,43 @@
-# GMPDT
+<h1 align="center">GMPDT</h1>
 
-GMPDT is a raster graphics editor for Windows and Linux. Both platforms use the
-same Avalonia editor, canvas, effects, and document engine. Work by hand or use
-the local [Model Context Protocol](https://modelcontextprotocol.io/) bridge to
-create canvases, edit layers, run effects, inspect pixels, and export artwork.
+<p align="center"><strong>Draw, layer, and glitch.</strong><br>
+A desktop raster editor for Windows and Linux.</p>
 
-[![Unified Windows and Linux checks](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml/badge.svg)](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
+<p align="center">
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip">Download for Windows</a> ·
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz">Download for Linux</a> ·
+  <a href="#downloads">Setup</a> ·
+  <a href="docs/user-guide/README.md">Illustrated guide</a>
+</p>
 
-- Paint with customizable brushes, editable text and shapes, selections, blend modes, and OpenRaster layers.
-- Use procedural filters, glitch effects, dithering, timeline animation, and 53 local MCP commands.
-- Build custom effects with the .NET plugin SDK. See the [editor guide](docs/PAINTCLONE-GUIDE.md) and [feature reference](docs/REFERENCE.md).
-- Start with the [illustrated user guide](docs/user-guide/README.md) for the workspace, layered practice art, Brush Lab, animation, comics, print, and local automation.
-- See the [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md) for verified overlap and remaining gaps.
+<p align="center">
+  <a href="https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml"><img src="https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml/badge.svg" alt="Windows and Linux checks"></a>
+</p>
+
+<p align="center">
+  <a href="docs/user-guide/README.md"><img src="docs/readme/editor-workspace.png" width="1120" alt="GMPDT editing a layered night landscape, with brush presets on the left and layers and colors on the right"></a>
+</p>
+
+<p align="center"><em>Try the artwork in the screenshot: <a href="docs/user-guide/examples/afterimage-starter.ora">Afterimage starter project</a>.</em></p>
+
+## See it in action
+
+| Brush Lab | Find Effects |
+| :--- | :--- |
+| <a href="docs/user-guide/images/brush-lab.png"><img src="docs/user-guide/images/brush-lab.png" width="400" alt="Brush Lab showing pressure-sensitive ink samples and a test pad"></a> | <a href="docs/user-guide/images/find-effects-glitch.png"><img src="docs/user-guide/images/find-effects-glitch.png" width="400" alt="Effects browser with glitch categories, matching effects, and a Preview button"></a> |
+| Shape a brush with pressure curves, textures, and layered strokes. Try it on a test pad before painting. [Brush guide](docs/user-guide/brushes-and-inking.md) | Search glitch, dithering, and other effects. Preview changes on the canvas before applying them. [Effect reference](docs/REFERENCE.md) |
+
+| Frame animation | Settings and themes |
+| :--- | :--- |
+| <a href="docs/user-guide/images/animation-timeline.png"><img src="docs/user-guide/images/animation-timeline.png" width="400" alt="Timeline showing five frames of a bouncing ball with adjustable frame durations"></a> | <a href="docs/readme/settings.png"><img src="docs/readme/settings.png" width="400" alt="Settings window with categories for appearance, pen pressure, graphics, updates, recovery, plugins, and automation"></a> |
+| Work frame by frame with onion skinning and per-frame timing, then export GIF or APNG. [Animation guide](docs/user-guide/animation-comics-print.md) | Pick a theme, edit shortcuts, or change your pen and update preferences in one place. [Settings guide](docs/user-guide/README.md#change-app-settings) |
+
+| Comic and print tools | 16-bit editing |
+| :--- | :--- |
+| <a href="docs/user-guide/images/comic-cover-guides.png"><img src="docs/user-guide/images/comic-cover-guides.png" width="400" alt="Comic cover spread with trim, spine, and bleed guides"></a> | <a href="docs/user-guide/images/precision-workspace.png"><img src="docs/user-guide/images/precision-workspace.png" width="400" alt="16-bit document tab with layers, precision controls, and a sunset illustration"></a> |
+| Lay out panels and cover spreads with print guides, then prepare CMYK exports. [Print workflows](docs/ILLUSTRATION-WORKFLOWS.md) | Paint and adjust layered 16-bit images in a dedicated tab without reducing the stored samples to 8-bit. [High bit depth guide](docs/HIGH-BIT-DEPTH.md) |
+
+[Full feature reference](docs/REFERENCE.md) · [FireAlpaca workflow comparison](docs/FIREALPACA-PARITY.md)
 
 ## Downloads
 
