@@ -30,6 +30,10 @@ active tool. **3. Tab:** check this before editing. **4. Tools:** choose what to
 do on the canvas. **5. Layers:** choose what to edit. **6. Colors:** choose what
 to paint with. **Ctrl+Z** undoes a committed edit; **Ctrl+B** fits the canvas.
 
+Tip: Press **Ctrl+Shift+P** (or choose **Help → Find Command…**) and type a
+command name or category if you do not know which menu it lives in. Use the
+arrow keys to pick a result, then press **Enter**.
+
 ## Change app settings
 
 Open **Settings** from the top bar. Pick a category on the left, then adjust

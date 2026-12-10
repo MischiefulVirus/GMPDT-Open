@@ -51,6 +51,21 @@ that should not define a boundary. The fill only modifies the selected
 destination layer. **Eraser Bucket** and **Magic Wand** can use the same
 reference; **Color Picker** can sample its color.
 
+## Pick a brush and colors for the job
+
+| If you want… | Start here |
+| --- | --- |
+| Tapered outlines and detail lines | **Fine Inker** |
+| An even, untapered outline | **Monoline Pen** |
+| Soft shadows that build up gradually | **Soft Airbrush** on a separate layer |
+| A crisp single-pixel correction | **Pencil**, not Paintbrush |
+
+In the Colors pane, open **Palette → Full-size palettes**. Each preset fills
+one 48-swatch page. Try **Portrait Studio** for skin and shadow ramps,
+**Terrain Atlas** for backgrounds, or **Night Signal** for dark neutrals and
+bright accents. Choosing a palette changes the available swatches; it does
+not recolor existing artwork.
+
 ## Set up Brush Lab and tablet pressure
 
 Select **Paintbrush**, choose a preset, then click **Edit** in the brush pane.

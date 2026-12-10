@@ -49,6 +49,16 @@ already-captured frames. Save the editable project as ORA; another ORA reader
 may display a visible GMPDT draft as hidden. PSD export will not silently send
 draft layers; remove drafts from a delivery copy or keep the work in ORA.
 
+### Preview layer opacity and blend
+
+Open **Layer Properties** by double-clicking the layer row, pressing **F4**,
+or clicking the sliders icon at the bottom of **Layers**. Drag the opacity
+slider or set a percentage next to it. The canvas and layer row show the
+change while the dialog is still open. Try a blend mode in the same dialog,
+then click **OK** to keep both changes as one undo step or **Cancel** to
+restore the original. These instructions are for ordinary raster documents;
+16-bit tabs use their own layer controls.
+
 ## Exercise: mask the horizon light
 
 1. Select **Horizon light**, then press **Ctrl+D** to clear any selection.
