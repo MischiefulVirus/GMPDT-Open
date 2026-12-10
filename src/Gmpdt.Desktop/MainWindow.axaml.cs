@@ -847,7 +847,7 @@ namespace PaintClone
                     brushSize, brushHardness, opacity, this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true,
                     pressure: penStrokePointer != null ? penPressureSettings : default,
                     usePresetPressure: penStrokePointer != null, allowEndTaper: strokeRuler == null || strokeRuler.Passes <= 1,
-                    pigmentSelection: strokeSelection);
+                    pigmentSelection: strokeSelection, touch: strokeDocument.Touch);
                 brushRaster = MakeRaster();
                 brushRateTime = 0;
                 brushRate = 0;
@@ -862,11 +862,9 @@ namespace PaintClone
                     {
                         if (!painting || brushRaster == null || !HasCurrentStrokeTarget() || !IsVisible) return;
                         if (!brushRaster.ApplyInkDwell(elapsed)) return;
-                        doc.Touch();
-                        view.Refresh();
+                        view.RefreshFromDocument();
                     });
-                if (doc.Active == strokeLayer) doc.Touch();
-                view.Refresh();
+                view.RefreshFromDocument();
                 return;
             }
             bool antialias = HasWidthOptions && this.FindControl<ToggleButton>("BrushAntialias").IsChecked == true;
@@ -888,7 +886,7 @@ namespace PaintClone
                 PaintRulerEraser(at, initial: true);
             }
             else Dab(at);
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         // History restore can dispose and replace every layer bitmap while the
@@ -904,15 +902,14 @@ namespace PaintClone
             if (brushRaster != null)
             {
                 UpdateBrushPath(at);
-                doc.Touch();
-                view.Refresh();
+                view.RefreshFromDocument();
                 return;
             }
             if (tool == PaintTool.Pencil)
             {
                 PencilDab(lastPaint, at);
                 lastPaint = at;
-                view.Refresh();
+                view.RefreshFromDocument();
                 return;
             }
             if (eraserPassPoints != null)
@@ -920,12 +917,12 @@ namespace PaintClone
                 brushFiltered = BrushFilterPoint(brushFiltered, at, brushPreset,
                     this.FindControl<ToggleButton>("BrushSmoothing")?.IsChecked != false);
                 PaintRulerEraser(brushFiltered);
-                view.Refresh();
+                view.RefreshFromDocument();
                 return;
             }
             PaintEraserSegment(lastPaint, at);
             lastPaint = at;
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         private void UpdateBrushPath(SD.PointF at)
@@ -1045,14 +1042,17 @@ namespace PaintClone
             if (strokeGraphics == null) return;
             int alpha = (int)Math.Round(strokeColor.A * opacity);
             PencilSegment(strokeGraphics, a, b, SColor.FromArgb(alpha, strokeColor.R, strokeColor.G, strokeColor.B));
+            var start = PencilPixel(a);
+            var end = PencilPixel(b);
+            doc.Touch(SD.Rectangle.FromLTRB(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y),
+                Math.Max(start.X, end.X) + 1, Math.Max(start.Y, end.Y) + 1));
         }
 
         private void AddBrushReleasePoint(SD.PointF at)
         {
             if (brushRaster == null || !HasCurrentStrokeTarget()) return;
             AddMappedBrushPoint(at);
-            if (doc != null && doc.Active == strokeLayer) doc.Touch();
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         private void Dab(SD.PointF at)
@@ -1064,6 +1064,7 @@ namespace PaintClone
             }
             if (strokeGraphics == null) return;
             float radius = (float)(brushSize / 2);
+            float reach = radius;
             int alpha = (int)Math.Round(255 * opacity);
             SColor color = tool == PaintTool.Eraser
                 ? SColor.FromArgb(0, 0, 0, 0)
@@ -1074,9 +1075,14 @@ namespace PaintClone
                 using var soft = new SD.SolidBrush(softColor);
                 float outer = radius * 1.35f;
                 strokeGraphics.FillEllipse(soft, at.X - outer, at.Y - outer, outer * 2, outer * 2);
+                reach = outer;
             }
             using var brush = new SD.SolidBrush(color);
             strokeGraphics.FillEllipse(brush, at.X - radius, at.Y - radius, radius * 2, radius * 2);
+            // Include the antialiased edge of both ellipses.
+            reach += 1;
+            doc.Touch(SD.Rectangle.FromLTRB((int)MathF.Floor(at.X - reach), (int)MathF.Floor(at.Y - reach),
+                (int)MathF.Ceiling(at.X + reach), (int)MathF.Ceiling(at.Y + reach)));
         }
 
         private void FinishStroke()
