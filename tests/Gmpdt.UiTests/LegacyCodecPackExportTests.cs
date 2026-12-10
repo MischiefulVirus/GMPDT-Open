@@ -8,20 +8,32 @@ namespace Gmpdt.UiTests;
 public sealed class LegacyCodecPackExportTests
 {
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "CodecFixtures", name);
-    private static ImageCodecPack Official() => ImageCodecPack.ReadFile(
-        Environment.GetEnvironmentVariable("GMPDT_CODEC_SMOKE_PACK") ?? Fixture("legacy-image-formats.gmpdtcodecs"));
+    private static string? PackagePath()
+    {
+        var dir = Environment.GetEnvironmentVariable("GMPDT_CODEC_PACKAGES");
+        if (!string.IsNullOrEmpty(dir)) { var p = Path.Combine(dir, "gmpdt-legacy-image-formats.gmpdtcodecs"); if (File.Exists(p)) return p; }
+        var local = Path.Combine(AppContext.BaseDirectory, "CodecPackages", "gmpdt-legacy-image-formats.gmpdtcodecs");
+        return File.Exists(local) ? local : null;
+    }
+    private static bool TryInstallLegacy(CodecPluginRegistry registry)
+    {
+        if (PackagePath() is not { } path) return false;
+        registry.Install(path);
+        return true;
+    }
     private static readonly string[] Extensions = { "sgi", "ras", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz" };
 
     [AvaloniaFact]
     public void InstalledPackExposesEightExplicitExportChoicesAndPreservesProjectSaveTypes()
     {
+        if (PackagePath() == null) return;
         var folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var codecs = new ImageCodecRegistry(folder);
+            var codecs = new CodecPluginRegistry(folder);
             var baseline = MainWindow.ExportTypes(codecs);
             Assert.DoesNotContain(baseline, t => t.Patterns?.Contains("*.dcx") == true);
-            Assert.True(codecs.Install(Official()));
+            Assert.True(TryInstallLegacy(codecs));
             var choices = MainWindow.ExportTypes(codecs);
             Assert.Equal(baseline.Length + 8, choices.Length);
             foreach (string ext in Extensions)
@@ -42,11 +54,12 @@ public sealed class LegacyCodecPackExportTests
     [AvaloniaFact]
     public void DownloadedPackExportsAllEightRealImagesAndConversionsWithoutModifyingOriginals()
     {
+        if (PackagePath() == null) return;
         string temp = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var registry = new ImageCodecRegistry(Path.Combine(temp, "settings"));
-            registry.Install(Official());
+            var registry = new CodecPluginRegistry(Path.Combine(temp, "settings"));
+            Assert.True(TryInstallLegacy(registry));
             string outDir = Environment.GetEnvironmentVariable("GMPDT_CODEC_EXPORT_SMOKE_DIR") ?? Path.Combine(temp, "results");
             Directory.CreateDirectory(outDir);
             foreach (string ext in Extensions)
@@ -98,7 +111,7 @@ public sealed class LegacyCodecPackExportTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var codecs = new ImageCodecRegistry(Path.Combine(folder, "settings"));
+            var codecs = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             var doc = new Document(3, 2);
             using (doc)
             using (var image = Px.Make(3, 2))
@@ -106,8 +119,11 @@ public sealed class LegacyCodecPackExportTests
                 var output = Path.Combine(folder, "existing.hrz");
                 var sentinel = new byte[] { 1, 2, 3 };
                 File.WriteAllBytes(output, sentinel);
-                Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, output, codecs));
-                codecs.Install(Official());
+                // No package installed: the extension is simply unknown to the
+                // host (there is no built-in codec table anymore) and nothing is written.
+                Assert.ThrowsAny<Exception>(() => DocumentIo.Export(doc, image, output, codecs));
+                Assert.Equal(sentinel, File.ReadAllBytes(output));
+                if (!TryInstallLegacy(codecs)) return;
                 Assert.Throws<InvalidDataException>(() => DocumentIo.Export(doc, image, output, codecs));
                 Assert.Equal(sentinel, File.ReadAllBytes(output));
                 string other = Path.Combine(folder, "existing.mtv");

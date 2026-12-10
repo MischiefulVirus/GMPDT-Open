@@ -48,6 +48,8 @@ def pinned(package, source):
         ("nwayland/0.11.0", "https://github.com/kekekeks/nwayland", "2c37c6f84c45e2e0428221b24ff486187e8ae873"): "NWayland-0.11.0-LICENSE.md",
         ("tmds.dbus.protocol/0.94.1", "https://github.com/tmds/tmds.dbus", "b4a7fed0b878f74cb54f7cca84d2889af4e596ba"): "Tmds.DBus.Protocol-0.94.1-COPYING.txt",
         ("avalonia.buildservices/12.0.0", "https://github.com/avaloniaui/avalonia.buildservices", "685c3525eec51a4e96903c1b163b5a0c6aaf2709"): "Avalonia.BuildServices-12.0.0-LICENSE.txt",
+        ("charls.managed/0.9.0", "https://github.com/team-charls/charls-dotnet", "39f4ff5cbd6856906fe8b5078e8bfac2bb8dc7c9"): "CharLS.Managed-0.9.0-LICENSE.md",
+        ("corej2k/2.3.3.91", "https://github.com/cinderblocks/corej2k", "4405df86bcd3c41bca9e0c12f3094209834bbba7"): "CoreJ2K-2.3.3.91-LICENSE.txt",
     }
     if name == "qrcoder" and version == "1.7.0":
         return [LEGACY / "QRCoder-LICENSE.txt", LEGACY / "QRCoder.txt"]
@@ -219,6 +221,8 @@ def main():
         lines.append(f"- **{key}** — [{folder}]({folder}/); NuGet SHA-512 (base64) `{digest}`."
                      + (f" Source: {url}" + (f" @ `{commit}`." if commit else ".") if url else ""))
     pinned_copies = sorted(LEGACY.glob("Palette-*.txt"))
+    if "paintclone.core.dll" in published_files:
+        pinned_copies.append(BUNDLED / "QOY-LICENSE.txt")
     if needs_apphost:
         for kind in ("LICENSE", "THIRD-PARTY-NOTICES"):
             pinned_copies.append(BUNDLED / f"dotnet-apphost-{args.apphost_version}-{kind}.txt")

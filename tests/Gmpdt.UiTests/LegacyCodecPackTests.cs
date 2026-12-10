@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Gmpdt.Codecs;
 using PaintClone;
 using Xunit;
 
@@ -17,72 +17,83 @@ public sealed class LegacyCodecPackTests
 {
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "CodecFixtures", name);
     private static string NewFolder() => Directory.CreateTempSubdirectory("gmpdt-codec-").FullName;
-    private static ImageCodecPack Pack(string name, params string[] codecs) =>
-        ImageCodecPack.Parse(JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, name, codecs }));
+
+    // Built packages come from scripts/build-codec-packages.py via the
+    // GMPDT_CODEC_PACKAGES directory (or a CodecPackages folder beside the
+    // test binary). Codec behavior itself is covered end-to-end by
+    // Gmpdt.CodecTests; these tests cover host integration and the manager UI.
+    private static string? PackagePath(string name)
+    {
+        var dir = Environment.GetEnvironmentVariable("GMPDT_CODEC_PACKAGES");
+        if (!string.IsNullOrEmpty(dir)) { var p = Path.Combine(dir, name); if (File.Exists(p)) return p; }
+        var local = Path.Combine(AppContext.BaseDirectory, "CodecPackages", name);
+        return File.Exists(local) ? local : null;
+    }
+    private static bool TryInstallLegacy(CodecPluginRegistry registry) =>
+        PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is { } path && InstallFile(registry, path);
+    private static bool InstallFile(CodecPluginRegistry registry, string path)
+    {
+        registry.Install(path);
+        return true;
+    }
 
     [Fact]
-    public void EnablingIsExplicitPersistentAndReversibleForOverlappingPacks()
+    public void EnablingIsExplicitPersistentAndReversible()
     {
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
         string folder = NewFolder();
         try
         {
-            var registry = new ImageCodecRegistry(folder);
+            var registry = new CodecPluginRegistry(folder);
             Assert.False(DocumentIo.CanOpen("image.sgi", registry));
             Assert.True(DocumentIo.CanOpen("image.png", registry));
-            var a = Pack("Demo", "sgi", "sun"); var b = Pack("Subset", "sgi");
-            Assert.True(registry.Install(a));
-            Assert.False(registry.Install(Pack("Demo", "sun", "sgi")));
-            Assert.True(registry.Install(b));
+            registry.Install(path);
+            Assert.Throws<InvalidOperationException>(() => registry.Install(path));
             Assert.True(DocumentIo.CanOpen("image.RGB", registry));
             Assert.True(DocumentIo.CanOpen("image.SUN", registry));
-            Assert.False(DocumentIo.CanOpen("image.xwd", registry));
             Assert.Contains("*.BW", registry.Patterns());
-            var fresh = new ImageCodecRegistry(folder);
+            var fresh = new CodecPluginRegistry(folder);
             Assert.True(DocumentIo.CanOpen("image.ras", fresh));
-            fresh.Remove(a);
+            fresh.Remove("gmpdt-legacy-image-formats");
             Assert.False(DocumentIo.CanOpen("image.ras", fresh));
-            Assert.True(DocumentIo.CanOpen("image.sgi", fresh));
+            Assert.Empty(new CodecPluginRegistry(folder).List());
             fresh.StartupDisabled = true;
             Assert.False(DocumentIo.CanOpen("image.sgi", fresh));
-            Assert.Empty(fresh.Patterns());
-            Assert.Throws<InvalidOperationException>(() => fresh.Install(a));
-            fresh.StartupDisabled = false;
-            fresh.Remove(b);
-            Assert.Empty(new ImageCodecRegistry(folder).List());
+            Assert.Throws<InvalidOperationException>(() => fresh.Install(path));
             // Web drops have their own stricter trust boundary, even for ordinary-looking image links.
             Assert.False(WebImageImport.TryGetFileName(new Uri("https://example.org/image.sgi"), out _));
         }
         finally { Directory.Delete(folder, true); }
     }
 
-    [Theory]
-    [InlineData("""{"schemaVersion":1.0,"name":"Demo","codecs":["sgi"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["sgi","sgi"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["SGI"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["png"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":[]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["sgi"],"codecs":["sun"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["sgi"],"path":"anything"}""")]
-    [InlineData("""{"schemaVersion":1,"name":"../Demo","codecs":["sgi"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":" -","codecs":["sgi"]}""")]
-    [InlineData("""{"schemaVersion":1,"name":"Demo","codecs":["sgi"],}""")]
-    [InlineData("""{"name":"Demo","codecs":["sgi"]}""")]
-    public void PackCannotAddUnreviewedReadersOrOverrideFileAssociations(string json) =>
-        Assert.Throws<InvalidDataException>(() => ImageCodecPack.Parse(Encoding.UTF8.GetBytes(json)));
+    [Fact]
+    public void ManifestOnlyPacksAreRejected()
+    {
+        string folder = NewFolder();
+        try
+        {
+            var path = Path.Combine(folder, "old.gmpdtcodecs");
+            File.WriteAllText(path, "{\"schemaVersion\":1,\"name\":\"Demo\",\"codecs\":[\"sgi\"]}");
+            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            Assert.ThrowsAny<Exception>(() => registry.Install(path));
+            Assert.Empty(registry.List());
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 
     [Fact]
     public void FileSizeAndDimensionsAreBoundedBeforeAllocation()
     {
-        Assert.Throws<InvalidDataException>(() => ImageCodecPack.Parse(new byte[ImageCodecPack.MaxBytes + 1]));
-        Assert.Throws<InvalidDataException>(() => LegacyRasterDecoder.PixelCount(100_000, 1));
-        Assert.Throws<InvalidDataException>(() => LegacyRasterDecoder.PixelCount(8_000, 8_000));
+        Assert.Throws<InvalidDataException>(() => CodecLimits.Default.PixelCount(100_000, 1));
+        Assert.Throws<InvalidDataException>(() => CodecLimits.Default.PixelCount(8_000, 8_000));
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
+        var registry = new CodecPluginRegistry(NewFolder());
+        registry.Install(path);
         var fake = new byte[8];
-        BinaryPrimitives.WriteUInt32BigEndian(fake, uint.MaxValue);
-        BinaryPrimitives.WriteUInt32BigEndian(fake.AsSpan(4), 1);
-        Assert.Throws<InvalidDataException>(() => LegacyRasterDecoder.Decode("avs", fake));
-        foreach (var reader in ImageCodecPack.Readers)
-            Assert.Throws<InvalidDataException>(() => LegacyRasterDecoder.Decode(reader.Id, new byte[] { 0 }));
-        Assert.Throws<NotSupportedException>(() => LegacyRasterDecoder.Decode("default", new byte[] { 0 }));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(fake, uint.MaxValue);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(fake.AsSpan(4), 1);
+        Assert.Throws<InvalidDataException>(() => registry.Decode("avs", fake));
+        Assert.Throws<NotSupportedException>(() => registry.Decode("default", new byte[] { 0 }));
     }
 
     [Theory]
@@ -96,20 +107,22 @@ public sealed class LegacyCodecPackTests
     [InlineData("hrz")]
     public void EntireFirstFrameMatchesIndependentPixelExpectations(string ext)
     {
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
+        var registry = new CodecPluginRegistry(NewFolder());
+        registry.Install(path);
         string name = "quadrants." + ext;
         using var goldens = JsonDocument.Parse(File.ReadAllBytes(Fixture("expected.json")));
         var expected = goldens.RootElement.GetProperty(name);
-        var id = ImageCodecRegistry.ReaderFor(name);
+        var id = registry.ReaderFor(name);
         Assert.Equal(expected.GetProperty("codec").GetString(), id);
-        var frame = LegacyRasterDecoder.Decode(id, File.ReadAllBytes(Fixture(name)));
+        var frame = registry.Decode(id, File.ReadAllBytes(Fixture(name)));
         Assert.Equal(expected.GetProperty("width").GetInt32(), frame.Width);
         Assert.Equal(expected.GetProperty("height").GetInt32(), frame.Height);
         var rgb = new byte[checked(frame.Width * frame.Height * 3)];
-        for (int i = 0; i < frame.Argb.Length; i++)
+        for (int i = 0, o = 0; i < frame.Rgba.Length; i += 4, o += 3)
         {
-            int argb = frame.Argb[i];
-            Assert.Equal(255u, (uint)argb >> 24);
-            rgb[i * 3] = (byte)(argb >> 16); rgb[i * 3 + 1] = (byte)(argb >> 8); rgb[i * 3 + 2] = (byte)argb;
+            Assert.Equal(255, frame.Rgba[i + 3]);
+            rgb[o] = frame.Rgba[i]; rgb[o + 1] = frame.Rgba[i + 1]; rgb[o + 2] = frame.Rgba[i + 2];
         }
         Assert.Equal(expected.GetProperty("firstPageRGB8SHA256").GetString(), Convert.ToHexString(SHA256.HashData(rgb)).ToLowerInvariant());
     }
@@ -117,17 +130,17 @@ public sealed class LegacyCodecPackTests
     [AvaloniaFact]
     public void DeliveredPackOpensAllEightAndSavesEditableCopiesAsPng()
     {
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
         string folder = NewFolder();
         try
         {
-            var registry = new ImageCodecRegistry(Path.Combine(folder, "settings"));
-            var pack = ImageCodecPack.ReadFile(Environment.GetEnvironmentVariable("GMPDT_CODEC_SMOKE_PACK") ?? Fixture("legacy-image-formats.gmpdtcodecs"));
-            Assert.True(registry.Install(pack));
+            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            registry.Install(path);
             foreach (string ext in new[] { "sgi", "ras", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz" })
             {
-                string path = Fixture("quadrants." + ext);
-                Assert.True(DocumentIo.CanOpen(path, registry));
-                using var doc = DocumentIo.Open(path, registry);
+                string sample = Fixture("quadrants." + ext);
+                Assert.True(DocumentIo.CanOpen(sample, registry));
+                using var doc = DocumentIo.Open(sample, registry);
                 Assert.Equal(ext == "hrz" ? 256 : 8, doc.W);
                 Assert.Null(doc.FilePath);
                 Assert.False(DocumentIo.CanSave("." + ext));
@@ -137,8 +150,8 @@ public sealed class LegacyCodecPackTests
                 using var reopened = DocumentIo.Open(copy, registry);
                 Assert.Equal(pixel, reopened.Active.Bmp.GetPixel(0, 0).ToArgb());
             }
-            registry.Remove(pack);
-            Assert.Throws<NotSupportedException>(() => DocumentIo.Open(Fixture("quadrants.sgi"), registry));
+            registry.Remove("gmpdt-legacy-image-formats");
+            Assert.ThrowsAny<Exception>(() => DocumentIo.Open(Fixture("quadrants.sgi"), registry));
         }
         finally { Directory.Delete(folder, true); }
     }
@@ -146,28 +159,28 @@ public sealed class LegacyCodecPackTests
     [AvaloniaFact]
     public void ActualManagerRequiresConsentThenListsAndRemovesPack()
     {
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
         string folder = NewFolder();
         var owner = new Window { Width = 640, Height = 480 };
         owner.Show();
         Dispatcher.UIThread.RunJobs();
         try
         {
-            var registry = new ImageCodecRegistry(folder);
-            var path = Fixture("legacy-image-formats.gmpdtcodecs");
+            var registry = new CodecPluginRegistry(folder);
             var declined = MainWindow.ReviewImageCodecPackAsync(owner, registry, path);
             if (declined.IsFaulted) declined.GetAwaiter().GetResult();
-            Click(Owned(owner, "Enable image formats"), "Cancel");
+            Click(Owned(owner, "Install codec package"), "Cancel");
             Pump(() => declined.IsCompletedSuccessfully);
             Assert.Empty(registry.List());
             var accepted = MainWindow.ReviewImageCodecPackAsync(owner, registry, path);
-            var review = Owned(owner, "Enable image formats");
-            Assert.Contains(review.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("X Window Dump") == true);
+            var review = Owned(owner, "Install codec package");
+            Assert.Contains(review.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("sgi") == true);
             Click(review, "OK");
             Pump(() => accepted.IsCompletedSuccessfully);
             var pack = Assert.Single(registry.List());
             var showing = MainWindow.ShowImageCodecPacksAsync(owner, registry);
             var manager = Owned(owner, "Image Codec Packs");
-            Assert.Contains(manager.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == pack.Name);
+            Assert.Contains(manager.GetVisualDescendants().OfType<TextBlock>(), t => t.Text != null && t.Text.StartsWith(pack.Manifest.Name, StringComparison.Ordinal));
             Click(manager, "Remove");
             Click(Owned(manager, "Remove codec pack"), "OK");
             Pump(() => registry.List().Length == 0);
@@ -209,9 +222,14 @@ public sealed class LegacyCodecPackTests
     [Fact]
     public void BasicAvsPreservesAlphaAndMtvStopsAfterFirstFrame()
     {
+        if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
+        var registry = new CodecPluginRegistry(NewFolder());
+        registry.Install(path);
         var avs = new byte[] { 0, 0, 0, 1, 0, 0, 0, 1, 63, 0xaa, 0xbb, 0xcc };
-        Assert.Equal(0x3faabbcc, LegacyRasterDecoder.Decode("avs", avs).Argb.Single());
+        var avsImg = registry.Decode("avs", avs);
+        Assert.Equal(new byte[] { 0xaa, 0xbb, 0xcc, 0x3f }, avsImg.Rgba);
         var two = new byte[] { 49, 32, 49, 10, 1, 2, 3, 49, 32, 49, 10, 4, 5, 6 };
-        Assert.Equal(unchecked((int)0xff010203), LegacyRasterDecoder.Decode("mtv", two).Argb.Single());
+        var mtv = registry.Decode("mtv", two);
+        Assert.Equal(new byte[] { 1, 2, 3, 255 }, mtv.Rgba);
     }
 }

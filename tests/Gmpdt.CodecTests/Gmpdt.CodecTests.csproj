@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Gmpdt.CodecTests</AssemblyName>
+    <RootNamespace>Gmpdt.CodecTests</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Gmpdt.Core/Gmpdt.Core.csproj" />
+    <ProjectReference Include="../../src/Gmpdt.CodecSdk/Gmpdt.CodecSdk.csproj" />
+    <ProjectReference Include="../../src/Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+  <Target Name="CopyCodecWorkerToOutput" AfterTargets="Build">
+    <MSBuild Projects="../../src/Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=false;PublishDir=$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.exe" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

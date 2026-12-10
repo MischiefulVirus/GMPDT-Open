@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "name": "Modern Image Formats",
+  "codecs": ["qoi", "qoy", "jls", "jxl", "jxr", "jp2", "j2k", "bpg", "flif", "fuif", "jph", "heic", "avif"]
+}

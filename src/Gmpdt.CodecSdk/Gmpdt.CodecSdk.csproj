@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    GMPDT Codec SDK: the stable, versioned surface that third-party codec
+    packages are built against. GMPDT host code and codec plugins both
+    reference this assembly; the host loads exactly one copy of it (the
+    framework copy) into every plugin context so plugin/host types match.
+    See docs/CODEC-SDK.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>GMPDT.CodecSdk</AssemblyName>
+    <RootNamespace>Gmpdt.Codecs</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

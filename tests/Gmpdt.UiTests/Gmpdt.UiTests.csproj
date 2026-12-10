@@ -19,8 +19,18 @@
   <ItemGroup>
     <None Include="../../examples/legacy-codec-pack/legacy-image-formats.gmpdtcodecs;../../examples/legacy-codec-pack/samples/*"
           Link="CodecFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/modern-codec-pack/modern-image-formats.gmpdtcodecs;../../examples/modern-codec-pack/samples/*"
+          Link="ModernCodecFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../Mcp/PaintClone.Mcp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Gmpdt.Desktop/Gmpdt.Desktop.csproj" />
+    <ProjectReference Include="../../src/Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+  <Target Name="CopyCodecWorkerToOutput" AfterTargets="Build">
+    <MSBuild Projects="../../src/Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=false;PublishDir=$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.exe" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

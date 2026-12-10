@@ -61,6 +61,8 @@ jobs:
           $shard = [int]($env:GMPDT_DEV_PROFILE -replace '^development-', '')
           & ./scripts/test-development-shard.ps1 -Project $env:TEST_PROJECT -Shard $shard -ResultsDirectory 'artifacts/test-results'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Native codec workers are no longer built into the application; they
+      # ship inside the Modern codec package (see scripts/build-codec-packages.py).
       - name: Test the exact portable codec profile
         if: matrix.profile == 'portable'
         shell: pwsh

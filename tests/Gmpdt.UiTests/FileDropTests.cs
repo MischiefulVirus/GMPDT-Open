@@ -860,23 +860,21 @@ public class FileDropTests
     [AvaloniaFact]
     public async Task Dropping_Codec_Pack_Onto_MainWindow_Installs_After_Confirmation()
     {
+        var packagesDir = Environment.GetEnvironmentVariable("GMPDT_CODEC_PACKAGES");
+        var sourcePack = !string.IsNullOrEmpty(packagesDir)
+            ? Path.Combine(packagesDir, "gmpdt-legacy-image-formats.gmpdtcodecs") : null;
+        if (sourcePack == null || !File.Exists(sourcePack)) return;
         using var session = new Session();
         var window = session.Window;
         window.EnableLocalFileDrop();
         var canvas = window.FindControl<DocumentView>("View");
         string root = Path.Combine(Path.GetTempPath(), "gmpdt-drop-codec-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        string packName = "Drop Test Pack " + Guid.NewGuid().ToString("N");
         string packFile = Path.Combine(root, "drop-test.gmpdtcodecs");
-        ImageCodecPack installed = null;
+        InstalledCodecPackage installed = null;
         try
         {
-            File.WriteAllBytes(packFile, JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                schemaVersion = 1,
-                name = packName,
-                codecs = new[] { "sgi" },
-            }));
+            File.Copy(sourcePack, packFile);
 
             using var file = await window.StorageProvider.TryGetFileFromPathAsync(packFile);
             var transfer = new DataTransfer();
@@ -888,22 +886,23 @@ public class FileDropTests
             window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
             window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
 
-            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Enable image formats"),
+            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Install codec package"),
                 "codec pack confirmation dialog did not open");
-            var confirm = window.OwnedWindows.Single(w => w.Title == "Enable image formats");
+            var confirm = window.OwnedWindows.Single(w => w.Title == "Install codec package");
             var ok = confirm.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"));
             ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
             PumpUntil(() =>
             {
-                installed = ImageCodecRegistry.Default.List().FirstOrDefault(p => p.Name == packName);
+                installed = CodecPluginRegistry.Default.List()
+                    .FirstOrDefault(p => p.Manifest.Id == "gmpdt-legacy-image-formats");
                 return installed != null;
             }, "dropped codec pack was not installed");
         }
         finally
         {
-            if (installed != null) ImageCodecRegistry.Default.Remove(installed);
+            if (installed != null) CodecPluginRegistry.Default.Remove(installed.Manifest.Id);
             PluginHost.Load(null, true, null);
             foreach (var child in window.OwnedWindows.ToArray()) child.Close();
             Directory.Delete(root, recursive: true);

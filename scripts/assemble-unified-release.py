@@ -329,6 +329,10 @@ def main():
             launcher.chmod(0o755)
             (staging / "mcp/GMPDT.Mcp").chmod(0o755)
             (staging / "updater" / UPDATER).chmod(0o755)
+            for name in ("gmpdt-image-codecs", "gmpdt-fuif-codec"):
+                image_worker = staging / "native-codecs" / name
+                if image_worker.is_file():
+                    image_worker.chmod(0o755)
         for rel in ("LICENSE", "docs/MCP.md", "docs/LICENSING.md", "docs/AVALONIA-PACKAGING.md", "docs/THEME-NOTICES.md"):
             shutil.copy2(ROOT / rel, staging)
         shutil.copytree(args.notices, staging / "third-party-notices", symlinks=True)

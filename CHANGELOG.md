@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 \u2014 Modular codec architecture
+
+- Optional codecs are no longer compiled into GMPDT. Legacy and Modern formats ship as installable codec packages (.gmpdtcodecs ZIPs with real implementations) built against the new Gmpdt.CodecSdk; third-party developers can add entirely new formats without rebuilding GMPDT. See docs/CODEC-SDK.md.
+- Codec code runs out-of-process in GMPDT.CodecWorker over a versioned IPC protocol (docs/CODEC-IPC.md): Windows builds run workers under a Job Object with a low-integrity token; crashes and hangs are contained. This is process isolation with resource limits, not a complete sandbox (network/read access limits are documented in CODEC-IPC.md).
+- Packages are validated (archive safety, SHA-256 manifest hashes, descriptor cross-checks), installed atomically, updatable (newer versions only) and removable. Manifest-only packs from 1.x are detected and can be migrated to their modular replacements from Settings > Plugins > Image Codec Packs.
+- Breaking change: schemaVersion 1 codec manifests are no longer accepted; install the 2.0.0 Legacy/Modern packages instead.
+
+
 ## Unified Windows and Linux release — 2026-12-08
 
 [Release and downloads](https://github.com/lowonopsec/GMPDT-Open/releases/tag/unified-9b40302)

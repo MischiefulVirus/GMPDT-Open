@@ -1577,14 +1577,13 @@ namespace PaintClone
 #endif
         };
 
-        internal static FilePickerFileType[] ExportTypes(ImageCodecRegistry codecs)
+        internal static FilePickerFileType[] ExportTypes(CodecPluginRegistry codecs)
         {
-            var additions = ImageCodecPack.Readers.Where(reader => codecs.Enabled(reader.Id)).Select(reader =>
-                new FilePickerFileType(reader.Description.Replace(" (first page)", "") + " (codec pack)")
+            var additions = codecs.ExportCodecs().Select(codec =>
+                new FilePickerFileType(codec.Descriptor.DisplayName + " (codec pack)")
                 {
-                    Patterns = reader.Extensions.Where(ext => LegacyRasterEncoder.IdForExport("image" + ext) != null)
-                        .Select(ext => "*" + ext).ToArray()
-                });
+                    Patterns = codec.Descriptor.ExportExtensions.Select(ext => "*" + ext).ToArray()
+                }).Where(type => type.Patterns?.Count > 0);
             return SaveTypes().Skip(2).Concat(additions).ToArray();
         }
 
@@ -1725,7 +1724,7 @@ namespace PaintClone
                     : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 ShowOverwritePrompt = true,
-                FileTypeChoices = ExportTypes(ImageCodecRegistry.Default),
+                FileTypeChoices = ExportTypes(CodecPluginRegistry.Default),
             });
             using var file = picked.File;
             if (file == null) return;
@@ -1739,18 +1738,25 @@ namespace PaintClone
                 JpegSourceProtection.RequireDifferentPath(document, path);
                 bool overwrite = true;
                 var selectedPattern = picked.SelectedFileType?.Patterns?.FirstOrDefault();
-                var selectedCodec = LegacyRasterEncoder.IdForExport(selectedPattern ?? "");
-                var codec = LegacyRasterEncoder.IdForExport(path);
-                if (selectedCodec != null && selectedCodec != codec)
+                var selectedCodec = selectedPattern != null && selectedPattern.StartsWith("*.", StringComparison.Ordinal)
+                    ? CodecPluginRegistry.Default.ReaderFor("image" + selectedPattern[1..]) : null;
+                var codec = CodecPluginRegistry.Default.ReaderFor(path);
+                if (selectedCodec != null && codec == null)
                     throw new InvalidDataException($"The selected format and filename disagree. Use a filename ending in {selectedPattern[1..]} for that format.");
                 if (codec != null)
                 {
-                    if (!ImageCodecRegistry.Default.Enabled(codec)) throw new NotSupportedException("This codec pack is not enabled.");
-                    LegacyRasterEncoder.Validate(codec, document.W, document.H);
+                    var loaded = CodecPluginRegistry.Default.GetCodec(codec)
+                        ?? throw new NotSupportedException("This codec package is not installed or failed to load.");
+                    if (!loaded.Descriptor.CanEncode
+                        || !loaded.Descriptor.ExportExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                        throw new NotSupportedException("This codec package extension supports import only. Choose an available export format.");
+                    CodecPluginRegistry.Default.ValidateSize(codec, document.W, document.H);
                     overwrite = File.Exists(path);
                     string action = overwrite ? "Replace the existing file" : "Write a flattened copy";
-                    if (!await Dialogs.Confirm(this, "Export legacy image",
-                        $"{action}: {Path.GetFileName(path)}\n\n{LegacyRasterEncoder.Conversion(codec)}")) return;
+                    var note = string.IsNullOrEmpty(loaded.Descriptor.ConversionNote)
+                        ? loaded.Descriptor.DisplayName : loaded.Descriptor.ConversionNote;
+                    if (!await Dialogs.Confirm(this, "Export image (codec package)",
+                        $"{action}: {Path.GetFileName(path)}\n\n{note}")) return;
                 }
                 bool? includeCamera = await ChooseCameraDetailsAsync(document, path);
                 if (includeCamera == null || !documents.Any(tab => tab.Document == document)) return;

@@ -4,6 +4,7 @@
     <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">WinExe</OutputType>
     <ApplicationIcon Condition="'$(OutputType)' == 'WinExe'">../../GMPDT.ico</ApplicationIcon>
     <TargetFramework>net10.0</TargetFramework>
+    <Version>2.0.0</Version>
     <DefineConstants>$(DefineConstants);GMPDT_UNIFIED</DefineConstants>
     <AssemblyName>GMPDT.Linux</AssemblyName>
     <RootNamespace>PaintClone</RootNamespace>
@@ -41,6 +42,10 @@
     <AvaloniaResource Include="Assets/workspace-icons.png" />
     <AvaloniaResource Include="../../GMPDT.ico" Link="Assets/GMPDT.ico" />
     <ProjectReference Include="../Gmpdt.Core/Gmpdt.Core.csproj" />
+    <!-- Codec worker executable ships beside the app; plugin code only ever
+         runs inside it. ReferenceOutputAssembly=false: we need its apphost
+         and runtimeconfig copied by our own target below, not a reference. -->
+    <ProjectReference Include="../Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="../Gmpdt.Drawing/Gmpdt.Drawing.csproj" />
     <Compile Include="../Gmpdt.UpdateHelper/InstallLease.cs" Link="Updates/InstallLease.cs" />
     <Compile Include="../Gmpdt.UpdateHelper/PackageTree.cs" Link="Updates/PackageTree.cs" />
@@ -49,4 +54,20 @@
     <!-- Reuse the original WinForms symbol artwork and icon mapping on the Skia drawing shim. -->
     <Compile Include="../../EditorIcons.cs;../../EditorIcons.Symbols.cs;../../EditorIcons.Additional.cs" Link="Icons/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Native codec workers are no longer bundled with the base app; they
+       ship inside the Modern codec package (runtimes/<rid>/native/). -->
+  <Target Name="CopyCodecWorker" AfterTargets="Publish">
+    <MSBuild Projects="../Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=false;PublishDir=$(PublishDir)" />
+  </Target>
+  <Target Name="CopyCodecWorkerToOutput" AfterTargets="Build">
+    <MSBuild Projects="../Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=false;PublishDir=$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.exe"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.dll"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

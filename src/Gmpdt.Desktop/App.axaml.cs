@@ -15,7 +15,7 @@ namespace PaintClone
         {
             // Recovery must be decided before any user plugin can be loaded.
             bool disabled = args?.Contains("--no-plugins", StringComparer.OrdinalIgnoreCase) == true;
-            ImageCodecRegistry.Default.StartupDisabled = disabled;
+            CodecPluginRegistry.Default.StartupDisabled = disabled;
             PluginHost.Load(null, disabled, null);
         }
 

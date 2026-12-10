@@ -778,7 +778,7 @@ namespace PaintClone
 
         internal static bool IsDroppedCodecPack(string path) =>
             !string.IsNullOrWhiteSpace(path) &&
-            path.EndsWith(ImageCodecPack.Extension, StringComparison.OrdinalIgnoreCase);
+            path.EndsWith(CodecPackageIO.Extension, StringComparison.OrdinalIgnoreCase);
 
         internal static bool IsDroppedBrushPack(string path) =>
             !string.IsNullOrWhiteSpace(path) &&
@@ -1204,7 +1204,7 @@ namespace PaintClone
 
             if (IsDroppedCodecPack(path))
             {
-                if (await InstallDroppedCodecPackAsync(this, ImageCodecRegistry.Default, path) && !windowClosed)
+                if (await InstallDroppedCodecPackAsync(this, CodecPluginRegistry.Default, path) && !windowClosed)
                     ShowDropStatus($"Installed codec pack {Path.GetFileNameWithoutExtension(path)}.");
                 return true;
             }
