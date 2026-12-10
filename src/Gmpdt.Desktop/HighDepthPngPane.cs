@@ -66,7 +66,8 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private string inputName = "Image";
     private bool busy, closed, confirmingReplacement;
 
-    internal HighDepthPngPane(Window owner, Func<PenPressureSettings>? pressureSettings = null)
+    internal HighDepthPngPane(Window owner, Func<PenPressureSettings>? pressureSettings = null,
+        CanvasSurroundMenu? surroundMenu = null)
     {
         this.owner = owner ?? throw new ArgumentNullException(nameof(owner));
         getBrushPressure = pressureSettings ?? (() => (owner as MainWindow)?.CurrentPenPressureSettings ?? PenPressureSettings.Default);
@@ -195,7 +196,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         top.Children.Add(masks);
         top.Children.Add(details);
         top.Children.Add(values);
-        var scroller = CreatePrecisionViewport();
+        var scroller = CreatePrecisionViewport(surroundMenu ?? (owner as MainWindow)?.CanvasSurround);
         var layout = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(status, Dock.Bottom);

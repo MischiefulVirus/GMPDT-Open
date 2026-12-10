@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     }
     private HighDepthPngWindow CreatePrecisionWindow()
     {
-        var window = new HighDepthPngWindow(() => CurrentPenPressureSettings);
+        var window = new HighDepthPngWindow(() => CurrentPenPressureSettings, CanvasSurround);
         precisionWindows.Add(window);
         window.Closed += (_, _) => precisionWindows.Remove(window);
         return window;
@@ -64,7 +64,7 @@ internal sealed class HighDepthPngWindow : Window
     private bool askingToClose;
     internal HighDepthPngPane Pane { get; }
 
-    internal HighDepthPngWindow(Func<PenPressureSettings>? pressureSettings = null)
+    internal HighDepthPngWindow(Func<PenPressureSettings>? pressureSettings = null, CanvasSurroundMenu? surroundMenu = null)
     {
         Title = "16-bit PNG Tool";
         Width = 820;
@@ -72,7 +72,7 @@ internal sealed class HighDepthPngWindow : Window
         MinWidth = 420;
         MinHeight = 285;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Content = Pane = new HighDepthPngPane(this, pressureSettings);
+        Content = Pane = new HighDepthPngPane(this, pressureSettings, surroundMenu);
         Closing += async (_, e) =>
         {
             if (e.IsProgrammatic || !Pane.NeedsOwnerCloseCheck || e.CloseReason != WindowCloseReason.WindowClosing) return;

@@ -2,6 +2,19 @@
 
 [Back to the guide](README.md)
 
+## Change the area around the canvas
+
+Right-click a blank margin **outside** the image to pick a gray preset or
+**Custom Color…**. Zoom out first if the canvas fills the workspace. Choose
+**Theme Default** to reset the override so changing themes controls the regular
+canvas surround again. A regular right-click is still available for the active
+tool on the image, even where its pixels are transparent. Finish any active
+edit or switch away from the Pan tool before opening the surround menu.
+
+The choice is remembered in your GMPDT preferences and shared between ordinary
+and precision canvases. It does not change the image, transparency checkerboard,
+project or export.
+
 ## Make space for a drawing
 
 - **Studio → Illustration Workspace** opens an optional preset with wider tool

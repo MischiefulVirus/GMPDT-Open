@@ -87,12 +87,15 @@ namespace PaintClone
         private List<SD.PointF> lassoPoints;
         private bool spaceDown;
 
-        public MainWindow()
+        public MainWindow() : this(CanvasSurroundPreference.StartupPath) { }
+
+        internal MainWindow(string canvasSurroundPreferencePath)
         {
             InitializeComponent();
             InitializeEditorTheme();
             InitializeColorStudio();
             view = this.FindControl<DocumentView>("View");
+            InitializeCanvasSurround(canvasSurroundPreferencePath);
             InitializeSoloLayerView();
             InitializeDraftLayers();
             view.RenderRulerGuide = DrawRulerGuide;

@@ -21,7 +21,15 @@ namespace PaintClone
         public static readonly StyledProperty<IBrush> CanvasBackgroundProperty =
             AvaloniaProperty.Register<DocumentView, IBrush>(nameof(CanvasBackground),
                 new SolidColorBrush(Color.Parse("#080808")));
-        static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty);
+        internal static readonly StyledProperty<IBrush> SurroundOverrideProperty =
+            AvaloniaProperty.Register<DocumentView, IBrush>(nameof(SurroundOverride));
+        static DocumentView() => AffectsRender<DocumentView>(CanvasBackgroundProperty, SurroundOverrideProperty);
+
+        internal IBrush SurroundOverride
+        {
+            get => GetValue(SurroundOverrideProperty);
+            set => SetValue(SurroundOverrideProperty, value);
+        }
 
         public IBrush CanvasBackground
         {
@@ -291,7 +299,7 @@ namespace PaintClone
 
         public override void Render(DrawingContext context)
         {
-            context.FillRectangle(CanvasBackground, new Rect(Bounds.Size));
+            context.FillRectangle(SurroundOverride ?? CanvasBackground, new Rect(Bounds.Size));
             if (Document == null) return;
 
             if (fitPending && Bounds.Width > 4 && Bounds.Height > 4)
