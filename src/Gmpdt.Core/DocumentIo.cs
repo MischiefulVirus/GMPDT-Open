@@ -76,7 +76,9 @@ namespace PaintClone
             return document;
         }
 
-        public static void Save(Document document, string path)
+        public static void Save(Document document, string path) => Save(document, path, overwrite: true);
+
+        internal static void Save(Document document, string path, bool overwrite)
         {
             JpegSourceProtection.RequireDifferentPath(document, path);
             if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
@@ -86,15 +88,15 @@ namespace PaintClone
                 throw new InvalidOperationException("Save to OpenRaster (.ora) to keep artwork frames, editable ink, and layer effect stacks. Use explicit export for a flattened copy.");
             if (path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
             {
-                AtomicDocumentWrite.Write(path, temporary => Ora.Save(document, temporary));
+                AtomicDocumentWrite.Write(path, temporary => Ora.Save(document, temporary), overwrite);
             }
             else if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase))
             {
-                LayeredPsd.Save(document, path);
+                LayeredPsd.Save(document, path, overwrite);
             }
             else
             {
-                Export(document.Composite(), path);
+                Export(document.Composite(), path, overwrite);
             }
             document.FilePath = path;
             document.Name = Path.GetFileName(path);
@@ -104,10 +106,10 @@ namespace PaintClone
         internal static bool IsJpegExport(string path) =>
             Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg";
 
-        internal static void Export(Document document, Bitmap image, string path, bool includeCameraDetails = false)
+        internal static void Export(Document document, Bitmap image, string path, bool includeCameraDetails = false, bool overwrite = true)
         {
             JpegSourceProtection.RequireDifferentPath(document, path);
-            if (!includeCameraDetails) { Export(image, path); return; }
+            if (!includeCameraDetails) { Export(image, path, overwrite); return; }
             if (!IsJpegExport(path)) throw new ArgumentException("Camera details can only be included in a JPEG copy.");
             var details = JpegSourceProtection.CameraDetails(document) ??
                 throw new InvalidOperationException("This document has no supported camera make, model or lens details.");
@@ -116,13 +118,15 @@ namespace PaintClone
             {
                 ImageCodecs.Save(image, temporary, extension);
                 details.AddToNewJpeg(temporary);
-            });
+            }, overwrite);
         }
 
-        public static void Export(Bitmap image, string path)
+        public static void Export(Bitmap image, string path) => Export(image, path, overwrite: true);
+
+        internal static void Export(Bitmap image, string path, bool overwrite)
         {
             string extension = Path.GetExtension(path);
-            AtomicDocumentWrite.Write(path, temporary => ImageCodecs.Save(image, temporary, extension));
+            AtomicDocumentWrite.Write(path, temporary => ImageCodecs.Save(image, temporary, extension), overwrite);
         }
     }
 }

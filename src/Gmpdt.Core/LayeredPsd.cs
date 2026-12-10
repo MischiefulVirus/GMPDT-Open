@@ -550,7 +550,7 @@ namespace PaintClone
 
         private sealed record OutputLayer(Layer Layer, Bounds Pixels, string Name, uint Kind);
 
-        internal static void Save(Document doc, string path)
+        internal static void Save(Document doc, string path, bool overwrite = true)
         {
             CheckSize(doc.W, doc.H);
             if (doc.Layers.Count == 0 || doc.Layers.Count > MaxRecords ||
@@ -628,7 +628,7 @@ namespace PaintClone
                     foreach (short id in ColorChannels) WriteColorPlane(writer, composite, canvas, id, merged: true);
                     stream.Flush(flushToDisk: true);
                 }
-                File.Move(tmp, destination, overwrite: true);
+                File.Move(tmp, destination, overwrite);
             }
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }

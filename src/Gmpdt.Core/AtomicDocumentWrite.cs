@@ -7,13 +7,16 @@ namespace PaintClone
     /// <summary>Encodes ordinary document files away from their final name and commits only complete output.</summary>
     internal static class AtomicDocumentWrite
     {
-        internal static void Write(string path, Action<string> encode)
+        internal static void Write(string path, Action<string> encode, bool overwrite = true)
         {
             string destination = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(destination)
                 ?? throw new IOException("Choose a file, not a filesystem root.");
             var existing = new FileInfo(destination);
             bool replace = existing.Exists;
+            // A create-only caller must never acquire replacement permission from current disk state.
+            if (replace && !overwrite)
+                throw new IOException("Destination already exists. Choose a new file or allow replacement.");
             if (existing.LinkTarget != null || (replace && (existing.Attributes & FileAttributes.ReparsePoint) != 0))
                 throw new IOException("Save to a regular file rather than a filesystem link.");
             if (Directory.Exists(destination))

@@ -300,12 +300,12 @@ namespace PaintClone
                 throw new IOException("Destination already exists. Use overwrite=true to replace it.");
             if (layered)
             {
-                DocumentIo.Save(doc, path);
+                DocumentIo.Save(doc, path, overwrite);
             }
             else
             {
                 using var export = doc.CopyExportComposite();
-                DocumentIo.Export(doc, export, path);
+                DocumentIo.Export(doc, export, path, overwrite: overwrite);
             }
             RefreshAutomationUi();
             bool exported = !layered && (doc.Layers.Count > 1 || doc.Active.RasterMask != null);
