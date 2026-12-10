@@ -170,7 +170,7 @@ public class LayerPropertiesTests
         using (var preview = Capture(window))
             Assert.NotEqual(baselinePixel, FramePixel(preview, view, window, 400, 300));
         Assert.Equal(0.75f, document.Active.Opacity);
-        Assert.Contains("75%", LayerRowProperties(window)[0]);
+        Assert.Contains(0.75f.ToString("P0"), LayerRowProperties(window)[0]);
         slider.Value = 25.5;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(25.5m, number.Value);
