@@ -99,8 +99,8 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 | `transform_selection` | x, y, width, height | Stage a move, copy, or resize of selected pixels or the selection outline. |
 | `resize_canvas` | width, height | Resize the canvas anchored at its top-left corner, without scaling pixels. |
 | `get_palette` | — | List swatch names, palette positions, and colors. |
-| `list_palettes` | — | List the default, professional, and imported palettes available in the Colors panel. |
-| `select_palette` | id | Select a default, professional, or imported palette by the id returned from list_palettes. |
+| `list_palettes` | — | List the default, professional, full-size, and imported palettes available in the Colors panel. |
+| `select_palette` | id | Select a palette by the id returned from list_palettes. |
 | `load_palette` | path | Load a palette file into the Colors panel. Append is optional. |
 | `save_palette` | path | Export the active palette by the file extension. |
 | `use_swatch` | index | Set the primary or secondary color from a swatch, preserving its opacity. |

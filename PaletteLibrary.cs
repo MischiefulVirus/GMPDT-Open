@@ -74,6 +74,76 @@ namespace PaintClone
                 "High-contrast dark theme with vivid cyan, green, pink, purple, and yellow accents.")
         };
 
+        // Each full-size preset is four rows: two six-color ramps per row.
+        internal const int PageColumns = 12;
+        internal const int PageRows = 4;
+        internal const int PageSize = PageColumns * PageRows;
+
+        internal static readonly PalettePreset[] FullSize =
+        {
+            Original("print-room", "Print Room", "Inky neutrals, dry paper, and muted spot-color ramps for print-like artwork.",
+                "#171717", "#30302E", "#4B4B47", "#6D6D65", "#9F9E91", "#D0CEC2",
+                "#30231D", "#5A4535", "#7D6550", "#A48B6E", "#CDB996", "#F4E7C8",
+                "#3D171D", "#681F25", "#90302C", "#BF423A", "#DC6860", "#F2B3A1",
+                "#432516", "#6C381C", "#9B521F", "#C9772A", "#E5A645", "#F8D992",
+                "#231B35", "#3D2A54", "#5A3F73", "#80649A", "#AB90BB", "#D6C6DE",
+                "#182D43", "#214B6B", "#2F6E97", "#4E92B7", "#88B9CE", "#BDDCE4",
+                "#172E2D", "#244946", "#366C67", "#4E8D81", "#81ADA0", "#BFD3BE",
+                "#282A18", "#454829", "#636738", "#848753", "#AAB17B", "#D3D8AC"),
+
+            Original("portrait-studio", "Portrait Studio", "Warm, rose, golden, and olive skin-tone ramps with cool shadows and fabric accents.",
+                "#281511", "#49291D", "#6B4130", "#966148", "#C58E68", "#EDBF91",
+                "#2D1820", "#512B37", "#754049", "#9C5B63", "#CA8589", "#F0B9B5",
+                "#302016", "#5E3C23", "#895B31", "#B37E4A", "#D9A465", "#F4CD92",
+                "#231D18", "#463C27", "#6A5940", "#92805C", "#B9A580", "#E4D2A5",
+                "#2B1616", "#4D2320", "#793A30", "#A65342", "#CD7964", "#EFA491",
+                "#3B201B", "#694137", "#986659", "#C7917B", "#E8B69D", "#F9DDC4",
+                "#191827", "#31283C", "#4F415C", "#706580", "#998EA7", "#C4B9CC",
+                "#142228", "#27414B", "#3B636D", "#5E8890", "#86ADB1", "#BBD4D1"),
+
+            Original("terrain-atlas", "Terrain Atlas", "Practical shadow-to-light ramps for sky, water, stone, soil, grass, and foliage.",
+                "#162224", "#24404A", "#385D70", "#547C90", "#83A7B7", "#C2DBE2",
+                "#162928", "#254741", "#306558", "#47856C", "#6DA68A", "#B2CEC0",
+                "#18231B", "#283B28", "#415337", "#5D7147", "#869760", "#B8C897",
+                "#292B1B", "#474A26", "#686A36", "#878849", "#ABAD69", "#D8D99D",
+                "#2B1E1A", "#4F3227", "#704937", "#97644C", "#C48C69", "#E8BA96",
+                "#31281E", "#544530", "#786445", "#A18A62", "#C7AF80", "#EDDDC0",
+                "#24272C", "#424850", "#626D74", "#82928F", "#ADBBB1", "#D5DFD3",
+                "#3E2426", "#6B3840", "#9C5454", "#C77867", "#E6A47F", "#F8D5A8"),
+
+            Original("soft-focus", "Soft Focus", "Powdery tints with enough shadow tones to model form rather than just fill pastels.",
+                "#46304C", "#664969", "#8A6488", "#B58FAD", "#D7B7CF", "#EFE1EA",
+                "#4A313E", "#744B5C", "#9A697B", "#BE8F9B", "#E0B5BC", "#F4DFE0",
+                "#4C332C", "#755146", "#A27462", "#C89A85", "#E7C2AC", "#F9EBDA",
+                "#49402E", "#6C6045", "#978363", "#B9A480", "#D9CAA5", "#F3EADB",
+                "#32413D", "#4E6157", "#6D8376", "#8FA697", "#B7C8B7", "#E1E9DD",
+                "#30424B", "#486574", "#688C98", "#8EB0B7", "#B5CBD0", "#DFEBEE",
+                "#3C3852", "#595674", "#7C7898", "#9D9ABC", "#BDC0D9", "#E6E7F2",
+                "#37363D", "#55535A", "#777579", "#9B9999", "#C0BEBC", "#E8E6E3"),
+
+            Original("night-signal", "Night Signal", "Deep screen blacks and electric synth accents for masks, glitch art, and cover design.",
+                "#0C101A", "#172030", "#243449", "#39516A", "#6A8298", "#C0D2DF",
+                "#100B32", "#211252", "#382483", "#5842B9", "#856CF1", "#C4B4FF",
+                "#001B28", "#003A52", "#005A84", "#008DB2", "#2CDDFA", "#B5F9FF",
+                "#08201B", "#074432", "#086C53", "#15A974", "#54F4A0", "#C8FFE0",
+                "#172001", "#354000", "#5F7303", "#97AA00", "#CFE911", "#F5FFB2",
+                "#281407", "#52250A", "#8B3C08", "#CB5709", "#FF8929", "#FFC88A",
+                "#280A13", "#520D23", "#89103B", "#CB1253", "#FF4069", "#FFAFBF",
+                "#260A29", "#4F1050", "#81177C", "#B824B0", "#FF50DE", "#FFBFF0"),
+
+            new PalettePreset("builtin:open-color-studio", "Open Color Studio", FromHex(
+                "#212529", "#495057", "#ADB5BD", "#DEE2E6", "#F1F3F5", "#F8F9FA",
+                "#C92A2A", "#F03E3E", "#FF6B6B", "#FFA8A8", "#FFE3E3", "#FFF5F5",
+                "#D9480F", "#F76707", "#FF922B", "#FFC078", "#FFE8CC", "#FFF4E6",
+                "#E67700", "#F59F00", "#FCC419", "#FFE066", "#FFF3BF", "#FFF9DB",
+                "#087F5B", "#0CA678", "#20C997", "#63E6BE", "#C3FAE8", "#E6FCF5",
+                "#1864AB", "#1C7ED6", "#339AF0", "#74C0FC", "#D0EBFF", "#E7F5FF",
+                "#364FC7", "#4263EB", "#5C7CFA", "#91A7FF", "#DBE4FF", "#EDF2FF",
+                "#862E9C", "#AE3EC9", "#CC5DE8", "#E599F7", "#F3D9FA", "#F8F0FC"),
+                "heeyeun / Open Color", "https://github.com/yeun/open-color/blob/3a716ee1f5ff5456db33cb8a6e964afdca1e7bc3/open-color.json",
+                "Forty-eight colors from eight Open Color ramps, ordered dark to light. MIT-licensed.")
+        };
+
         private static PalettePreset Original(string id, string name, string description, params string[] colors) =>
             new PalettePreset("builtin:" + id, name, FromHex(colors), "GMPDT", "", description);
 
@@ -131,7 +201,7 @@ namespace PaintClone
 
         private static Color[] MakeDefaultColors()
         {
-            const int columns = 12;
+            const int columns = PageColumns;
             var colors = new List<Color>();
             for (int i = 0; i < columns; i++)
             {

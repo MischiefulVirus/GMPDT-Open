@@ -76,6 +76,41 @@ internal sealed class OptionPreview : Control
                 new Point(1.5, 8.5), new Point(30.5, 8.5)), linePattern: dash);
     }
 
+    internal static string BlendGlyphPath(BlendMode mode) => mode switch
+    {
+        BlendMode.Normal => "M 4,4 H 14 V 13 H 4 Z",
+        BlendMode.Multiply => "M 4,4 L 14,13 M 14,4 L 4,13",
+        BlendMode.Additive => "M 9,3 V 14 M 3,8.5 H 15",
+        BlendMode.ColorBurn => "M 3,14 Q 1,9 6,6 Q 6,10 9,9 Q 13,6 10,2 Q 17,6 15,12 Q 14,15 11,15 M 7,15 Q 5,12 9,11",
+        BlendMode.ColorDodge => "M 10,2 L 4,9 H 8 L 7,15 L 15,7 H 11 Z",
+        BlendMode.Overlay => "M 3,3 H 12 V 11 H 3 Z M 7,11 V 14 H 16 V 6 H 12",
+        BlendMode.Difference => "M 4,13 L 14,4 M 4,5 H 6 M 12,12 H 14",
+        BlendMode.Negation => "M 3,8.5 C 3,1 15,1 15,8.5 C 15,16 3,16 3,8.5 Z M 5,12 L 13,5",
+        BlendMode.Lighten => "M 9,14 V 3 M 4,8 L 9,3 L 14,8",
+        BlendMode.Darken => "M 9,3 V 14 M 4,9 L 9,14 L 14,9",
+        BlendMode.Screen => "M 6,7 A 3,3 0 1 0 12,7 A 3,3 0 1 0 6,7 M 9,1 V 2 M 3,3 L 4,4 M 15,3 L 14,4 M 2,7 H 3 M 15,7 H 16 M 4,10 L 3,11 M 14,10 L 15,11 M 9,12 V 13",
+        BlendMode.Xor => "M 2,8.5 L 6,4 L 9,8.5 L 6,13 Z M 9,8.5 L 12,4 L 16,8.5 L 12,13 Z",
+        BlendMode.Reflect => "M 3,5 H 8 L 5,8 L 8,11 H 3 Z M 15,5 H 10 L 13,8 L 10,11 H 15 Z",
+        BlendMode.Glow => "M 9,2 Q 10,7 16,8.5 Q 10,10 9,15 Q 8,10 2,8.5 Q 8,7 9,2 Z",
+        BlendMode.LinearBurn => "M 2,4 L 7,9 L 10,7 L 15,13 M 11,13 H 15 V 9",
+        BlendMode.DarkerColor => "M 6,3 A 5,5 0 1 0 12,11 A 6,6 0 0 1 6,3 Z",
+        BlendMode.LighterColor => "M 9,2 L 16,9 L 9,15 L 2,9 Z M 6,9 H 12",
+        BlendMode.SoftLight => "M 2,10 C 5,10 5,5 9,5 C 13,5 13,10 16,10",
+        BlendMode.VividLight => "M 4,5 L 7,10 L 9,6 L 12,11 L 15,4 M 3,13 L 5,12",
+        BlendMode.LinearLight => "M 3,12 L 14,3 M 10,3 H 14 V 7 M 3,8 V 12 H 7",
+        BlendMode.PinLight => "M 6,3 H 12 L 11,7 L 14,10 H 4 L 7,7 Z M 9,10 V 15",
+        BlendMode.HardMix => "M 3,3 H 15 V 14 H 3 Z M 3,8.5 H 15 M 9,3 V 14 M 4,7 L 7,4 M 11,13 L 14,10",
+        BlendMode.Divide => "M 3,8.5 H 15 M 8.5,3.5 H 9.5 M 8.5,13.5 H 9.5",
+        BlendMode.Hue => "M 5,5 A 5,5 0 1 1 4,11 M 3,2 V 6 H 7",
+        BlendMode.Saturation => "M 9,2 C 8,4 4,8 4,11 A 5,4 0 0 0 14,11 C 14,8 10,4 9,2 Z M 7,11 Q 7,13 9,13",
+        BlendMode.Color => "M 8,3 A 6,6 0 1 0 8,15 C 10,15 10,13 9,12 C 8,10 11,10 13,10 C 17,10 14,3 8,3 Z M 5,7 H 5.25 M 8,5.5 H 8.25 M 11,6.5 H 11.25",
+        BlendMode.Luminosity => "M 9,2 A 6,6.5 0 1 0 9,15 A 6,6.5 0 1 0 9,2 M 9,2 V 15 M 10,5 L 13,8 M 10,9 L 13,12",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+    };
+
+    private static readonly Lazy<IReadOnlyDictionary<BlendMode, Geometry>> BlendGlyphs = new(() =>
+        Enum.GetValues<BlendMode>().ToDictionary(mode => mode, mode => Geometry.Parse(BlendGlyphPath(mode))));
+
     internal static OptionPreview Blend(BlendMode mode)
     {
         const int Base = unchecked((int)0xff5375cb);
@@ -84,16 +119,19 @@ internal sealed class OptionPreview : Control
         Color left = Color.FromUInt32(unchecked((uint)Base));
         Color overlap = Color.FromUInt32(unchecked((uint)LayerBlending.Composite(Base, Top, Opacity, mode)));
         Color right = Color.FromUInt32(unchecked((uint)Top));
-        var samples = new[] { new SolidColorBrush(left), new SolidColorBrush(overlap), new SolidColorBrush(right) };
+        var chip = new SolidColorBrush(overlap);
+        var glyph = BlendGlyphs.Value[mode];
         return new OptionPreview(23, (ctx, ink) =>
         {
-            ctx.FillRectangle(samples[0], new Rect(1.5, 3.5, 13, 10));
-            ctx.FillRectangle(samples[2], new Rect(8.5, 6.5, 13, 9));
-            ctx.FillRectangle(samples[1], new Rect(8.5, 6.5, 6, 7));
-            var pen = new Pen(ink, .7);
-            ctx.DrawRectangle(null, pen, new Rect(1.5, 3.5, 13, 10));
-            ctx.DrawRectangle(null, pen, new Rect(8.5, 6.5, 13, 9));
-        }, new[] { left, overlap, right });
+            ctx.DrawGeometry(null, new Pen(ink, 1.35)
+            {
+                LineJoin = PenLineJoin.Round,
+                LineCap = PenLineCap.Round,
+            }, glyph);
+            // The symbol distinguishes the mode without relying on color; this tiny
+            // swatch keeps the real compositing sample visible beside it.
+            ctx.DrawRectangle(chip, new Pen(ink, .65), new Rect(19, 5, 3, 7));
+        }, new[] { left, overlap, right }, shape: glyph);
     }
 
     private static readonly Lazy<IReadOnlyDictionary<string, Geometry>> ShapeGeometries = new(() =>

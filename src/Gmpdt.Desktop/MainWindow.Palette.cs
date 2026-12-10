@@ -103,9 +103,8 @@ namespace PaintClone
 
     public sealed partial class MainWindow
     {
-        private const int PaletteColumns = 12;
-        private const int PaletteRows = 4;
-        private const int PalettePageSize = PaletteColumns * PaletteRows;
+
+        private const int PalettePageSize = PaletteLibrary.PageSize;
 
         private readonly List<Swatch> paletteColors = new();
         private readonly List<Button> paletteSwatchButtons = new();
@@ -168,6 +167,8 @@ namespace PaintClone
         {
             paletteGrid = this.FindControl<UniformGrid>("PaletteGrid");
             if (paletteGrid == null) return;
+            paletteGrid.Columns = PaletteLibrary.PageColumns;
+            paletteGrid.Rows = PaletteLibrary.PageRows;
 
             paletteColors.Clear();
             paletteColors.AddRange(PaletteLibrary.DefaultPalette.Colors);
@@ -260,6 +261,11 @@ namespace PaintClone
             foreach (PalettePreset preset in PaletteLibrary.BuiltIns)
                 professional.Items.Add(CreatePresetItem(preset));
             items.Add(professional);
+
+            var fullSize = new MenuItem { Header = "Full-size palettes", IsEnabled = PaletteLibrary.FullSize.Length > 0 };
+            foreach (PalettePreset preset in PaletteLibrary.FullSize)
+                fullSize.Items.Add(CreatePresetItem(preset));
+            items.Add(fullSize);
 
             var importedPresets = EnsurePaletteStore().LoadImported();
             var imported = new MenuItem { Header = "Imported palettes", IsEnabled = importedPresets.Count > 0 };

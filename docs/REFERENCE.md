@@ -588,11 +588,11 @@ Click a swatch for the primary color. Right-click a swatch for the secondary col
 
 License details and source revisions are in [provenance and licensing](LICENSING.md).
 
-Click the palette name in the Colors panel, or open **Palette → Choose palette…**, to select the original Default palette, one of the professional presets, or an imported palette.
+Click the palette name in the Colors panel, or open **Palette → Choose palette…**, to select the original Default palette, a professional preset, a full-size palette, or an imported palette.
 
 Palette actions include:
 
-- Choose the default, professional, or imported palette
+- Choose the default, professional, full-size, or imported palette
 - Import a file to replace the current palette
 - Append a file
 - Add the primary color
@@ -630,6 +630,10 @@ GMPDT includes 20 built-in palettes, including 15 original designs and five MIT-
 | Nord | Arctic-inspired theme system | [Nord Theme](https://www.nordtheme.com/) |
 | Catppuccin Mocha | Soothing pastel accents over mocha surfaces | [Catppuccin](https://catppuccin.com/palette/) |
 | Dracula | High-contrast dark theme accents | [Dracula Theme](https://draculatheme.com/contribute) |
+
+### Full-size palettes
+
+Choose **Full-size palettes** for presets that fill all 48 slots (12 columns by 4 rows) without paging. Each palette has eight six-color ramps ordered dark to light: **Print Room**, **Portrait Studio**, **Terrain Atlas**, **Soft Focus**, **Night Signal**, and **Open Color Studio**. Open Color Studio selects swatches from the MIT-licensed [Open Color project](https://github.com/yeun/open-color/blob/3a716ee1f5ff5456db33cb8a6e964afdca1e7bc3/open-color.json); the other five were designed for GMPDT.
 
 ### Imported palette library
 

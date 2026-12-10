@@ -110,6 +110,16 @@ public sealed class AutomationLibraryParityTests
         Assert.Equal("Solarized", window.PaletteName);
         Assert.Equal("#002B36", window.PaletteSwatches[0].Hex);
 
+        var fullSize = palettes.GetProperty("fullSize").EnumerateArray().ToArray();
+        Assert.Equal(6, fullSize.Length);
+        Assert.All(fullSize, preset => Assert.Equal(48, preset.GetProperty("count").GetInt32()));
+        var openColor = Assert.Single(fullSize, preset => preset.GetProperty("id").GetString() == "builtin:open-color-studio");
+        Assert.Contains("heeyeun", openColor.GetProperty("credit").GetString());
+        var full = Library(window, "select_palette", new { id = "builtin:open-color-studio" });
+        Assert.Equal(48, full.GetProperty("count").GetInt32());
+        Assert.Equal("Open Color Studio", window.PaletteName);
+        Assert.Equal(1, window.PalettePageCount);
+
         Assert.Throws<ArgumentException>(() =>
         {
             window.TryExecuteAutomationLibraries("select_palette", Args(new { id = "missing" }), out _);

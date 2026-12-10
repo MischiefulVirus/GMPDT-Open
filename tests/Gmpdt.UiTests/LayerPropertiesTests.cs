@@ -335,6 +335,11 @@ public class LayerPropertiesTests
         Assert.Empty(window.OwnedWindows);
 
         var action = window.FindControl<Button>("LayerPropertiesAction")!;
+        Assert.Contains(window.FindControl<StackPanel>("LayerControls")!, action.GetVisualAncestors());
+        Assert.Contains("workspaceAction", action.Classes);
+        Assert.IsType<Canvas>(action.Content);
+        Assert.Equal("Open layer properties", AutomationProperties.GetName(action));
+        Assert.Equal("Layer Properties (F4): opacity and blend mode", ToolTip.GetTip(action));
         ClickAt(window, ControlCenter(window, action));
         PumpUntil(window, () => window.OwnedWindows.Any(owned => owned.Title == "Layer Properties"));
     }

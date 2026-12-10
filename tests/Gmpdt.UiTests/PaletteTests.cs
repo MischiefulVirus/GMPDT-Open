@@ -128,12 +128,13 @@ public class PaletteTests : IDisposable
         var top = menu.ItemsSource.OfType<MenuItem>().ToArray();
         Assert.Equal("Default", AutomationProperties.GetName(top[0]));
         Assert.Equal("Professional palettes", (string)top[1].Header);
-        Assert.Equal("Imported palettes", (string)top[2].Header);
+        Assert.Equal("Full-size palettes", (string)top[2].Header);
+        Assert.Equal("Imported palettes", (string)top[3].Header);
 
         Assert.Equal(ProfessionalPresets,
             top[1].Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)).ToArray());
 
-        var imported = top[2];
+        var imported = top[3];
         Assert.False(imported.IsEnabled);
         var placeholder = Assert.Single(imported.Items.OfType<MenuItem>());
         Assert.Equal("No imported palettes yet", (string)placeholder.Header);
@@ -152,6 +153,41 @@ public class PaletteTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Default", window.PaletteName);
         Assert.Equal(48, s.Swatches.Length);
+    }
+
+    [AvaloniaFact]
+    public void Full_Size_Presets_Fill_One_Page_With_48_Distinct_Usable_Swatches()
+    {
+        using var s = new Session(root);
+        var window = s.Window;
+        var group = s.Menu.ItemsSource.OfType<MenuItem>().Single(item => Equals(item.Header, "Full-size palettes"));
+        Assert.True(group.IsEnabled);
+        Assert.Equal(new[] { "Print Room", "Portrait Studio", "Terrain Atlas", "Soft Focus", "Night Signal", "Open Color Studio" },
+            group.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)));
+
+        foreach (var row in group.Items.OfType<MenuItem>())
+        {
+            row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(AutomationProperties.GetName(row), window.PaletteName);
+            Assert.Equal(1, window.PalettePageCount);
+            Assert.Equal(0, window.PalettePage);
+            Assert.Equal(12, s.Grid.Columns);
+            Assert.Equal(4, s.Grid.Rows);
+            Assert.Equal(48, s.Swatches.Length);
+            Assert.Equal(48, window.PaletteSwatches.Select(swatch => swatch.Argb).Distinct().Count());
+            Assert.All(window.PaletteSwatches, swatch => Assert.Equal(255u, swatch.Argb >> 24));
+            Assert.False(s.Button("Next palette page").IsEnabled);
+            Click(s.Swatches[^1]);
+            Assert.Equal(window.PaletteSwatches[^1].Argb, window.PrimaryArgb);
+            Assert.True(row.IsChecked);
+            Assert.Single(group.Items.OfType<MenuItem>(), item => item.IsChecked);
+        }
+
+        Assert.Equal("builtin:open-color-studio", window.PaletteId);
+        Assert.Equal("#212529", window.PaletteSwatches[0].Hex);
+        Assert.Equal("#F8F0FC", window.PaletteSwatches[^1].Hex);
+        Assert.Contains("heeyeun", ToolTip.GetTip(s.Preset("Open Color Studio")) as string);
     }
 
     [AvaloniaFact]

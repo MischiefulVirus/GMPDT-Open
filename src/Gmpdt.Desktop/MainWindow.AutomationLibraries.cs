@@ -43,6 +43,7 @@ namespace PaintClone
                         activeName = PaletteName,
                         defaultPalette = PaletteInfo(PaletteLibrary.DefaultPalette),
                         professional = PaletteLibrary.BuiltIns.Select(PaletteInfo).ToArray(),
+                        fullSize = PaletteLibrary.FullSize.Select(PaletteInfo).ToArray(),
                         imported = EnsurePaletteStore().LoadImported().Select(PaletteInfo).ToArray(),
                     };
                     return true;
@@ -51,7 +52,7 @@ namespace PaintClone
                     string requested = String(args, "id");
                     var selected = PaletteLibrary.DefaultPalette.Id.Equals(requested, StringComparison.OrdinalIgnoreCase)
                         ? PaletteLibrary.DefaultPalette
-                        : PaletteLibrary.BuiltIns.Concat(EnsurePaletteStore().LoadImported())
+                        : PaletteLibrary.BuiltIns.Concat(PaletteLibrary.FullSize).Concat(EnsurePaletteStore().LoadImported())
                             .FirstOrDefault(preset => preset.Id.Equals(requested, StringComparison.OrdinalIgnoreCase));
                     if (selected == null) throw new ArgumentException("Unknown palette id. Use list_palettes.");
                     SetPalette(selected.Name, selected.Colors, append: false, selected.Id);

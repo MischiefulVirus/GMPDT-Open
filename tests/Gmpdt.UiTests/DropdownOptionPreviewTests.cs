@@ -72,6 +72,24 @@ public sealed class DropdownOptionPreviewTests
     }
 
     [AvaloniaFact]
+    public void Every_blend_mode_has_distinct_in_bounds_line_art()
+    {
+        var signatures = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            Assert.True(signatures.Add(OptionPreview.BlendGlyphPath(mode)), mode.ToString());
+            var glyph = OptionPreview.Blend(mode);
+            Assert.NotNull(glyph.Shape);
+            Assert.InRange(glyph.Shape.Bounds.Width, 5, 17);
+            Assert.InRange(glyph.Shape.Bounds.Height, 4, 15);
+            Assert.InRange(glyph.Shape.Bounds.Left, 0.75, 14);
+            Assert.InRange(glyph.Shape.Bounds.Top, 0.75, 13);
+            Assert.InRange(glyph.Shape.Bounds.Right, 4, 17);
+            Assert.InRange(glyph.Shape.Bounds.Bottom, 5, 15.25);
+        }
+    }
+
+    [AvaloniaFact]
     public void All_shape_options_keep_current_order_and_render_geometry_and_dash_patterns()
     {
         var editor = new MainWindow();

@@ -510,13 +510,7 @@
                    SelectionChanged="OnHistorySelectionChanged" />
         </DockPanel>
         <DockPanel Grid.Row="1">
-          <DockPanel DockPanel.Dock="Top">
-            <Button x:Name="LayerPropertiesAction" DockPanel.Dock="Right" Content="Properties…" Click="OnLayerProperties"
-                    Padding="6,2" Margin="0,0,5,0" VerticalAlignment="Center"
-                    AutomationProperties.Name="Open layer properties"
-                    ToolTip.Tip="Edit layer opacity and blend mode (F4)" />
-            <TextBlock Classes="workspaceHeader" Text="Layers" />
-          </DockPanel>
+          <TextBlock DockPanel.Dock="Top" Classes="workspaceHeader" Text="Layers" />
           <StackPanel x:Name="LayerControls" DockPanel.Dock="Bottom" Background="{DynamicResource GmpdtThemeSurface}" Margin="5,0">
             <StackPanel Orientation="Horizontal" Height="33">
               <Button Classes="workspaceAction" Tag="Add New Layer" Click="OnAddLayer" />
@@ -525,6 +519,15 @@
               <Button Classes="workspaceAction" Tag="Move Layer Up" Click="OnLayerUp" />
               <Button Classes="workspaceAction" Tag="Move Layer Down" Click="OnLayerDown" />
               <Button Classes="workspaceAction" Tag="Merge Layer Down" Click="OnMergeDown" />
+              <Button x:Name="LayerPropertiesAction" Classes="workspaceAction" Click="OnLayerProperties"
+                      AutomationProperties.Name="Open layer properties"
+                      ToolTip.Tip="Layer Properties (F4): opacity and blend mode">
+                <Canvas Width="20" Height="20" IsHitTestVisible="False">
+                  <Path Data="M3,6 L17,6 M3,14 L17,14" Stroke="{DynamicResource GmpdtThemeText}" StrokeThickness="1.35" />
+                  <Ellipse Width="4" Height="4" Canvas.Left="6" Canvas.Top="4" Fill="{DynamicResource GmpdtThemeAccent}" />
+                  <Ellipse Width="4" Height="4" Canvas.Left="11" Canvas.Top="12" Fill="#C2B1FF" />
+                </Canvas>
+              </Button>
             </StackPanel>
             <Grid ColumnDefinitions="Auto,*,1.5*" Margin="2,0,2,4" ColumnSpacing="5">
               <CheckBox x:Name="LayerVisible" Content="Visible" Click="OnLayerVisibleChanged" />

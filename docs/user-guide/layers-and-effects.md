@@ -218,7 +218,7 @@ Opening the stack editor lets you convert compatible built-in single effects.
 2. Open **Effects → Find Effects…** and try **Denpa** or **Glitch**. Compare the
    duplicate using **Show original (before)**, then choose **Apply**.
 3. Lower the duplicate's opacity in the Layers panel, or try a different
-   blending mode in **Layer Properties**. Double-click the layer row, click **Properties…** in the Layers panel, choose **Layers → Layer Properties…**, or press **F4**.
+   blending mode in **Layer Properties**. Double-click the layer row, click the **Layer Properties** sliders icon at the bottom of the Layers panel, choose **Layers → Layer Properties…**, or press **F4**.
 4. To keep a supported effect editable, instead choose **Layers → Illustration
    layers → Set Editable Effect on Layer**. To affect the layers underneath, use
    **Add Adjustment Layer**. Not every effect is available in editable form.
