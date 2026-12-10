@@ -226,8 +226,12 @@ internal sealed partial class HighDepthProject
         Manifest? info;
         try
         {
-            long manifestBytes = 0;
-            using var stream = ReadEntry(manifestEntry, 16 * 1024, ref manifestBytes, minimum: 1);
+            // Only the bounded (16 KiB) manifest is buffered. Keep stream-based JSON parsing for BOM compatibility.
+            byte[] bytes = new byte[(int)manifestEntry.Length];
+            using var entryStream = manifestEntry.Open();
+            entryStream.ReadExactly(bytes);
+            if (entryStream.ReadByte() != -1) throw new InvalidDataException("A precision entry exceeded its declared length.");
+            using var stream = new MemoryStream(bytes, writable: false);
             info = JsonSerializer.Deserialize<Manifest>(stream);
         }
         catch (JsonException error) { throw new InvalidDataException("Cannot read precision project manifest.", error); }
@@ -246,9 +250,11 @@ internal sealed partial class HighDepthProject
         {
             for (int i = 0; i < info.Layers.Length; i++)
             {
-                using var imageStream = ReadEntry(archive.GetEntry($"layer-{i}.png"), MaxEncodedImageBytes, ref total);
+                var imageEntry = CheckImageEntry(archive.GetEntry($"layer-{i}.png"), MaxEncodedImageBytes, ref total);
                 var layer = info.Layers[i];
-                var image = HighDepthPng.Read(imageStream);
+                HighDepthPng image;
+                using (var stream = imageEntry.Open())
+                    image = HighDepthPng.ReadProjectLayer(stream, (int)imageEntry.Length);
                 if (i == 0) CheckBudget(image.Width, image.Height, info.Layers.Length, masks);
                 result = result == null ? new HighDepthProject(image, layer.Name) : result.Add(image, layer.Name);
                 PrecisionTileRaster? mask = null;
@@ -256,8 +262,9 @@ internal sealed partial class HighDepthProject
                 {
                     // The maximum additionally caps decoded ZIP entry sizes for masks independently of PNG's chunk limits.
                     long maskLimit = Math.Min(MaxEncodedImageBytes, 2L * image.Width * image.Height + 4L * 1024 * 1024);
-                    using var maskStream = ReadEntry(archive.GetEntry($"mask-{i}.png"), maskLimit, ref total);
-                    mask = HighDepthPng.ReadMaskRaster(maskStream, image.Width, image.Height);
+                    var maskEntry = CheckImageEntry(archive.GetEntry($"mask-{i}.png"), maskLimit, ref total);
+                    using var stream = maskEntry.Open();
+                    mask = HighDepthPng.ReadMaskRaster(stream, image.Width, image.Height, (int)maskEntry.Length);
                 }
                 result = result.Update(i, new Layer(layer.Name, image, layer.Visible, layer.Opacity, layer.Mode,
                     mask, !layer.MaskDisabled, layer.Clipped));
@@ -267,33 +274,12 @@ internal sealed partial class HighDepthProject
         catch (ArgumentException error) { throw new InvalidDataException("Invalid precision project layer or mask.", error); }
     }
 
-    private static MemoryStream ReadEntry(ZipArchiveEntry? entry, long maximum, ref long total, int minimum = 8)
+    private static ZipArchiveEntry CheckImageEntry(ZipArchiveEntry? entry, long maximum, ref long total)
     {
-        if (entry == null || entry.Length < minimum || entry.Length > maximum || entry.Length > MaxZipBytes - total)
+        if (entry == null || entry.Length < 8 || entry.Length > maximum || entry.Length > MaxZipBytes - total)
             throw new InvalidDataException("Unexpected precision project entry size.");
         total += entry.Length;
-        var destination = new MemoryStream((int)entry.Length);
-        try
-        {
-            using var source = entry.Open();
-            byte[] buffer = new byte[64 * 1024];
-            long remaining = entry.Length;
-            while (remaining > 0)
-            {
-                int size = (int)Math.Min(remaining, buffer.Length);
-                source.ReadExactly(buffer.AsSpan(0, size));
-                destination.Write(buffer, 0, size);
-                remaining -= size;
-            }
-            if (source.ReadByte() != -1) throw new InvalidDataException("A precision entry exceeded its declared length.");
-            destination.Position = 0;
-            return destination;
-        }
-        catch
-        {
-            destination.Dispose();
-            throw;
-        }
+        return entry;
     }
 
     // Counting a forward-only ZIP stream includes its directory and prevents even

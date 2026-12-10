@@ -88,7 +88,11 @@ internal sealed partial class HighDepthPng
     internal static HighDepthPng Read(Stream input) => Read(input, MaxFileBytes);
 
     // Callers may impose a smaller import budget; none may raise the format's hard limit.
-    internal static HighDepthPng Read(Stream input, int byteLimit)
+    internal static HighDepthPng Read(Stream input, int byteLimit) => ReadCore(input, byteLimit, exactLength: false);
+
+    internal static HighDepthPng ReadProjectLayer(Stream input, int entryLength) => ReadCore(input, entryLength, exactLength: true);
+
+    private static HighDepthPng ReadCore(Stream input, int byteLimit, bool exactLength, (int Width, int Height)? maskSize = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         if (!input.CanRead) throw new ArgumentException("The PNG input must be readable.", nameof(input));
@@ -119,6 +123,9 @@ internal sealed partial class HighDepthPng
                     width = BinaryPrimitives.ReadInt32BigEndian(data);
                     height = BinaryPrimitives.ReadInt32BigEndian(data[4..]);
                     colorType = data[9];
+                    // Project masks must match their layer before IDAT can allocate tiles or inflate pixels.
+                    if (maskSize is { } size && (width != size.Width || height != size.Height || data[8] != 16 || colorType != 0))
+                        throw new InvalidDataException("Precision masks must be matching-size 16-bit grayscale PNGs.");
                     channels = colorType switch { 0 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 };
                     if (data[8] != 16 || channels == 0)
                         throw new InvalidDataException("Choose a 16-bit-per-channel grayscale, RGB, grayscale-alpha, or RGBA PNG.");
@@ -147,11 +154,13 @@ internal sealed partial class HighDepthPng
                 case 0x49454E44: // IEND
                     if (length != 0 || pixels == null) throw new InvalidDataException("Invalid PNG end chunk.");
                     chunks.EndChunk();
-                    chunks.RequireEnd();
+                    chunks.RequireEnd(exactLength ? byteLimit : null);
                     return new HighDepthPng(width, height, colorType, channels, pixels.Freeze(), metadata);
                 default:
                     if (KnownMetadata(type))
                     {
+                        if (maskSize.HasValue && type == 0x74524E53) // tRNS
+                            throw new InvalidDataException("Precision masks must encode coverage directly, without a PNG transparency key.");
                         if ((pixels != null && type != 0x70485973) || metadata.ContainsKey(type) ||
                             !ValidMetadataSize(type, length, colorType, channels))
                             throw new InvalidDataException("Invalid PNG color or resolution metadata.");

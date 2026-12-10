@@ -74,12 +74,14 @@ internal sealed partial class HighDepthPng
                 throw new InvalidDataException("The PNG contains a damaged chunk.");
         }
 
-        internal void RequireEnd()
+        internal void RequireEnd(int? exactLength)
         {
             // At the exact limit one EOF probe is necessary for a forward-only stream;
             // the byte, if present, is rejected and is never interpreted or allocated.
             if (input.ReadByte() != -1)
                 throw used >= limit ? LimitError() : new InvalidDataException("The PNG has extra data after IEND.");
+            if (exactLength is int length && used != length)
+                throw new InvalidDataException("The precision PNG entry is shorter than its declared length.");
         }
 
         private static InvalidDataException LimitError() => new("The PNG exceeds its encoded size limit (maximum 96 MiB).");

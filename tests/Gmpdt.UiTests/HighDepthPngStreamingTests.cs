@@ -85,7 +85,19 @@ public sealed partial class HighDepthPngTests
         // Uncompressed deflate blocks yield >1.5 MB of genuine IDAT while zero samples
         // need no output tiles. Measure decoding only, not construction or test streams.
         const int w = 1024, h = 768;
-        using var encoded = new MemoryStream();
+        using var encoded = SparseStoredIdat(w, h);
+        Assert.True(encoded.Length > 1_500_000);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var image = HighDepthPng.Read(encoded);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Encoded input: {encoded.Length:N0} bytes; decoding managed allocation: {allocated:N0} bytes.");
+        Assert.InRange(allocated, 0L, 512L * 1024);
+        Assert.Equal(((ushort)0, (ushort)0, (ushort)0, ushort.MaxValue), image.Pixel(w - 1, h - 1));
+    }
+
+    private static MemoryStream SparseStoredIdat(int w, int h)
+    {
+        var encoded = new MemoryStream();
         encoded.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
         byte[] header = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(header, w); BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), h);
@@ -102,14 +114,8 @@ public sealed partial class HighDepthPngTests
                 WriteChunk(encoded, "IDAT", idat.GetBuffer().AsSpan(p, Math.Min(65536, (int)idat.Length - p)));
         }
         WriteChunk(encoded, "IEND", Array.Empty<byte>());
-        Assert.True(encoded.Length > 1_500_000);
         encoded.Position = 0;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var image = HighDepthPng.Read(encoded);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        TestContext.Current.TestOutputHelper?.WriteLine($"Encoded input: {encoded.Length:N0} bytes; decoding managed allocation: {allocated:N0} bytes.");
-        Assert.InRange(allocated, 0L, 512L * 1024);
-        Assert.Equal(((ushort)0, (ushort)0, (ushort)0, ushort.MaxValue), image.Pixel(w - 1, h - 1));
+        return encoded;
     }
 
     private static byte[] Rechunk(byte[] png)
