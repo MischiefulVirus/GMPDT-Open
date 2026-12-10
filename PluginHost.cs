@@ -270,8 +270,7 @@ namespace PaintClone
                 package.Enabled = true;
                 string path = CheckedPackageFile(snapshot.Folder, Path.Combine(snapshot.Folder, manifest.Assembly));
                 var context = new PackageLoadContext(path);
-                var runtimeFiles = snapshot;
-                context.Unloading += _ => runtimeFiles.Dispose();
+                snapshot.RetainUntilCollected(context);
                 package.Context = context;
                 var assembly = context.LoadManagedFile(path);
                 var type = assembly.GetType(manifest.EntryType, throwOnError: true);

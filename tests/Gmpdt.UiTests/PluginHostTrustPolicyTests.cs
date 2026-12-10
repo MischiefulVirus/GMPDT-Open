@@ -127,6 +127,21 @@ public sealed class PluginHostTrustPolicyTests
     }
 
     [Fact]
+    public void CooperativeUnloadLeavesTheReviewedFilesAvailableToAnOutstandingContext()
+    {
+        using var setup = new Catalog();
+        var package = Assert.Single(PluginHost.Packages);
+        using var verified = PluginHost.VerifiedPackage.Capture(package, PluginHost.Review(package));
+        // No assembly is loaded. Hold the same kind of context reference an outstanding
+        // render keeps, and verify refresh's Unload request does not delete its resources.
+        var held = new System.Runtime.Loader.AssemblyLoadContext("gmpdt-inert-test", isCollectible: true);
+        verified.RetainUntilCollected(held);
+        held.Unload();
+        Assert.Equal("curve", File.ReadAllText(Path.Combine(verified.Folder, "resources", "curve.txt")));
+        GC.KeepAlive(held);
+    }
+
+    [Fact]
     public void SessionOptInAppliesOnlyToTheInitialLocalBuild()
     {
         using var setup = new Catalog();

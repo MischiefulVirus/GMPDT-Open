@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 namespace PaintClone;
 
@@ -176,7 +180,29 @@ internal static partial class PluginHost
         // managed/native dependency resolution must not reopen the reviewed source tree.
         internal string Folder { get; }
         internal string Digest { get; private set; }
-        private VerifiedPackage(string folder) => Folder = folder;
+        private static readonly ConditionalWeakTable<AssemblyLoadContext, VerifiedPackage> ContextSnapshots = new();
+        // Keep only paths created by this process; never discover or delete other applications' temp files.
+        private static readonly ConcurrentDictionary<string, byte> OwnedFolders = new();
+        static VerifiedPackage()
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                foreach (var path in OwnedFolders.Keys) TryRemoveOwnedFolder(path);
+            };
+        }
+        private VerifiedPackage(string folder)
+        {
+            Folder = folder;
+            OwnedFolders.TryAdd(folder, 0);
+        }
+        // Unload is cooperative: a running render or queued delegate may still hold the
+        // old context after Detect/Disable. Keep its immutable files with the actual context.
+        internal void RetainUntilCollected(AssemblyLoadContext context) => ContextSnapshots.Add(context, this);
+        ~VerifiedPackage()
+        {
+            if (Folder is { } path && !Environment.HasShutdownStarted)
+                ThreadPool.UnsafeQueueUserWorkItem(static folder => TryRemoveOwnedFolder(folder), path, preferLocal: false);
+        }
         internal static VerifiedPackage Capture(Package package, string expectedDigest)
         {
             var copy = new VerifiedPackage(Directory.CreateTempSubdirectory("gmpdt-trusted-").FullName);
@@ -192,9 +218,17 @@ internal static partial class PluginHost
         }
         public void Dispose()
         {
-            try { if (Directory.Exists(Folder)) Directory.Delete(Folder, recursive: true); }
-            catch (IOException) { } // A native DLL may remain locked until process exit.
-            catch (UnauthorizedAccessException) { }
+            TryRemoveOwnedFolder(Folder);
+            GC.SuppressFinalize(this);
+        }
+        private static void TryRemoveOwnedFolder(string folder)
+        {
+            if (!OwnedFolders.ContainsKey(folder)) return;
+            try { Directory.Delete(folder, recursive: true); }
+            catch (DirectoryNotFoundException) { }
+            catch (IOException) { return; } // Native DLLs may remain locked even at exit.
+            catch (UnauthorizedAccessException) { return; }
+            OwnedFolders.TryRemove(folder, out _);
         }
     }
 }
