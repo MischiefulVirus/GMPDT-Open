@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Hosted package smoke for the actual detached update helper and restarted editor."""
+import hashlib
 import os
+import struct
 from pathlib import Path
 import select
 import shutil
@@ -146,9 +148,23 @@ def stop(proc):
             proc.wait(timeout=5)
 
 
+def release_content_seal(staging):
+    """Independent model of the editor's content commitment, from the original fixture."""
+    seal = hashlib.sha256(b"GMPDT/payload/v1\0")
+    files = sorted((p.relative_to(staging).as_posix(), p) for p in staging.rglob("*") if p.is_file())
+    for name, path in files:
+        relative = name.encode("utf-8")
+        seal.update(struct.pack("<iq", len(relative), path.stat().st_size))
+        seal.update(relative)
+        with path.open("rb") as output:
+            seal.update(hashlib.file_digest(output, "sha256").digest())
+    return seal.hexdigest()
+
+
 def smoke_detached_update(staging, rid, sha, env, call_bridge):
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_SHA") != sha:
         raise RuntimeError("Native detached-update smoke is only for the dedicated release runner")
+    content_seal = release_content_seal(staging)
     windows = rid == "win-x64"
     old_sha = "0" * 40
     launcher = "GMPDT.exe" if windows else "GMPDT"
@@ -184,7 +200,7 @@ def smoke_detached_update(staging, rid, sha, env, call_bridge):
                     raise RuntimeError("Detached fixture editor did not answer MCP")
                 helper = subprocess.Popen(
                     [runner / helper_name, installed, payload, old_sha, sha, rid,
-                     str(editor.pid), str(process_identity(editor.pid, windows)), ready],
+                     str(editor.pid), str(process_identity(editor.pid, windows)), ready, content_seal],
                     cwd=runner, env=dict(env, GMPDT_UPDATE_REENABLE_MCP="1"),
                     stdout=log, stderr=subprocess.STDOUT, creationflags=creation_flags,
                 )

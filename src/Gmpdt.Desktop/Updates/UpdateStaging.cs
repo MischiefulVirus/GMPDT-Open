@@ -25,9 +25,9 @@ internal static class UpdateStaging
     private const string ChecksumsName = "SHA256SUMS.txt";
     private const string InventoryName = "PACKAGE-FILES.txt";
     private const long MaxPackageBytes = 192L * 1024 * 1024;
-    private const long MaxFileBytes = 192L * 1024 * 1024;
-    private const long MaxExpandedBytes = 768L * 1024 * 1024;
-    private const int MaxEntries = 4096;
+    private const long MaxFileBytes = PackageContentSeal.MaxFileBytes;
+    private const long MaxExpandedBytes = PackageContentSeal.MaxTotalBytes;
+    private const int MaxEntries = PackageContentSeal.MaxFiles;
     private const int MaxManifestBytes = 16 * 1024;
     private const int MaxInventoryBytes = 512 * 1024;
     private const int MaxPaxBytes = 16 * 1024;
@@ -71,20 +71,22 @@ internal static class UpdateStaging
                 .ConfigureAwait(false);
             VerifyChecksums(manifest.ToArray(), assetName, packageDigest);
             string scratch = CreateScratch(installDirectory);
-            var staged = new StagedUpdate(scratch);
             try
             {
                 string archive = Path.Combine(scratch, assetName);
-                await using (var output = new FileStream(archive, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                string expectedSeal;
+                // Extract from the very handle that received the verified bytes, not a reopened path.
+                await using (var output = new FileStream(archive, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                     BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
                     await DownloadVerifiedAsync(client, packageUrl, packageSize, packageDigest, output, progress, token)
                         .ConfigureAwait(false);
+                    output.Position = 0;
+                    expectedSeal = rid == "win-x64"
+                        ? await ExtractZipAsync(output, scratch, token).ConfigureAwait(false)
+                        : await ExtractTarAsync(output, scratch, token).ConfigureAwait(false);
                 }
-                if (rid == "win-x64")
-                    await ExtractZipAsync(archive, scratch, token).ConfigureAwait(false);
-                else
-                    await ExtractTarAsync(archive, scratch, token).ConfigureAwait(false);
+                var staged = new StagedUpdate(scratch, expectedSeal);
                 ValidatePayload(staged.PayloadDirectory, expectedCommit, rid);
                 File.Delete(archive);
                 progress?.Report(1);
@@ -92,7 +94,7 @@ internal static class UpdateStaging
             }
             catch
             {
-                staged.Dispose();
+                StagedUpdate.Cleanup(scratch);
                 throw;
             }
         }
@@ -268,12 +270,11 @@ internal static class UpdateStaging
         return path;
     }
 
-    private static async Task ExtractZipAsync(string path, string scratch, CancellationToken ct)
+    private static async Task<string> ExtractZipAsync(Stream stream, string scratch, CancellationToken ct)
     {
-        await using var stream = File.OpenRead(path);
         ValidateZipDirectory(stream);
         stream.Position = 0;
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var output = new ArchiveWriter(scratch, linux: false);
         foreach (ZipArchiveEntry entry in zip.Entries)
         {
@@ -297,6 +298,7 @@ internal static class UpdateStaging
                 await output.AddFileAsync(entry.FullName, entry.Length, entryStream, ct).ConfigureAwait(false);
             }
         }
+        return output.ContentSeal.Finish();
     }
 
     private static void ValidateZipDirectory(Stream stream)
@@ -347,14 +349,13 @@ internal static class UpdateStaging
         throw Invalid("The update ZIP directory is missing.");
     }
 
-    private static async Task ExtractTarAsync(string path, string scratch, CancellationToken ct)
+    private static async Task<string> ExtractTarAsync(Stream stream, string scratch, CancellationToken ct)
     {
         // Check raw bounds first: TarReader resolves PAX path records before exposing entries.
-        await using (var input = File.OpenRead(path))
-        await using (var gzip = new GZipStream(input, CompressionMode.Decompress))
+        await using (var gzip = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true))
             await ValidateTarBoundsAsync(gzip, ct).ConfigureAwait(false);
-        await using var stream = File.OpenRead(path);
-        await using var decoded = new GZipStream(stream, CompressionMode.Decompress);
+        stream.Position = 0;
+        await using var decoded = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
         await using var reader = new TarReader(decoded);
         var output = new ArchiveWriter(scratch, linux: true);
         while (await reader.GetNextEntryAsync(copyData: false, cancellationToken: ct).ConfigureAwait(false)
@@ -376,6 +377,7 @@ internal static class UpdateStaging
                     throw Invalid("The update TAR contains a linked or unsupported file.");
             }
         }
+        return output.ContentSeal.Finish();
     }
 
     private static async Task ValidateTarBoundsAsync(Stream decoded, CancellationToken ct)
@@ -552,6 +554,7 @@ internal static class UpdateStaging
         private readonly byte[] _buffer = new byte[BufferSize];
         private int _entries;
         private long _total;
+        internal PackageContentSeal ContentSeal { get; } = new();
 
         internal void AddDirectory(string name) => _ = AddPath(name, directory: true);
 
@@ -560,6 +563,7 @@ internal static class UpdateStaging
             if (length < 0 || length > MaxFileBytes || (_total += length) > MaxExpandedBytes)
                 throw Invalid("The update archive expands beyond the supported size.");
             string path = AddPath(name, directory: false);
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -570,12 +574,14 @@ internal static class UpdateStaging
                     int read = await source.ReadAsync(_buffer.AsMemory(0, chunk), ct).ConfigureAwait(false);
                     if (read == 0)
                         throw Invalid("The update archive contains a truncated file.");
+                    digest.AppendData(_buffer, 0, read);
                     await file.WriteAsync(_buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                     left -= read;
                 }
                 if (await source.ReadAsync(_buffer.AsMemory(0, 1), ct).ConfigureAwait(false) != 0)
                     throw Invalid("The update archive contains a file with an incorrect size.");
             }
+            ContentSeal.Add(name["GMPDT/".Length..], length, digest.GetHashAndReset());
             if (linux && !OperatingSystem.IsWindows() &&
                 name is "GMPDT/GMPDT" or "GMPDT/mcp/GMPDT.Mcp" or "GMPDT/updater/GMPDT.UpdateHelper")
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
@@ -620,10 +626,11 @@ internal static class UpdateStaging
     }
 }
 
-internal sealed class StagedUpdate(string scratchDirectory) : IDisposable
+internal sealed class StagedUpdate(string scratchDirectory, string contentSeal) : IDisposable
 {
     private bool _ownsScratch = true;
 
+    internal string ContentSeal { get; } = contentSeal;
     internal string ScratchDirectory { get; } = scratchDirectory;
     internal string PayloadDirectory { get; } = Path.Combine(scratchDirectory, "GMPDT");
 
@@ -634,7 +641,12 @@ internal sealed class StagedUpdate(string scratchDirectory) : IDisposable
         if (!_ownsScratch)
             return;
         _ownsScratch = false;
-        try { Directory.Delete(ScratchDirectory, recursive: true); }
+        Cleanup(ScratchDirectory);
+    }
+
+    internal static void Cleanup(string scratchDirectory)
+    {
+        try { Directory.Delete(scratchDirectory, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }

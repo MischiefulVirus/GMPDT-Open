@@ -145,6 +145,51 @@ public sealed class UpdateStagingTests
         scenario.AssertNoScratch();
     }
 
+    [Fact]
+    public async Task AuthenticatedArchiveSealSurvivesHandoffAndRefusesChangedGuideBytes()
+    {
+        string rid = PackageTree.PlatformRid!;
+        using var scenario = new Scenario(rid);
+        using var staged = await scenario.RunAsync();
+        Assert.True(PackageContentSeal.IsValid(staged.ContentSeal));
+        PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, staged.ContentSeal);
+        var guide = Path.Combine(staged.PayloadDirectory, "notes", "Editor guide (01).txt");
+        byte[] bytes = File.ReadAllBytes(guide);
+        bytes[0] = (byte)'P';
+        File.WriteAllBytes(guide, bytes); // Benign edit, unchanged name and byte count.
+        Assert.Throws<InvalidDataException>(() =>
+            PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, staged.ContentSeal));
+        Assert.Equal("prior installation", File.ReadAllText(Path.Combine(scenario.Installed, "keep.txt")));
+    }
+
+    [Fact]
+    public async Task SealIncludesInventoryBytesNotOnlyItsFileSet()
+    {
+        string rid = PackageTree.PlatformRid!;
+        using var scenario = new Scenario(rid);
+        using var staged = await scenario.RunAsync();
+        var path = Path.Combine(staged.PayloadDirectory, PackageTree.Inventory);
+        var reversed = File.ReadAllLines(path).Reverse();
+        File.WriteAllText(path, string.Join('\n', reversed) + "\n");
+        PackageTree.Validate(staged.PayloadDirectory, Commit, rid); // Same valid inventory set.
+        Assert.Throws<InvalidDataException>(() =>
+            PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, staged.ContentSeal));
+    }
+
+    [Fact]
+    public async Task HelperRequiresAValidExpectedSealAndHonorsCancellation()
+    {
+        string rid = PackageTree.PlatformRid!;
+        using var scenario = new Scenario(rid);
+        using var staged = await scenario.RunAsync();
+        Assert.Throws<InvalidDataException>(() =>
+            PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, ""));
+        Assert.Throws<InvalidDataException>(() =>
+            PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, new string('0', 64)));
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            PackageTree.ValidateStaged(staged.PayloadDirectory, Commit, rid, staged.ContentSeal, new CancellationToken(true)));
+    }
+
     private static Dictionary<string, string> DefaultFiles(string rid)
     {
         string extension = rid == "win-x64" ? ".exe" : "";

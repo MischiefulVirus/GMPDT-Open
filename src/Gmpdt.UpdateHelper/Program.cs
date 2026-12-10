@@ -13,7 +13,7 @@ internal static class Program
     private const string ResultEnv = "GMPDT_UPDATE_RESULT";
 
     private sealed record Request(string Install, string Payload, string OldCommit, string NewCommit,
-        string Rid, int EditorPid, long EditorStart, string Ready);
+        string Rid, int EditorPid, long EditorStart, string Ready, string ContentSeal);
 
     public static async Task<int> Main(string[] args)
     {
@@ -56,7 +56,8 @@ internal static class Program
             {
                 EnsureNoOtherPackageProcess(request.Install);
                 PackageTree.Validate(request.Install, request.OldCommit, request.Rid);
-                PackageTree.Validate(request.Payload, request.NewCommit, request.Rid);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                PackageTree.ValidateStaged(request.Payload, request.NewCommit, request.Rid, request.ContentSeal, deadline.Token);
                 backup = Swap(request.Install, request.Payload);
             }
 
@@ -102,7 +103,7 @@ internal static class Program
 
     private static Request ParseRequest(string[] args)
     {
-        if (args.Length != 8 || !PackageTree.IsCommit(args[2]) || !PackageTree.IsCommit(args[3]) ||
+        if (args.Length != 9 || !PackageContentSeal.IsValid(args[8]) || !PackageTree.IsCommit(args[2]) || !PackageTree.IsCommit(args[3]) ||
             args[2] == args[3] || args[4] != PackageTree.PlatformRid ||
             !int.TryParse(args[5], NumberStyles.None, CultureInfo.InvariantCulture, out int pid) ||
             pid <= 0 || pid == Environment.ProcessId ||
@@ -124,7 +125,7 @@ internal static class Program
             throw new InvalidDataException("The update directories are not isolated sibling folders.");
         PackageTree.EnsureUnlinkedDirectory(helper);
         PackageTree.EnsureUnlinkedDirectory(parent);
-        return new Request(install, payload, args[2], args[3], args[4], pid, start, ready);
+        return new Request(install, payload, args[2], args[3], args[4], pid, start, ready, args[8]);
     }
 
     private static async Task WaitForEditorAsync(Request request)

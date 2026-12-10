@@ -56,7 +56,7 @@ public sealed partial class MainWindow
             root, staged.PayloadDirectory, installed.Commit, release.Commit, installed.Runtime,
             current.Id.ToString(CultureInfo.InvariantCulture),
             InstallLease.GetProcessIdentity(current).ToString(CultureInfo.InvariantCulture),
-            ready,
+            ready, staged.ContentSeal,
         })
             start.ArgumentList.Add(arg);
         start.Environment.Remove("GMPDT_UPDATE_REENABLE_MCP");

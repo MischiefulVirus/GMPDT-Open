@@ -41,8 +41,21 @@ internal static class PackageTree
 
     internal static void Validate(string dir, string commit, string rid, bool allowExtraFiles = false,
         CancellationToken cancellationToken = default)
+        => ValidateCore(dir, commit, rid, allowExtraFiles, null, cancellationToken);
+
+    internal static void ValidateStaged(string dir, string commit, string rid, string expectedSeal,
+        CancellationToken cancellationToken = default)
+    {
+        if (!PackageContentSeal.IsValid(expectedSeal))
+            throw new InvalidDataException("The expected update content verification data is missing or invalid.");
+        ValidateCore(dir, commit, rid, false, expectedSeal, cancellationToken);
+    }
+
+    private static void ValidateCore(string dir, string commit, string rid, bool allowExtraFiles,
+        string? expectedSeal, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var seal = expectedSeal is null ? null : new PackageContentSeal();
         if (!IsCommit(commit) || rid != PlatformRid)
             throw new InvalidDataException("Invalid package build identity.");
         EnsureUnlinkedDirectory(dir);
@@ -87,12 +100,16 @@ internal static class PackageTree
                     }
                     pending.Push((child, relative + "/"));
                 }
-                else if (!files.Remove(relative) && !allowExtraFiles)
+                else if (files.Remove(relative))
+                    seal?.AddFile(child, relative, cancellationToken);
+                else if (!allowExtraFiles)
                     throw new InvalidDataException("The install folder contains files not owned by GMPDT.");
             }
         }
         if (files.Count > 0)
             throw new InvalidDataException("The package directory is incomplete.");
+        if (seal != null && !string.Equals(seal.Finish(), expectedSeal, StringComparison.Ordinal))
+            throw new InvalidDataException("The staged files no longer match the verified release download.");
     }
 
     internal static string[] RequiredFiles(string rid)
