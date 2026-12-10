@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -250,6 +251,65 @@ public sealed class RecoveryTests
             temp.Delete(recursive: true);
         }
     }
+    [AvaloniaFact]
+    public async Task A_Recovery_Tick_Refreshes_Other_Dirty_Tabs_When_One_Tab_Fails()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-tabs-");
+        var window = new MainWindow();
+        var documents = new Document[3];
+        string[] names = ["Blocked sketch", "Second sketch", "Third sketch"];
+        SD.Color[] colors = [SD.Color.Red, SD.Color.Green, SD.Color.Blue];
+        window.Show();
+        try
+        {
+            var store = new RecoveryStore(temp.FullName);
+            store.SetEnabled(true);
+            window.ConfigureRecoveryStore(store);
+            for (int i = 0; i < documents.Length; i++)
+            {
+                window.ExecuteAutomation("new_image", JsonSerializer.SerializeToElement(new
+                {
+                    width = 8, height = 8, transparent = true, name = names[i],
+                }));
+                var document = documents[i] = window.FindControl<DocumentView>("View")!.Document;
+                Assert.True(await window.TakeRecoveryCopyAsync(document, skipUnchanged: false));
+                document.Active.Bmp.SetPixel(3, 2, colors[i]);
+                document.Touch();
+                document.Commit("Paint fixture");
+            }
+
+            var blocked = Assert.Single(store.List(), entry => entry.Name == names[0]);
+            string blockedPath = Path.Combine(temp.FullName, blocked.FileName);
+            File.Delete(blockedPath);
+            Directory.CreateDirectory(blockedPath);
+
+            await window.OnRecoveryTickAsync();
+
+            var refreshed = store.List();
+            Assert.Equal(2, refreshed.Count);
+            Assert.Contains("Recovery copy not refreshed", window.FindControl<TextBlock>("StatusLeft")!.Text);
+            for (int i = 1; i < documents.Length; i++)
+            {
+                var entry = Assert.Single(refreshed, item => item.Name == names[i]);
+                using var document = store.Restore(entry.FileName);
+                Assert.Equal(colors[i].ToArgb(), document.Active.Bmp.GetPixel(3, 2).ToArgb());
+            }
+
+            Directory.Delete(blockedPath);
+            await window.OnRecoveryTickAsync();
+            var retried = store.List();
+            Assert.All(refreshed, entry => Assert.Contains(entry, retried));
+            using var restored = store.Restore(Assert.Single(retried, entry => entry.Name == names[0]).FileName);
+            Assert.Equal(colors[0].ToArgb(), restored.Active.Bmp.GetPixel(3, 2).ToArgb());
+        }
+        finally
+        {
+            foreach (var document in documents) document?.MarkSaved();
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public void PrecisionTabExplainsRecoveryLimitWhileKeepingOldCopiesAccessible()
     {
