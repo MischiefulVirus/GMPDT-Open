@@ -1761,6 +1761,9 @@ namespace PaintClone
             {
                 switch (e.KeyModifiers, e.Key)
                 {
+                    case (KeyModifiers.Control | KeyModifiers.Shift, Key.P):
+                        if (ShortcutFocusIsTextInput(e.Source)) return;
+                        e.Handled = true; await ShowCommandSearchAsync(); return;
                     case (KeyModifiers.Control | KeyModifiers.Shift, Key.X): OnCropSelection(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control | KeyModifiers.Shift, Key.N): OnAddLayer(this, null); e.Handled = true; return;
                     case (KeyModifiers.Control | KeyModifiers.Shift, Key.D): OnDuplicateLayer(this, null); e.Handled = true; return;

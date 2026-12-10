@@ -34,6 +34,7 @@ internal static class EditorShortcuts
 
     internal static IReadOnlyList<EditorShortcut> Commands { get; } = new[]
     {
+        S("find-command", "Help: Find Command", Key.P, CtrlShift),
         S("new", "File: New image", Key.N, Ctrl),
         S("open", "File: Open", Key.O, Ctrl),
         S("save", "File: Save", Key.S, Ctrl),

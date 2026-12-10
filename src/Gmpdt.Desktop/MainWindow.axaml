@@ -239,6 +239,7 @@
       </MenuItem>
       <MenuItem x:Name="OpenSettingsMenu" Header="_Settings" Click="OnOpenSettings" />
       <MenuItem Header="_Help">
+        <MenuItem x:Name="FindCommandMenu" Header="Find _Command…" InputGesture="Ctrl+Shift+P" Click="OnFindCommand" />
         <MenuItem x:Name="OpenUpdateSettingsMenu" Header="Check for _Updates…" Click="OnOpenUpdateSettings" />
         <Separator />
         <MenuItem Header="_About GMPDT" Click="OnAbout" />

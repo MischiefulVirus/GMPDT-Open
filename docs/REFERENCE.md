@@ -203,6 +203,8 @@ Plugin packages add their own categories beneath **Effects**.
 
 ---
 
+Open **Help → Find Command** or press **Ctrl+Shift+P** in the editor to search menu commands, including effects. Use the command name, its menu, or both (for example, `layers duplicate`). Use **↑/↓** to choose, **Enter** to run, or **Esc** to cancel. The shortcut can be changed in Settings.
+
 ## Documents, history, and image operations
 
 ### Documents

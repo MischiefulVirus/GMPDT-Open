@@ -105,6 +105,7 @@ public sealed partial class MainWindow
         if (ActivePrecisionPane != null && !IsPrecisionSharedCommand(id)) return;
         switch (id)
         {
+            case "find-command": OnFindCommand(this, null); break;
             case "new": OnNew(this, null); break;
             case "open": OnOpen(this, null); break;
             case "save": OnSave(this, null); break;
