@@ -194,7 +194,7 @@ public class EffectPreviewTests
         var amount = dialog.GetVisualDescendants().OfType<Slider>().First();
         amount.Value = 20;
         Assert.False(apply.IsEnabled);
-        Assert.Equal("Rendering preview…", status.Text);
+        Assert.StartsWith("Fast preview", status.Text);
 
         PumpUntil(window, () => apply.IsEnabled && status.Text == "Preview ready");
         int latestPreviewPixel;
@@ -489,7 +489,7 @@ public class EffectPreviewTests
 
     private static TextBlock PreviewStatus(Window dialog) =>
         dialog.GetVisualDescendants().OfType<TextBlock>().First(text =>
-            text.Text != null && (text.Text.StartsWith("Preview") || text.Text.StartsWith("Rendering")));
+            Avalonia.Automation.AutomationProperties.GetAutomationId(text) == "EffectPreviewStatus");
 
     private static Button DialogButton(Window dialog, string content) =>
         dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, content));

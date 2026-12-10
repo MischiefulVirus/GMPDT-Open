@@ -5,21 +5,28 @@ using System.Threading;
 
 namespace PaintClone;
 
-/// <summary>A bounded, display-only Datamosh input. Apply never consumes these pixels.</summary>
-internal sealed class DatamoshDragPreview
+/// <summary>A bounded interactive input. Only current full-size pixels may be applied.</summary>
+internal sealed class EffectDragPreviewBuffer
 {
     internal const int MaxEdge = 400;
-    private readonly double scale;
+    internal double Scale { get; }
+    internal bool IsFullSize => Scale == 1;
     internal int Width { get; }
     internal int Height { get; }
     internal int[] Pixels { get; }
     internal byte[] Mask { get; }
 
-    internal DatamoshDragPreview(int[] source, byte[] mask, int width, int height, CancellationToken cancellation)
+    internal EffectDragPreviewBuffer(int[] source, byte[] mask, int width, int height, CancellationToken cancellation)
     {
-        scale = Math.Min(1, (double)MaxEdge / Math.Max(width, height));
-        Width = Math.Max(1, (int)Math.Round(width * scale));
-        Height = Math.Max(1, (int)Math.Round(height * scale));
+        Scale = Math.Min(1, (double)MaxEdge / Math.Max(width, height));
+        Width = Math.Max(1, (int)Math.Round(width * Scale));
+        Height = Math.Max(1, (int)Math.Round(height * Scale));
+        if (IsFullSize)
+        {
+            Pixels = source;
+            Mask = mask;
+            return;
+        }
         Pixels = new int[Width * Height];
         if (mask != null) Mask = new byte[Pixels.Length];
         var columns = new int[Width];
@@ -36,14 +43,6 @@ internal sealed class DatamoshDragPreview
                 if (Mask != null) Mask[i] = mask[sourceIndex];
             }
         }
-    }
-
-    internal double[] ScaleValues(double[] original)
-    {
-        var values = (double[])original.Clone();
-        values[0] = Math.Max(2, Math.Round(values[0] * scale));
-        values[1] *= scale;
-        return values;
     }
 
     internal Bitmap Sample(int[] pixels, int originalWidth, int originalHeight, Rectangle bounds, Size size)

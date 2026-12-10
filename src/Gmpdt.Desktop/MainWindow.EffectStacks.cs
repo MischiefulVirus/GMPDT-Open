@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         var layer = document?.Active;
         if (layer == null || layer.Settings.Adjustment != null || layer.HasClippedCoverage) return;
         int layerIndex = document.Cur;
+        int previewWidth = document.W, previewHeight = document.H;
         var snapshot = document.Hist[document.HI];
         var previous = layer.Settings.EffectStack;
         var recipeEffects = AdjustmentChoices().Where(effect => effect.PluginEffectId == null).ToArray();
@@ -99,35 +100,71 @@ public sealed partial class MainWindow
             apply.IsEnabled = !busy;
         }
 
-        // Render only the latest staged settings, with one worker at a time and without mutating the document.
+        bool PreviewTargetIsCurrent() =>
+            EffectTargetIsCurrent(tab, document, layer, layerIndex, previewWidth, previewHeight, snapshot);
+
+        void ClearStackPreview(string message)
+        {
+            view.ClearEditFrame();
+            previewStatus.Text = message;
+        }
+
+        void OnPreviewDocumentChanged()
+        {
+            if (closed || PreviewTargetIsCurrent()) return;
+            previewRevision++;
+            previewCancellation?.Cancel();
+            ClearStackPreview("The preview target changed.");
+        }
+
+        EffectRecipe PreviewRecipe() => parameterPreview ?? CurrentRecipe() with { Name = "Preview" };
+
+        bool CanRenderPreview()
+        {
+            if (closed) return false;
+            if (preview.IsChecked != true)
+            {
+                ClearStackPreview("Showing the layer before these edits.");
+                return false;
+            }
+            if (!PreviewTargetIsCurrent())
+            {
+                ClearStackPreview("The preview target changed.");
+                return false;
+            }
+            if ((long)previewWidth * previewHeight > 4_194_304)
+            {
+                ClearStackPreview("Live stack preview is limited to canvases up to 4 MP.");
+                return false;
+            }
+            var recipe = PreviewRecipe();
+            if (!recipe.Steps.IsEmpty && !recipe.IsValid())
+            {
+                ClearStackPreview("Preview unavailable: invalid effect settings.");
+                return false;
+            }
+            return true;
+        }
+
+        // Keep the last valid overlay until the latest staged settings are ready.
+        // Off, invalid, stale target, current failure, and close clear it immediately.
         async void QueuePreview()
         {
             previewRevision++;
             previewCancellation?.Cancel();
-            if (!opened || closed) return;
-            if (preview.IsChecked != true || (long)document.W * document.H > 4_194_304)
-            {
-                view.ClearEditFrame();
-                previewStatus.Text = preview.IsChecked == true
-                    ? "Live stack preview is limited to canvases up to 4 MP." : "Showing the layer before these edits.";
-                return;
-            }
-            if (rendering) return;
+            if (!opened || !CanRenderPreview() || rendering) return;
             rendering = true;
             try
             {
-                while (!closed && preview.IsChecked == true &&
-                    EffectTargetIsCurrent(tab, document, layer, layerIndex, document.W, document.H, snapshot))
+                while (CanRenderPreview())
                 {
                     int revision = previewRevision;
-                    var recipe = parameterPreview ?? CurrentRecipe() with { Name = "Preview" };
-                    if (recipe.Steps.Length != 0 && !recipe.IsValid()) return;
+                    var recipe = PreviewRecipe();
                     previewStatus.Text = "Rendering stack preview…";
-                    view.ClearEditFrame();
                     previewSource ??= Px.Get(layer.Bmp);
                     var source = previewSource;
-                    var width = document.W;
-                    var height = document.H;
+                    var width = previewWidth;
+                    var height = previewHeight;
                     using var work = new CancellationTokenSource();
                     previewCancellation = work;
                     int[] pixels;
@@ -137,10 +174,11 @@ public sealed partial class MainWindow
                             recipe.RenderBackground(source, width, height, work.Token), work.Token);
                     }
                     catch (OperationCanceledException) when (work.IsCancellationRequested) { continue; }
+                    catch (Exception) when (revision != previewRevision) { continue; }
                     finally { previewCancellation = null; }
-                    if (closed || preview.IsChecked != true) return;
+                    if (closed) return;
                     if (revision != previewRevision) continue;
-                    if (!EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot)) return;
+                    if (!CanRenderPreview()) return;
                     ShowEffectPreviewFrame(document, layer, pixels, width, height, pixelsIncludeLayerEffects: true);
                     previewStatus.Text = "Preview ready";
                     return;
@@ -148,7 +186,7 @@ public sealed partial class MainWindow
             }
             catch (Exception error)
             {
-                if (!closed) previewStatus.Text = "Preview unavailable: " + error.Message;
+                if (!closed) ClearStackPreview("Preview unavailable: " + error.Message);
             }
             finally { rendering = false; }
         }
@@ -189,7 +227,6 @@ public sealed partial class MainWindow
             void PreviewParameters(LiveAdjustment settings)
             {
                 var pending = Replacement(settings);
-                if (!pending.IsValid()) return;
                 var steps = entries.ToImmutableArray();
                 steps = step == null ? steps.Add(pending) : steps.SetItem(selected, pending);
                 parameterPreview = new(EffectRecipe.CurrentVersion, "Preview", steps);
@@ -338,8 +375,15 @@ public sealed partial class MainWindow
         }, 5);
         window.Content = layout;
         Refresh(0);
+        document.Changed += OnPreviewDocumentChanged;
         try { await window.ShowDialog(this); }
-        finally { closed = true; previewCancellation?.Cancel(); view.ClearEditFrame(); }
+        finally
+        {
+            closed = true;
+            document.Changed -= OnPreviewDocumentChanged;
+            previewCancellation?.Cancel();
+            view.ClearEditFrame();
+        }
         if (!accepted || (entries.SequenceEqual(originalEntries) && (entries.Count == 0 || CurrentRecipe().Name == originalName)) ||
             !EffectTargetIsCurrent(tab, document, layer, layerIndex, document.W, document.H, snapshot)) return;
 

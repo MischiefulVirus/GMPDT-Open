@@ -224,7 +224,7 @@ public class EffectRepeatParityTests
 
     private static TextBlock PreviewStatus(Window dialog) =>
         dialog.GetVisualDescendants().OfType<TextBlock>().First(text =>
-            text.Text != null && (text.Text.StartsWith("Preview") || text.Text.StartsWith("Rendering")));
+            Avalonia.Automation.AutomationProperties.GetAutomationId(text) == "EffectPreviewStatus");
 
     private static Button DialogButton(Window dialog, string content) =>
         dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, content));

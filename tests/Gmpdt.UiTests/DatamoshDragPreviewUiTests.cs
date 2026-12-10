@@ -24,10 +24,12 @@ namespace Gmpdt.UiTests;
 
 public sealed class DatamoshDragPreviewUiTests
 {
-    [AvaloniaFact]
-    public void Dragging_Datamosh_Shows_Fast_Preview_And_Apply_Commits_Exact_Pixels()
+    [AvaloniaTheory]
+    [InlineData("Datamosh Motion Vectors", "Distance")]
+    [InlineData("Gaussian Blur", "Radius")]
+    [InlineData("Pixelate", "Cell size")]
+    public void Dragging_A_Slider_Shows_Changing_Fast_Frames_And_Apply_Commits_Exact_Pixels(string name, string parameter)
     {
-        const string name = "Datamosh Motion Vectors";
         var editor = new MainWindow();
         editor.Show();
         Dispatcher.UIThread.RunJobs();
@@ -46,10 +48,13 @@ public sealed class DatamoshDragPreviewUiTests
             document.MarkSaved();
             int history = document.HI;
 
+            var effect = Assert.Single(Fx.Effects, candidate => candidate.Name == name);
+            int parameterIndex = Array.FindIndex(effect.Ps, candidate => candidate.Name == parameter);
+            Assert.True(parameterIndex >= 0, $"{name} must have a {parameter} slider.");
             var menu = editor.FindControl<MenuItem>("EffectsMenu")!;
             var command = Assert.Single(Leaves(menu), item => Equals(item.Header, name));
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            WaitFor(() => editor.OwnedWindows.Any(candidate => candidate.Title == name), "opening the Datamosh dialog");
+            WaitFor(() => editor.OwnedWindows.Any(candidate => candidate.Title == name), $"opening the {name} dialog");
             var dialog = Assert.Single(editor.OwnedWindows, candidate => candidate.Title == name);
             using (dialog.CaptureRenderedFrame()) { }
             var apply = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), item => Equals(item.Content, "Apply"));
@@ -60,11 +65,11 @@ public sealed class DatamoshDragPreviewUiTests
             int initialFrame = CanvasPreviewFingerprint(view);
 
             var sliders = dialog.GetVisualDescendants().OfType<Slider>()
-                .Where(slider => slider.Name != "EffectComparisonWipe").ToArray();
-            Assert.Equal(7, sliders.Length);
-            var distance = sliders[1];
-            double initial = distance.Value;
-            var track = Assert.Single(distance.GetVisualDescendants().OfType<Track>());
+                .Where(control => control.Name != "EffectComparisonWipe").ToArray();
+            Assert.Equal(effect.Ps.Length, sliders.Length);
+            var slider = sliders[parameterIndex];
+            double initial = slider.Value;
+            var track = Assert.Single(slider.GetVisualDescendants().OfType<Track>());
             var thumb = track.Thumb!;
             var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), dialog);
             Assert.NotNull(center);
@@ -97,7 +102,7 @@ public sealed class DatamoshDragPreviewUiTests
                 } while (pause.ElapsedMilliseconds < 30);
                 if (dragTime.ElapsedMilliseconds >= 320 && updatedFrames.Count >= 2) break;
             }
-            Assert.True(distance.Value > initial);
+            Assert.True(slider.Value > initial);
             Assert.True(updatedFrames.Count >= 2, "The canvas preview should actually change during the drag.");
             Assert.False(apply.IsEnabled);
             Assert.Equal(history, document.HI);
@@ -106,16 +111,15 @@ public sealed class DatamoshDragPreviewUiTests
 
             dialog.MouseUp(end, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            var effect = Assert.Single(Fx.Effects, candidate => candidate.Name == name);
-            double[] latest = sliders.Select((slider, index) =>
-                effect.Ps[index].Int ? Math.Round(slider.Value) : slider.Value).ToArray();
-            Assert.True(latest[1] > initial);
+            double[] latest = sliders.Select((control, index) =>
+                effect.Ps[index].Int ? Math.Round(control.Value) : control.Value).ToArray();
+            Assert.True(latest[parameterIndex] > initial);
             WaitFor(() => status.Text == "Preview ready" && apply.IsEnabled, "the new full-resolution preview");
             Assert.Equal(history, document.HI);
             Assert.False(document.Dirty);
 
             var expected = effect.Run((int[])original.Clone(), document.W, document.H, latest);
-            Assert.False(expected.SequenceEqual(original), "The test source must show the Datamosh effect.");
+            Assert.False(expected.SequenceEqual(original), $"The test source must show {name} at the accepted value.");
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitFor(() => !editor.OwnedWindows.Contains(dialog) && document.HI == history + 1, "the accepted full-resolution edit");
             Assert.True(expected.SequenceEqual(Px.Get(document.Active.Bmp)), "Apply must not commit resized proxy pixels.");
@@ -157,9 +161,11 @@ public sealed class DatamoshDragPreviewUiTests
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
-            int r = (x * 11 + (y / 19) * 57) & 255;
-            int g = (y * 13 + (x / 37) * 23) & 255;
-            int b = (x ^ (y * 3)) & 255;
+            // Coarse color transitions survive larger blur radii, and fine variation
+            // makes both pixelation and displacement observable at multiple settings.
+            int r = 8 + (x / 75 + y / 49) % 4 * 60 + ((x * 11 + y * 5) & 31);
+            int g = 10 + (x / 83 + y / 45 * 3) % 4 * 55 + ((x + y * 13) & 31);
+            int b = 25 + (x / 70 + y / 78 * 5) % 4 * 43 + ((x ^ y * 3) & 47);
             result[y * width + x] = unchecked((int)0xff000000) | (r << 16) | (g << 8) | b;
         }
         return result;

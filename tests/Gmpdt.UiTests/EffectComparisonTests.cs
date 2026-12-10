@@ -247,8 +247,7 @@ public sealed class EffectComparisonTests
                 descendants.OfType<Slider>().Single(item => item.Name == "EffectComparisonWipe"),
                 descendants.OfType<Button>().Single(item => Equals(item.Content, "Apply")),
                 descendants.OfType<Button>().Single(item => Equals(item.Content, "Cancel")),
-                descendants.OfType<TextBlock>().Single(item => item.Text?.StartsWith("Preview") == true ||
-                    item.Text?.StartsWith("Rendering preview") == true));
+                descendants.OfType<TextBlock>().Single(item => Avalonia.Automation.AutomationProperties.GetAutomationId(item) == "EffectPreviewStatus"));
             WaitUntil(() => opened.Apply.IsEnabled);
             return opened;
         }
