@@ -110,6 +110,7 @@ namespace PaintClone
         private readonly BrushPaperTexture paper;
         private readonly BrushMaterial ribbonMaterial;
         private readonly BrushRibbonTape ribbonTape;
+        private readonly BrushTipDirection tipDirection;
         private double ribbonArc;
         private int paperOffsetX, paperOffsetY;
         private readonly int width, height;
@@ -175,6 +176,11 @@ namespace PaintClone
             this.width = Math.Min(width, target.Width);
             this.height = Math.Min(height, target.Height);
             radius = Math.Max(.25f, (float)diameter / 2);
+            // Smooth the orientation of aligned image tips only. Pixel Pencil, ordinary
+            // round brushes, fixed-angle tips and procedural/oriented ribbons keep their paths.
+            if (preset.FollowStroke && (preset.Tip != null || renderMaterials is { Length: > 0 }) &&
+                scriptProgram == null && ribbonMaterial == null && preset.Scatter == 0 && preset.RotationJitter == 0)
+                tipDirection = new BrushTipDirection(radius * 2);
             hardness = (float)hardnessPercent / 100f;
             spacing = Math.Max(RequiresPresetDabs ? Math.Max(.7f, radius * .11f) : .1f,
                 (float)diameter * (recolor?.SpacingPercent ?? automation?.SpacingPercent ?? Math.Max(1, preset.DefaultSpacing)) / 100f);
@@ -242,6 +248,7 @@ namespace PaintClone
                     float.IsFinite(speed) ? Math.Clamp(speed, 0f, 1f) : 0);
                 return;
             }
+            if (started && tipDirection != null) tipDirection.BeginSegment(last, point, traveled);
             if (pressure.Enabled || usesRawPressure || UsesSpeed || replayEnd >= 0)
             {
                 AddDynamicSample(point, MapInputPressure(rawPressure),
@@ -308,6 +315,7 @@ namespace PaintClone
             if (hueRandom != null) hueRandom = CreateHueRandom();
             stipple?.Clear();
             wetPigment?.Reset();
+            tipDirection?.Reset();
             materialCursor = 0;
             replayEnd = traveled;
             started = false; last = default; traveled = 0; remaining = 0; ribbonArc = 0;
@@ -469,7 +477,7 @@ namespace PaintClone
                     particleScale *= 1 - advanced.ScatterSizeJitter * random.NextSingle() * .95f;
             }
             float rotation = (preset.Rotation + (2 * random.NextSingle() - 1) * preset.RotationJitter) * MathF.PI / 180;
-            if (preset.FollowStroke) rotation += heading;
+            if (preset.FollowStroke) rotation += tipDirection?.At(distance, heading) ?? heading;
             rotation += script.Angle * MathF.PI / 180;
             BrushMaterial material = null;
             if (renderMaterials is { Length: > 0 } materials)
