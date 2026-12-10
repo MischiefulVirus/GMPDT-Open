@@ -140,8 +140,14 @@ Object.
 
 Start with **Rectangle Select**, **Ellipse Select**, **Lasso**, or **Magic Wand**.
 The selection constrains where operations apply. Use **Edit → Illustration
-selection** for a color range, expanding/contracting the edge, or the Selection
-Brush. Try **Ctrl+D** if an operation seems unexpectedly clipped.
+selection** for Color Range, Expand Selection, Contract Selection, Feather
+Selection, or the Selection Brush. Try **Ctrl+D** if an operation seems
+unexpectedly clipped.
+
+**Feather Selection** softens the existing selection edge for the next paint,
+fill, or adjustment. Set a radius from 1 to 127 image pixels. A selection that
+touches the canvas edge is treated as continuing past that edge. **Ctrl+Z**
+restores the previous selection.
 
 - **Move Selected Pixels** manipulates the contents. **Move Selection** moves
   only the marquee. Finish or cancel the floating operation before changing

@@ -153,6 +153,7 @@
           <MenuItem Header="Color Range…" Click="OnSelectColorRange" />
           <MenuItem Header="Expand Selection…" Click="OnExpandSelection" />
           <MenuItem Header="Contract Selection…" Click="OnContractSelection" />
+          <MenuItem Header="Feather Selection…" Click="OnFeatherSelection" />
           <MenuItem Header="Fill Enclosed Areas" Click="OnFillEnclosedAreas" />
           <MenuItem Header="Erase Enclosed Areas" Click="OnEraseEnclosedAreas" />
           <MenuItem Header="Selection Brush" Click="OnSelectionBrushTool" />
