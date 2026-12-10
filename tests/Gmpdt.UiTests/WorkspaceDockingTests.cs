@@ -49,6 +49,16 @@ public sealed class WorkspaceDockingTests
 
     private static Control Panel(ListBox list) => list.GetLogicalAncestors().OfType<DockPanel>().First();
 
+    private static void SaveLayoutAs(MainWindow editor, string name)
+    {
+        Click(editor, "Save Layout");
+        var dialog = Assert.Single(editor.OwnedWindows, window => window.Title == "Save Layout");
+        dialog.GetLogicalDescendants().OfType<TextBox>().Single().Text = name;
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
     [AvaloniaFact]
     public void SwappingSidesCarriesTheExistingPanelsAndTheirWidths()
     {
@@ -112,6 +122,209 @@ public sealed class WorkspaceDockingTests
             Assert.False(doc.Dirty);
         }
         finally { editor.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void IndividualPaneSwitchesReclaimRowsAndTheLastSwitchReleasesTheWholeColumn()
+    {
+        var editor = Show();
+        try
+        {
+            var inspector = editor.FindControl<Grid>("InspectorPanel");
+            var parent = (Grid)inspector.Parent;
+            var layers = Panel(editor.FindControl<ListBox>("LayerList"));
+            var history = Panel(editor.FindControl<ListBox>("HistoryList"));
+            var colors = inspector.Children.Single(child => Grid.GetRow(child) == 2);
+            var doc = editor.FindControl<DocumentView>("View").Document;
+            int snapshot = doc.HI;
+            parent.ColumnDefinitions[4].Width = new GridLength(348);
+
+            Click(editor, "Show History");
+            Click(editor, "Show Colors");
+            Assert.True(layers.IsVisible);
+            Assert.False(history.IsVisible);
+            Assert.False(colors.IsVisible);
+            Assert.Single(inspector.RowDefinitions);
+            Assert.Equal(0, Grid.GetRow(layers));
+            Assert.Equal(348, parent.ColumnDefinitions[4].Width.Value);
+
+            Click(editor, "Show Layers");
+            Assert.False(editor.StudioInspectorVisible);
+            Assert.False(inspector.IsVisible);
+            Assert.Empty(inspector.RowDefinitions);
+            Assert.Equal(0, parent.ColumnDefinitions[3].Width.Value);
+            Assert.Equal(0, parent.ColumnDefinitions[4].Width.Value);
+
+            Click(editor, "Show Layers");
+            Assert.True(editor.StudioInspectorVisible);
+            Assert.Single(inspector.RowDefinitions);
+            Assert.Same(layers, Panel(editor.FindControl<ListBox>("LayerList")));
+            Assert.Equal(348, parent.ColumnDefinitions[4].Width.Value);
+            Click(editor, "Show Layers");
+            Click(editor, "Show Inspector");
+            Assert.Equal(3, inspector.RowDefinitions.Count);
+            Assert.All(inspector.Children, panel => Assert.True(panel.IsVisible));
+
+            // Movement skips a hidden pane instead of appearing to do nothing.
+            Click(editor, "Show Layers");
+            Click(editor, "Move Colors Up");
+            Assert.Equal(0, Grid.GetRow(colors));
+            Click(editor, "Reset Panel Positions");
+            Assert.Equal(3, inspector.RowDefinitions.Count);
+            Assert.Equal(0, Grid.GetRow(history));
+            Assert.True(layers.IsVisible);
+
+            Assert.Equal(snapshot, doc.HI);
+            Assert.False(doc.Dirty);
+        }
+        finally { editor.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void HiddenAndFloatedPanesRoundTripWithoutEmptyDocksOrDuplicateControls()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-pane-visibility-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var first = Show(path);
+            try
+            {
+                var inspector = first.FindControl<Grid>("InspectorPanel");
+                var layers = Panel(first.FindControl<ListBox>("LayerList"));
+                Click(first, "Float Layers");
+                Assert.Same(layers, Assert.Single(first.OwnedWindows).Content);
+                Click(first, "Show Layers");
+                Assert.Empty(first.OwnedWindows);
+                Assert.Same(inspector, layers.Parent);
+                Assert.False(layers.IsVisible);
+                Click(first, "Show Layers");
+                Assert.Same(inspector, layers.Parent);
+                Assert.True(layers.IsVisible);
+
+                Click(first, "Float Layers");
+                Click(first, "Show History");
+                Click(first, "Show Colors");
+                Assert.False(inspector.IsVisible);
+                Assert.True(first.StudioInspectorVisible); // Layers is still visible in its own window.
+                SaveLayoutAs(first, "Floating layers");
+                var saved = new StudioProfileStore(path).Find("Floating layers");
+                Assert.Equal(5, saved.HiddenPanels); // History and Colors
+                Assert.Equal(2, saved.FloatingPanels); // Layers
+            }
+            finally { first.Close(); }
+
+            var reopened = Show(path);
+            try
+            {
+                var inspector = reopened.FindControl<Grid>("InspectorPanel");
+                Assert.True(inspector.IsVisible);
+                Assert.Equal(3, inspector.RowDefinitions.Count); // The default startup stays intact.
+                Click(reopened, "Floating layers");
+                Assert.False(inspector.IsVisible);
+                Assert.Empty(inspector.RowDefinitions);
+                var host = Assert.Single(reopened.OwnedWindows);
+                Assert.Equal("GMPDT — Layers", host.Title);
+                host.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(inspector.IsVisible);
+                Assert.Single(inspector.RowDefinitions);
+                Click(reopened, "Show Inspector");
+                Click(reopened, "Show Inspector");
+                Assert.Single(inspector.RowDefinitions); // The group switch keeps the chosen subset.
+                Assert.True(Panel(reopened.FindControl<ListBox>("LayerList")).IsVisible);
+            }
+            finally { reopened.Close(); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void ShowAllRestoresMissingPanesWithoutResettingPlacementOrAWorkingFloat()
+    {
+        var editor = Show();
+        try
+        {
+            var inspector = editor.FindControl<Grid>("InspectorPanel");
+            var workspace = (Grid)inspector.Parent;
+            var layers = Panel(editor.FindControl<ListBox>("LayerList"));
+            var history = Panel(editor.FindControl<ListBox>("HistoryList"));
+            var colors = inspector.Children.Single(c => Grid.GetRow(c) == 2);
+            var doc = editor.FindControl<DocumentView>("View").Document;
+            int undo = doc.HI;
+            Click(editor, "Photoshop-inspired editing"); // Colors / History / Layers
+            Click(editor, "Swap Tools and Inspector");
+            workspace.ColumnDefinitions[0].Width = new GridLength(374);
+            Click(editor, "Float Layers");
+            var floatHost = Assert.Single(editor.OwnedWindows);
+            Click(editor, "Show History");
+            Assert.Single(inspector.RowDefinitions);
+            Click(editor, "Show All Inspector Panels");
+            Assert.Same(floatHost, Assert.Single(editor.OwnedWindows));
+            Assert.Same(layers, floatHost.Content);
+            Assert.Equal(0, Grid.GetColumn(inspector));
+            Assert.Equal(374, workspace.ColumnDefinitions[0].Width.Value);
+            Assert.Equal((0, 1), (Grid.GetRow(colors), Grid.GetRow(history)));
+            Assert.Equal(2, inspector.RowDefinitions.Count);
+            Assert.True(history.IsVisible);
+
+            Click(editor, "Show Inspector");
+            Assert.Empty(editor.OwnedWindows);
+            Click(editor, "Show History");
+            Assert.Single(inspector.RowDefinitions);
+            Assert.True(history.IsVisible);
+            Assert.False(layers.IsVisible || colors.IsVisible);
+            Click(editor, "Show All Inspector Panels");
+            Assert.Equal((0, 1, 2), (Grid.GetRow(colors), Grid.GetRow(history), Grid.GetRow(layers)));
+            Assert.Equal(374, workspace.ColumnDefinitions[0].Width.Value);
+
+            Click(editor, "Show Colors");
+            Click(editor, "FireAlpaca-inspired drawing");
+            Assert.Equal((0, 1, 2), (Grid.GetRow(layers), Grid.GetRow(colors), Grid.GetRow(history)));
+            Assert.All(inspector.Children, panel => Assert.True(panel.IsVisible));
+            Assert.True(Shortcuts(editor)!.IsVisible);
+            Assert.Equal(undo, doc.HI);
+            Assert.False(doc.Dirty);
+        }
+        finally { editor.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void MissingOrInvalidVisibilityMaskKeepsLegacyPanesAndAllHiddenProfilesCanRecover()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-legacy-visibility-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """
+                {"version":1,"profiles":[
+                  {"name":"Old","toolsVisible":true,"inspectorVisible":true,"toolsWidth":100,"inspectorWidth":312},
+                  {"name":"Invalid","toolsVisible":true,"inspectorVisible":true,"toolsWidth":100,"inspectorWidth":340,"hiddenPanels":99},
+                  {"name":"All hidden","toolsVisible":true,"inspectorVisible":true,"toolsWidth":100,"inspectorWidth":372,"hiddenPanels":7,"floatingPanels":7}
+                ]}
+                """);
+            var editor = Show(path);
+            try
+            {
+                var inspector = editor.FindControl<Grid>("InspectorPanel");
+                var workspace = (Grid)inspector.Parent;
+                foreach (var (name, width) in new[] { ("Old", 312), ("Invalid", 340) })
+                {
+                    Click(editor, "All hidden");
+                    Assert.False(inspector.IsVisible);
+                    Assert.Empty(inspector.RowDefinitions);
+                    Assert.Empty(editor.OwnedWindows); // Hidden wins over conflicting floating flags.
+                    Click(editor, name);
+                    Assert.True(inspector.IsVisible);
+                    Assert.Equal(width, workspace.ColumnDefinitions[4].Width.Value);
+                    Assert.Equal(3, inspector.RowDefinitions.Count);
+                }
+                Click(editor, "All hidden");
+                Click(editor, "Show All Inspector Panels");
+                Assert.Equal(372, workspace.ColumnDefinitions[4].Width.Value);
+                Assert.Equal(3, inspector.RowDefinitions.Count);
+            }
+            finally { editor.Close(); }
+        }
+        finally { File.Delete(path); }
     }
 
     [AvaloniaFact]
@@ -243,13 +456,7 @@ public sealed class WorkspaceDockingTests
                 workspace.ColumnDefinitions[0].Width = new GridLength(166);
                 Click(first, "Move Layers Down");
                 Click(first, "Show Illustration Shortcuts");
-                Click(first, "Save Layout");
-                var dialog = Assert.Single(first.OwnedWindows);
-                Assert.Equal("Save Layout", dialog.Title);
-                dialog.GetLogicalDescendants().OfType<TextBox>().Single().Text = "My drawing desk";
-                dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
-                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Dispatcher.UIThread.RunJobs();
+                SaveLayoutAs(first, "My drawing desk");
                 var saved = Assert.Single(new StudioProfileStore(path).Load());
                 Assert.Equal("My drawing desk", saved.Name);
                 Assert.Equal(166, saved.ToolsWidth);

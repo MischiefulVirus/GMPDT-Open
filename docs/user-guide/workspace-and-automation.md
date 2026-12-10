@@ -44,6 +44,14 @@ original arrangement.
 - Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
   Apply it from the same submenu, or choose **Manage Layouts** to rename or
   delete it. **Restore Defaults** returns to the original arrangement.
+- For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
+  Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
+  gaps. If you hide all three, the sidebar and its divider disappear. A hidden
+  floating pane comes back docked when you switch it on.
+- To see all three again in one step, use **Studio → Arrange Panels → Show All
+  Inspector Panels**. This keeps the order, sidebar width, and any panels still
+  floating. **Studio → Show Inspector** instead toggles the whole group while
+  remembering your chosen subset. **Save Layout** remembers individual panes too.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
 - **View → Repeat Pattern Preview** repeats the current canvas without editing
