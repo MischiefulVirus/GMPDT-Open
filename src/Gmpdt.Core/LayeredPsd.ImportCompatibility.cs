@@ -16,9 +16,10 @@ internal static partial class LayeredPsd
     private const int MaxIccBytes = 1024 * 1024;
     private const int MaxImageResources = 4096;
 
-    internal sealed class ImportReport(ImmutableArray<string> notes, byte[] verifiedSrgb, string lossySourcePath)
+    internal sealed class ImportReport(ImmutableArray<string> notes, byte[] verifiedSrgb, string lossySourcePath, bool compositeOnly)
     {
         internal ImmutableArray<string> Notes { get; } = notes;
+        internal bool CompositeOnly { get; } = compositeOnly;
         internal string LossySourcePath { get; } = lossySourcePath;
         internal string LossyResolvedPath { get; } = lossySourcePath == null ? null : ResolveKnownLinks(lossySourcePath);
         internal ReadOnlySpan<byte> VerifiedSrgb => verifiedSrgb;
@@ -35,6 +36,7 @@ internal static partial class LayeredPsd
         private readonly SortedSet<int> unknownResources = new();
         internal byte[] Srgb;
         internal bool HasRealMerged = true;
+        internal bool CompositeOnly;
 
         internal void Add(string note) => notes.Add(note);
 
@@ -49,8 +51,10 @@ internal static partial class LayeredPsd
                 string rest = unknownResources.Count > 8 ? $" and {unknownResources.Count - 8} more" : "";
                 Add($"Other Photoshop image resources were not copied (IDs {ids}{rest}).");
             }
+            if (CompositeOnly)
+                Add("The PSD contains no usable editable layers. GMPDT opened its saved composite as one editable Background layer.");
             if (notes.Count != 0) importReports.Add(document, new(notes.ToImmutableArray(), Srgb,
-                hasPsdLoss ? Path.GetFullPath(sourcePath) : null));
+                hasPsdLoss ? Path.GetFullPath(sourcePath) : null, CompositeOnly));
         }
 
         internal void UnknownResource(int id) => unknownResources.Add(id);

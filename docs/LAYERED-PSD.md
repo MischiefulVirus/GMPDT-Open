@@ -26,7 +26,10 @@ opening a PSD asks for a destination so the original isn't silently replaced.
   text/shapes/effects, keep the OpenRaster original and rasterize a copy before
   writing PSD.
 - When a PSD opens with **PSD import notes** in the status bar, select it for
-  details on what did not transfer. Examples include print resolution, guides,
+  details on what did not transfer. **PSD: single image** means the source had no
+  usable layer stack, so GMPDT opened its saved composite as one editable
+  Background layer. This does not make unsupported Photoshop layers editable.
+  Other import notes include print resolution, guides,
   layer color labels, Photoshop layer comps, and XMP/EXIF/IPTC metadata.
   Imported unlinked raster masks use GMPDT's linked canvas-mask editing model.
   When source Photoshop data could not be copied, saving changes to the

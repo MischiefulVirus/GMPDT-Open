@@ -122,6 +122,43 @@ public sealed class PsdImportCompatibilityTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task CompositeOnlyPsdIsIdentifiedWithoutClaimingLayersWereDiscarded()
+    {
+        using var source = new TemporaryPsd(Fixture(Array.Empty<byte>(), compositeOnly: true));
+        using var document = DocumentIo.Open(source.Path);
+        var report = LayeredPsd.GetImportReport(document);
+        Assert.True(report.CompositeOnly);
+        Assert.Null(report.LossySourcePath);
+        Assert.Single(document.Layers);
+        Assert.Equal("Background", document.Active.Name);
+        Assert.Equal(unchecked((int)0xff123456), document.Active.Bmp.GetPixel(0, 0).ToArgb());
+        Assert.Contains("saved composite", Assert.Single(report.Notes));
+
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            await window.IntakeStartupFilesAsync(new[] { source.Path });
+            var button = window.FindControl<Button>("PsdImportNotice")!;
+            Assert.True(button.IsVisible);
+            Assert.Equal("PSD: single image", button.Content);
+            var reply = JsonSerializer.SerializeToElement(window.ExecuteAutomation("open_image",
+                JsonSerializer.SerializeToElement(new { path = source.Path })));
+            Assert.Contains("saved composite", reply.GetProperty("psdImportNotes")[0].GetString()!);
+
+            using var layered = new TemporaryPsd(Fixture(Resources((1005, "", new byte[16]))));
+            await window.IntakeStartupFilesAsync(new[] { layered.Path });
+            Assert.True(button.IsVisible);
+            Assert.Equal("PSD import notes", button.Content);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
     [Theory]
     [InlineData("TySh", "editable Photoshop text")]
     [InlineData("SoLd", "Smart Objects")]
@@ -235,7 +272,7 @@ public sealed class PsdImportCompatibilityTests
         }
     });
 
-    private static byte[] Fixture(byte[] resources, string key = null, byte[] data = null, byte[] globalMask = null)
+    private static byte[] Fixture(byte[] resources, string key = null, byte[] data = null, byte[] globalMask = null, bool compositeOnly = false)
     {
         byte[] channels = [0x12, 0x34, 0x56];
         byte[] layerInfo = Block(layer =>
@@ -270,7 +307,8 @@ public sealed class PsdImportCompatibilityTests
             U32(writer, 1); U32(writer, 1); U16(writer, 8); U16(writer, 3);
             U32(writer, 0);
             Section(writer, resources);
-            Section(writer, Block(mask => { Section(mask, layerInfo); Section(mask, globalMask ?? Array.Empty<byte>()); }));
+            Section(writer, compositeOnly ? Array.Empty<byte>() :
+                Block(mask => { Section(mask, layerInfo); Section(mask, globalMask ?? Array.Empty<byte>()); }));
             U16(writer, 0); writer.Write(channels);
         });
     }

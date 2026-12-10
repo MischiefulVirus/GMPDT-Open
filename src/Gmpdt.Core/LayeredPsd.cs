@@ -209,6 +209,7 @@ namespace PaintClone
                 {
                     if (!notes.HasRealMerged) throw Unsupported("a document without usable raster layers or a saved composite");
                     doc.Layers.Add(new Layer(ReadComposite(input, doc.W, doc.H, channels), "Background"));
+                    notes.CompositeOnly = true;
                 }
                 doc.Cur = doc.Layers.Count - 1;
                 doc.Commit("Open Photoshop Document");

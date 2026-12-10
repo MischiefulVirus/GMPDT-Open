@@ -12,14 +12,20 @@ public sealed partial class MainWindow
     private void SyncPsdImportNotice()
     {
         var button = this.FindControl<Button>("PsdImportNotice");
-        if (button != null) button.IsVisible = LayeredPsd.GetImportReport(doc) != null;
+        if (button == null) return;
+        var report = LayeredPsd.GetImportReport(doc);
+        button.Content = report?.CompositeOnly == true ? "PSD: single image" : "PSD import notes";
+        button.IsVisible = report != null;
     }
 
     private async void OnShowPsdImportNotes(object sender, RoutedEventArgs e)
     {
         var report = LayeredPsd.GetImportReport(doc);
         if (report == null || windowClosed) return;
-        string text = "This tab contains editable RGB pixels and supported layers. Keep the original PSD and save edits to a separate OpenRaster or PSD file.\n\n• " +
+        string summary = report.CompositeOnly
+            ? "You can edit the pixels in this tab, but there is no Photoshop layer stack to edit."
+            : "This tab contains editable RGB pixels and supported layers.";
+        string text = summary + " Keep the original PSD and save edits to a separate OpenRaster or PSD file.\n\n• " +
             string.Join("\n\n• ", report.Notes);
         var content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         var scroll = new ScrollViewer { Content = content, Padding = new Thickness(0, 0, 10, 0) };
