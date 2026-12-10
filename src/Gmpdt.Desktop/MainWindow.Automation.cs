@@ -61,7 +61,8 @@ namespace PaintClone
                 var opened = DocumentIo.Open(path);
                 FinishPendingOperation();
                 AddDocument(opened);
-                return new { name = opened.Name, width = opened.W, height = opened.H };
+                return new { name = opened.Name, width = opened.W, height = opened.H,
+                    psdImportNotes = LayeredPsd.GetImportReport(opened)?.Notes.ToArray() };
             }
             if (command is "select_tab" or "close_tab")
             {

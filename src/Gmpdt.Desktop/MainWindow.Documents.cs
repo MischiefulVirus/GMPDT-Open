@@ -147,6 +147,7 @@ namespace PaintClone
             RefreshOnionNeighbours();
             if (tab != null) tab.Container.Classes.Add("selected");
             MountPrecisionWorkspace();
+            SyncPsdImportNotice();
             if (activeTab?.Viewport is { } viewport) view.RestoreViewport(viewport);
             LayoutDocumentTabs();
             if (ActivePrecisionPane is { } pane) pane.Focus();
