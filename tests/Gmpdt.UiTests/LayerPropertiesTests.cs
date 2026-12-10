@@ -347,6 +347,31 @@ public class LayerPropertiesTests
         Dispatcher.UIThread.RunJobs();
     }
 
+    [AvaloniaFact]
+    public void UntouchedOkPreservesFractionalOpacityAndDoesNotAddHistory()
+    {
+        using var session = new Session();
+        var document = session.Document;
+        PrepareDocument(document);
+        const float opacity = 0.33333334f;
+        document.Active.Opacity = opacity;
+        document.Commit("Imported layer opacity", pixels: false);
+        document.MarkSaved();
+        int before = document.HI;
+        int historyCount = document.Hist.Count;
+
+        var dialog = OpenLayerProperties(session);
+        Assert.Equal(33.33m, dialog.GetVisualDescendants().OfType<NumericUpDown>().Single().Value);
+        var ok = DialogButton(dialog, "OK");
+        ClickAt(dialog, ControlCenter(dialog, ok));
+        PumpUntil(session.Window, () => !session.Window.OwnedWindows.Contains(dialog));
+
+        Assert.Equal(opacity, document.Active.Opacity);
+        Assert.Equal(before, document.HI);
+        Assert.Equal(historyCount, document.Hist.Count);
+        Assert.False(document.Dirty);
+    }
+
     private static void PrepareDocument(Document document)
     {
         var background = new int[document.W * document.H];

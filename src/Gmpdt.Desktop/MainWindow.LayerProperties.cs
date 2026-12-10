@@ -45,6 +45,8 @@ namespace PaintClone
             int layerIndex = document.Cur;
             var snapshot = document.Hist[document.HI];
             var originalBlend = layer.Blend;
+            float originalOpacity = layer.Opacity;
+            decimal shownOpacity = Math.Round((decimal)originalOpacity * 100m, 2);
 
             bool StillValid() =>
                 !windowClosed && documents.Contains(tab) && activeTab == tab &&
@@ -72,8 +74,8 @@ namespace PaintClone
                 Minimum = 0,
                 Maximum = 100,
                 Increment = 1,
-                Value = (decimal)Math.Round(layer.Opacity * 100),
-                FormatString = "0",
+                Value = shownOpacity,
+                FormatString = "0.##",
                 ClipValueToMinMax = true,
             };
             AutomationProperties.SetName(opacity, "Layer opacity");
@@ -171,10 +173,20 @@ namespace PaintClone
 
             if (accepted && StillValid())
             {
-                layer.Name = name.Text ?? layer.Name;
-                layer.Visible = visible.IsChecked == true;
-                layer.Opacity = (float)(opacity.Value ?? 0) / 100f;
-                if (blend.SelectedIndex >= 0) layer.Blend = (BlendMode)blend.SelectedIndex;
+                string nextName = name.Text ?? layer.Name;
+                bool nextVisible = visible.IsChecked == true;
+                decimal enteredOpacity = opacity.Value ?? shownOpacity;
+                // Display formatting must not round an existing opacity simply by opening the dialog.
+                float nextOpacity = enteredOpacity == shownOpacity ? originalOpacity : (float)(enteredOpacity / 100m);
+                var nextBlend = blend.SelectedIndex >= 0 ? (BlendMode)blend.SelectedIndex : originalBlend;
+                // layer.Blend can contain the live preview, so compare to its pre-dialog value.
+                if (nextName == layer.Name && nextVisible == layer.Visible &&
+                    nextOpacity == originalOpacity && nextBlend == originalBlend) return;
+
+                layer.Name = nextName;
+                layer.Visible = nextVisible;
+                layer.Opacity = nextOpacity;
+                layer.Blend = nextBlend;
                 document.Commit("Layer Properties", pixels: false);
                 return;
             }
