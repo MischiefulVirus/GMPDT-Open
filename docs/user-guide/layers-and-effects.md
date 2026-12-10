@@ -160,6 +160,30 @@ already enabled plug-ins. The original effects and adjustment menus still work.
 
 To work with a native 16-bit document, use the [precision tab's own controls](../HIGH-BIT-DEPTH.md).
 
+## Reuse a nondestructive effect recipe
+
+1. On an ordinary raster document, choose the layer you want to change, then
+   open **Layers → Effect Stack**.
+2. Click **Load VHS Cover** to stage CRT Signal Damage, Chromatic Aberration,
+   and Film Grain. The stack runs from top to bottom. While **Preview on canvas**
+   is checked, the result updates onscreen for canvases up to 4 megapixels,
+   including while you adjust an effect's parameters.
+3. Pick a row and use **Edit Parameters**, **Toggle Effect**, or **Move Up/Down**.
+   Uncheck **Preview on canvas** to compare with the layer before your changes.
+   Click **Apply** to make one undoable edit; the original layer pixels stay intact.
+4. Type a recipe name and use **Save Recipe** to save a standalone `.gmpfx` file.
+   In a different project, open **Effect Stack → Open Recipe** to reuse it.
+   Loading a recipe replaces the staged list, but does not affect the layer
+   unless you apply the changes.
+5. Save the project as `.ora` to reopen and edit the stack in GMPDT. Export the
+   **composite** to include the effect in a flattened PNG. Individual layer
+   PNG exports still contain the original layer pixels.
+
+Recipes carry up to eight supported built-in effects, in order, with their
+parameters, on/off state, and noise seed. They do not contain source artwork or
+load plugins. Existing editable single effects in older projects still work.
+Opening the stack editor lets you convert compatible built-in single effects.
+
 ## Exercise: turn Afterimage into a glitch variant
 
 1. Open your Afterimage copy. Select **Highlights** and choose

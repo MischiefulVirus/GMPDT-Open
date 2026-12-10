@@ -369,7 +369,7 @@ namespace PaintClone
             bool visibleAbove = doc.Layers.Skip(doc.Cur + 1).Any(layer => layer.Visible && layer.Opacity > 0);
             if (!edit.RequiresDestinationPreview && !edit.ReplacesLayer && !visibleAbove && !hasMask &&
                 (newLayer || (edit.Layer.Blend == BlendMode.Normal && edit.Layer.Opacity >= .999f)) &&
-                !doc.Layers.Any(layer => layer.Settings.Clipped || layer.Settings.Adjustment != null || layer.Settings.LayerEffect != null))
+                !doc.Layers.Any(layer => layer.Settings.Clipped || layer.Settings.Adjustment != null || layer.Settings.HasLayerEffects))
                 return false;
             if (!CanvasViewport.TryCreate(Canvas.ClientRectangle, image, doc.W, doc.H, 650_000,
                 out var bounds, out var size)) return false;

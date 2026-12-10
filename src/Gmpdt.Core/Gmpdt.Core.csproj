@@ -26,6 +26,7 @@
     <Compile Include="../../Core.cs" Link="Linked/Core.cs" />
     <Compile Include="../../CmykPrintProfile.cs" Link="Linked/CmykPrintProfile.cs" />
     <Compile Include="../../EditTimelapseCore.cs" Link="Linked/EditTimelapseCore.cs" />
+    <Compile Include="../../EffectRecipe.cs" Link="Linked/EffectRecipe.cs" />
     <Compile Include="../../DenpaComputationalEffects.cs" Link="Linked/DenpaComputationalEffects.cs" />
     <Compile Include="../../DenpaEffects.cs" Link="Linked/DenpaEffects.cs" />
     <Compile Include="../../DenpaFineArtEffects.cs" Link="Linked/DenpaFineArtEffects.cs" />

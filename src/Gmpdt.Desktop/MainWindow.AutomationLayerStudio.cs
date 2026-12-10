@@ -47,7 +47,7 @@ namespace PaintClone
                     var settings = Boolean(args, "remove", false)
                         ? null
                         : ReadAutomationEffectSettings(args, requireLive: true);
-                    document.Active.Settings = document.Active.Settings with { LayerEffect = settings };
+                    document.Active.Settings = document.Active.Settings with { LayerEffect = settings, EffectStack = null };
                     document.Commit("Editable Layer Effect", false);
                     RefreshAutomationUi();
                     result = new { effect = settings?.Effect };

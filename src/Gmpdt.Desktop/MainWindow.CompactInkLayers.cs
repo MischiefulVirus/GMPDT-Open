@@ -105,7 +105,7 @@ public sealed partial class MainWindow
         layer.Frozen = null;
         layer.Dirty = false;
         layer.Blend = BlendMode.Normal;
-        layer.Settings = layer.Settings with { Clipped = true, ClippedCoverage = role, LayerEffect = null };
+        layer.Settings = layer.Settings with { Clipped = true, ClippedCoverage = role, LayerEffect = null, EffectStack = null };
         document.Commit((create ? "New" : "Convert to") + " Clipped " + role, pixels: false);
     }
 
