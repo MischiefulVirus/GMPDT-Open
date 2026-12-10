@@ -19,10 +19,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep both profiles blocking on release candidates, but run them concurrently.
-        # PRs still run only the full development profile, as before.
+        # Four isolated editor test processes per OS; portability and packaging remain a separate gate.
+        # PRs still run the complete development suite without producing release packages.
         os: [windows-latest, ubuntu-24.04]
-        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["development"]' || '["development","portable"]') }}
+        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["development-1","development-2","development-3","development-4"]' || '["development-1","development-2","development-3","development-4","portable"]') }}
         include:
           - os: windows-latest
             rid: win-x64
@@ -50,13 +50,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xauth libfontconfig1 fonts-dejavu-core
       - name: Verify source and embedded Vulkan shader checksums
-        if: matrix.profile == 'development'
+        if: matrix.profile == 'development-1'
         run: python scripts/packed-blur-shader.py
-      - name: Test the editor with its full development codecs
-        if: matrix.profile == 'development'
+      - name: Test an isolated shard with full development codecs
+        if: startsWith(matrix.profile, 'development-')
         shell: pwsh
+        env:
+          GMPDT_DEV_PROFILE: ${{ matrix.profile }}
         run: |
-          & ./scripts/test-release-candidate.ps1 -TestArguments @($env:TEST_PROJECT, '-c', 'Release', '-p:NuGetLockFilePath=packages.candidate.lock.json', '--logger', 'trx', '--results-directory', 'artifacts/test-results')
+          $shard = [int]($env:GMPDT_DEV_PROFILE -replace '^development-', '')
+          & ./scripts/test-development-shard.ps1 -Project $env:TEST_PROJECT -Shard $shard -ResultsDirectory 'artifacts/test-results'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test the exact portable codec profile
         if: matrix.profile == 'portable'
