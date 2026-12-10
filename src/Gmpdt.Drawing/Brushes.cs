@@ -218,15 +218,8 @@ namespace System.Drawing
             };
             if (Brush is SolidBrush solid) paint.Color = DrawingConvert.ToSkia(solid.Color);
 
-            float[] pattern = DashPattern ?? DashStyle switch
-            {
-                Drawing2D.DashStyle.Dash => new[] { 3f, 1f },
-                Drawing2D.DashStyle.Dot => new[] { 1f, 1f },
-                Drawing2D.DashStyle.DashDot => new[] { 3f, 1f, 1f, 1f },
-                Drawing2D.DashStyle.DashDotDot => new[] { 3f, 1f, 1f, 1f, 1f, 1f },
-                _ => null,
-            };
-            if (pattern != null)
+            ReadOnlySpan<float> pattern = DashPattern is { } customPattern ? customPattern : GetStandardDashPattern(DashStyle);
+            if (!pattern.IsEmpty)
             {
                 var intervals = new float[pattern.Length];
                 for (int i = 0; i < pattern.Length; i++) intervals[i] = Math.Max(0.01f, pattern[i] * Width);
@@ -234,6 +227,16 @@ namespace System.Drawing
             }
             return paint;
         }
+
+        // Avalonia can preview the exact patterns used by the canvas pen without duplicating the ratios.
+        internal static ReadOnlySpan<float> GetStandardDashPattern(Drawing2D.DashStyle style) => style switch
+        {
+            Drawing2D.DashStyle.Dash => [3f, 1f],
+            Drawing2D.DashStyle.Dot => [1f, 1f],
+            Drawing2D.DashStyle.DashDot => [3f, 1f, 1f, 1f],
+            Drawing2D.DashStyle.DashDotDot => [3f, 1f, 1f, 1f, 1f, 1f],
+            _ => [],
+        };
 
         public object Clone() => new Pen(Color, Width)
         {
