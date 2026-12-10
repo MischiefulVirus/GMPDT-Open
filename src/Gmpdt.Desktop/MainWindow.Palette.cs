@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -285,9 +286,11 @@ namespace PaintClone
 
         private MenuItem CreatePresetItem(PalettePreset preset)
         {
+            var colors = preset.Colors.Select(swatch => Color.FromUInt32(unchecked((uint)swatch.Color.ToArgb()))).ToArray();
             var item = new MenuItem
             {
                 Header = preset.Name,
+                HeaderTemplate = new FuncDataTemplate<string>((name, _) => OptionPreview.Row(name, OptionPreview.Palette(colors), nameTooltip: false)),
                 ToggleType = MenuItemToggleType.CheckBox,
                 IsChecked = string.Equals(activePaletteId, preset.Id, StringComparison.Ordinal),
             };

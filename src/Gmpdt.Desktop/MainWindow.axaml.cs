@@ -107,13 +107,9 @@ namespace PaintClone
             InitializeBrushPane();
             InitializePenPressure();
             InitializeTextTool();
-            var shapePresets = this.FindControl<ComboBox>("ShapePreset");
-            foreach (var name in OriginalShapeGeometry.Names.Skip(4))
-                shapePresets.Items.Add(new ComboBoxItem { Content = name });
-
+            InitializeOptionPreviews();
             InitializeWorkspace();
             InitializeHighDepthPngTool();
-            this.FindControl<ComboBox>("BlendBox").ItemsSource = Enum.GetNames<BlendMode>();
 
             PopulateEffectMenus();
             InitializeEffectDiscovery();
