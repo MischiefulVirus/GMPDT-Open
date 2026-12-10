@@ -36,10 +36,11 @@ namespace PaintClone
             internal int Handle { get; set; } = -1;
             internal SD.PointF Last { get; set; }
             internal SD.PointF ResizeAnchor { get; set; }
+            internal SD.PointF ResizeGrabOffset { get; set; }
             internal SD.SizeF ResizeSize { get; set; }
             internal bool ResizeFlipX, ResizeFlipY, ResizeFromLeft, ResizeFromTop;
 
-            internal bool HasContent => Bounds != SourceBounds;
+            internal bool HasContent => Bounds != SourceBounds || FlipX || FlipY;
 
             internal SD.PointF[] Corners => new[]
             {
@@ -160,7 +161,6 @@ namespace PaintClone
         {
             var current = selectionTransform;
             if (current == null) return;
-            current.Handle = -1;
             current.Last = at;
             current.Pointer = e.Pointer;
             current.ReleaseButton = rightButton
@@ -181,14 +181,16 @@ namespace PaintClone
             current.Handle = -1;
             for (int index = 0; index < corners.Length; index++)
             {
-                if (Math.Abs(at.X - corners[index].X) > radius || Math.Abs(at.Y - corners[index].Y) > radius) continue;
+                var corner = corners[index];
+                if (Math.Abs(at.X - corner.X) > radius || Math.Abs(at.Y - corner.Y) > radius) continue;
                 current.Handle = index;
                 current.ResizeAnchor = corners[(index + 2) % 4];
+                current.ResizeGrabOffset = new SD.PointF(corner.X - at.X, corner.Y - at.Y);
                 current.ResizeSize = current.Bounds.Size;
                 current.ResizeFlipX = current.FlipX;
                 current.ResizeFlipY = current.FlipY;
-                current.ResizeFromLeft = corners[index].X < current.ResizeAnchor.X;
-                current.ResizeFromTop = corners[index].Y < current.ResizeAnchor.Y;
+                current.ResizeFromLeft = corner.X < current.ResizeAnchor.X;
+                current.ResizeFromTop = corner.Y < current.ResizeAnchor.Y;
                 break;
             }
 
@@ -214,7 +216,8 @@ namespace PaintClone
             if (current.Handle >= 0)
             {
                 var anchor = current.ResizeAnchor;
-                float dx = at.X - anchor.X, dy = at.Y - anchor.Y;
+                var offset = current.ResizeGrabOffset;
+                float dx = at.X + offset.X - anchor.X, dy = at.Y + offset.Y - anchor.Y;
                 if (dx != 0) current.FlipX = current.ResizeFlipX ^ ((dx < 0) != current.ResizeFromLeft);
                 if (dy != 0) current.FlipY = current.ResizeFlipY ^ ((dy < 0) != current.ResizeFromTop);
                 var size = current.ResizeSize;
@@ -338,7 +341,12 @@ namespace PaintClone
                         current.Source.Width, current.Source.Height, SD.GraphicsUnit.Pixel);
                 }
                 graphics.CompositingMode = SD2D.CompositingMode.SourceOver;
-                graphics.InterpolationMode = sampling;
+                // Integer translations and flips map the centers exactly. Some cubic kernels
+                // still mix adjacent pixels at those positions, softening art during a move.
+                var bounds = current.Bounds;
+                bool gridAligned = bounds.Size == current.SourceBounds.Size &&
+                    bounds.X == MathF.Truncate(bounds.X) && bounds.Y == MathF.Truncate(bounds.Y);
+                graphics.InterpolationMode = gridAligned ? SD2D.InterpolationMode.NearestNeighbor : sampling;
                 graphics.DrawImage(current.Floating, current.ImageCorners,
                     new SD.RectangleF(0, 0, current.Source.Width, current.Source.Height), SD.GraphicsUnit.Pixel);
             }

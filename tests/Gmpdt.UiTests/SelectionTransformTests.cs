@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using PaintClone;
 using Xunit;
+using SD = System.Drawing;
 
 namespace Gmpdt.UiTests;
 
@@ -161,4 +162,66 @@ public class SelectionTransformTests
         Assert.False(s.Doc.Dirty);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Horizontal_Flip_Commits_When_Bounds_Return_To_Their_Starting_Position(bool movePixels)
+    {
+        using var s = new Session();
+        const int sourceX = X + 14, flippedX = X + Size - 15, y = Y + 20;
+        const int stripe = unchecked((int)0xff268624);
+        if (movePixels)
+            s.Doc.Active.Bmp.SetPixel(sourceX, y, SD.Color.FromArgb(stripe));
+        else
+        {
+            var mask = (byte[])s.Doc.Mask.Clone();
+            mask[y * s.Doc.W + sourceX] = 128;
+            s.Doc.SetSelection(mask, SelMode.Replace);
+        }
+        s.Doc.Commit("Asymmetric Fixture", pixels: movePixels, selectionOnly: !movePixels);
+        s.Doc.MarkSaved();
+        var bounds = s.Doc.SelBounds();
+        int history = s.Doc.HI;
+
+        s.Key(PhysicalKey.M);
+        if (!movePixels) s.Key(PhysicalKey.M);
+        s.Drag(X + Size / 2, Y + Size / 2, 0, 0);
+        s.Drag(X + Size, Y, -2 * Size, 0);
+        s.Drag(X - Size / 2, Y + Size / 2, Size, 0);
+        Assert.True(s.Window.HasSelectionTransform);
+        Assert.Equal(history, s.Doc.HI);
+        s.Key(PhysicalKey.Enter);
+
+        Assert.Equal(history + 1, s.Doc.HI);
+        Assert.Equal(bounds, s.Doc.SelBounds());
+        if (movePixels)
+        {
+            Assert.Equal(stripe, s.Doc.Active.Bmp.GetPixel(flippedX, y).ToArgb());
+            Assert.Equal(Ink, s.Doc.Active.Bmp.GetPixel(sourceX, y).ToArgb());
+        }
+        else
+        {
+            Assert.Equal(128, s.Doc.Mask[y * s.Doc.W + flippedX]);
+            Assert.Equal(255, s.Doc.Mask[y * s.Doc.W + sourceX]);
+            Assert.False(s.Doc.Dirty);
+        }
+        s.Key(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(history, s.Doc.HI);
+        if (movePixels)
+            Assert.Equal(stripe, s.Doc.Active.Bmp.GetPixel(sourceX, y).ToArgb());
+        else
+            Assert.Equal(128, s.Doc.Mask[y * s.Doc.W + sourceX]);
+    }
+
+    [AvaloniaFact]
+    public void Resizing_From_Inside_A_Handle_Does_Not_Jump_To_The_Pointer()
+    {
+        using var s = new Session();
+        s.Key(PhysicalKey.M);
+        s.Key(PhysicalKey.M);
+        s.Drag(X + Size / 2, Y + Size / 2, 0, 0);
+        s.Drag(X + Size - 4, Y + Size - 4, 5, 3);
+        s.Key(PhysicalKey.Enter);
+        Assert.Equal(new SD.Rectangle(X, Y, Size + 5, Size + 3), s.Doc.SelBounds());
+    }
 }
