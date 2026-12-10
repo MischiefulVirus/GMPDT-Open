@@ -65,12 +65,17 @@ public sealed class ReleasePackagingTests
     [Theory]
     [InlineData("win-x64")]
     [InlineData("linux-x64")]
-    public void VersionLineInBuildInfoBreaksUpdaterRecognition(string rid)
+    public void VersionLineIsToleratedForInstalledBuildButRejectedForStaging(string rid)
     {
+        // Recovery path for installs from the first 2.0.0 manual archives
+        // (4-line BUILD-INFO): recognition is tolerant, but new packages
+        // being staged must still be strict 3-line.
         string dir = CreatePayload(rid, includeVersionLine: true);
         try
         {
-            Assert.Null(InstalledUpdateBuild.TryRead(dir, rid));
+            var build = InstalledUpdateBuild.TryRead(dir, rid);
+            Assert.NotNull(build);
+            Assert.Equal(Commit, build!.Commit);
             Assert.Throws<InvalidDataException>(() => UpdateStaging.ValidatePayload(dir, Commit, rid));
         }
         finally { Directory.Delete(dir, recursive: true); }
