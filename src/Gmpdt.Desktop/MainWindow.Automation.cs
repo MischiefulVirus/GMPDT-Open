@@ -324,13 +324,7 @@ namespace PaintClone
             UpdateStatus();
         }
 
-        private static string LocalPath(JsonElement args)
-        {
-            string path = String(args, "path");
-            if (!Path.IsPathFullyQualified(path))
-                throw new ArgumentException("Use an absolute local path.");
-            return Path.GetFullPath(path);
-        }
+        private static string LocalPath(JsonElement args) => AutomationFilePath.Normalize(String(args, "path"));
 
         private static SD.PointF PositionOf(JsonElement args) => new(
             Number(args, "x", -20000, 20000, 0), Number(args, "y", -20000, 20000, 0));

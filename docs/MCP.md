@@ -62,7 +62,7 @@ For scoped CLI registration use `qoder mcp add gmpdt -- "C:\Tools\GMPDT\GMPDT.Mc
 - Ids can be strings or numbers and are echoed. Notifications get no reply. Syntax, request and argument errors use JSON-RPC error responses. An editor or pipe failure during a valid tool call returns MCP content with `isError: true`.
 - Normal results are text blocks containing JSON. `get_preview` returns an MCP image block with PNG bytes encoded as Base64. The CLI `call` exposes the editor JSON response directly.
 - Stdio request frames and pipe requests are limited to 2,000,000 characters. An oversized stdio frame ends that bridge session. Pipe reads have a 10-second request deadline. A bridge call waits up to five minutes for the editor reply. A timeout does not establish that the requested mutation was cancelled.
-- The current-user-only pipe is a local transport. Any same-user program able to reach it can act with editor capabilities while enabled. Absolute drive paths and overwrite flags are checked by applicable commands. Files accessible to that editor account, including via local aliases or links, remain in the trust boundary. See [security policy](../SECURITY.md).
+- The current-user-only pipe is a local transport. Any same-user program able to reach it can act with editor capabilities while enabled. File tools require an absolute path. On Windows they accept ordinary paths on local drives, not UNC paths, mapped network drives, devices or alternate streams. On Linux an absolute path may refer to a mounted filesystem. These checks do not confine operations to a folder: files reachable through links or other local aliases remain in the trust boundary. See [security policy](../SECURITY.md).
 
 ## Tool reference
 
