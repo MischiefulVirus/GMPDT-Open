@@ -45,9 +45,21 @@ def write_sums(pairs, dest):
     return dest
 
 
-def ensure_release(repo, tag, title, notes_path):
+def ensure_release(repo, tag, title, notes_path, expected_sha=None):
     exists = subprocess.run(["gh", "release", "view", tag, "--repo", repo],
                             capture_output=True, text=True).returncode == 0
+    if expected_sha:
+        # Never overwrite a tag/release that points at another commit
+        # (e.g. workflow_dispatch from a newer main re-publishing an old
+        # semantic version): refuse instead of clobbering its assets.
+        ref = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag}"],
+                             capture_output=True, text=True)
+        if ref.returncode == 0:
+            sha = json.loads(ref.stdout).get("object", {}).get("sha")
+            if sha != expected_sha:
+                raise SystemExit(
+                    f"tag {tag} already exists at {sha}, not {expected_sha}; "
+                    "refusing to overwrite it with newer binaries (bump the version instead)")
     if not exists:
         run(["gh", "release", "create", tag, "--repo", repo, "--title", title,
              "--notes-file", str(notes_path), "--target", "main"])
@@ -161,7 +173,8 @@ def main():
                 f"= commit `{args.commit}`. This semantic-version release is mirrored by the "
                 f"updater-compatible `{unified_tag}` release with canonical asset names, "
                 "so in-app updaters from earlier builds detect this update.\n")
-            semver_url = ensure_release(args.repo, semver_tag, f"GMPDT {version}", semver_notes)
+            semver_url = ensure_release(args.repo, semver_tag, f"GMPDT {version}", semver_notes,
+                                        expected_sha=args.commit)
             upload(args.repo, semver_tag, semver_assets + [semver_sums])
             print("semver release:", semver_url)
 
