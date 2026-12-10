@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 
 namespace PaintClone
@@ -191,7 +192,7 @@ namespace PaintClone
             var window = dialog.Window;
             var apply = dialog.Apply;
             var status = dialog.Status;
-            var showOriginal = AddEffectComparisonControl(window);
+            var (showOriginal, wipe) = AddEffectComparisonControls(window);
 
             bool closed = false;
             int version = 0;
@@ -204,32 +205,27 @@ namespace PaintClone
             bool StillValid() =>
                 EffectTargetIsCurrent(tab, document, layer, layerIndex, width, height, snapshot);
 
-            void DisplayReadyPreview()
-            {
-                if (showOriginal.IsChecked == true)
-                {
-                    view.ClearEditFrame();
-                    status.Text = "Preview ready. Showing original; Apply uses the effect.";
-                }
-                else
-                {
-                    ShowEffectPreviewFrame(document, layer, rendered, width, height);
-                    status.Text = "Preview ready";
-                }
-            }
-
-            showOriginal.IsCheckedChanged += (_, _) =>
+            void UpdateComparison()
             {
                 if (closed) return;
-                // Never show the cached pixels for an older set of parameters. The
-                // matching worker will display the latest result if After is selected.
+                // A stale result must never reappear while a new parameter set is pending.
                 if (rendered == null || renderedVersion != version || !StillValid())
                 {
+                    wipe.IsEnabled = false;
                     view.ClearEditFrame();
                     return;
                 }
-                DisplayReadyPreview();
-            };
+
+                bool allOriginal = showOriginal.IsChecked == true;
+                wipe.IsEnabled = !allOriginal;
+                view.SetEditFrameWipe(allOriginal ? 1.0 : wipe.Value / wipe.Maximum);
+                status.Text = allOriginal
+                    ? "Preview ready. Showing original; Apply uses the effect."
+                    : "Preview ready";
+            }
+
+            showOriginal.IsCheckedChanged += (_, _) => UpdateComparison();
+            wipe.ValueChanged += (_, _) => UpdateComparison();
 
             async Task PreviewLatest()
             {
@@ -259,7 +255,8 @@ namespace PaintClone
                     renderedValues = values;
                     renderedEffect = requestedEffect;
                     renderedVersion = requested;
-                    DisplayReadyPreview();
+                    ShowEffectPreviewFrame(document, layer, rendered, width, height);
+                    UpdateComparison();
                     apply.IsEnabled = true;
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -270,6 +267,7 @@ namespace PaintClone
                     if (!closed && requested == version)
                     {
                         apply.IsEnabled = false;
+                        wipe.IsEnabled = false;
                         renderedVersion = -1;
                         view.ClearEditFrame();
                         status.Text = "Preview failed: " + error.Message;
@@ -286,6 +284,8 @@ namespace PaintClone
             {
                 int requested = ++version;
                 apply.IsEnabled = false;
+                wipe.IsEnabled = false;
+                view.ClearEditFrame();
                 status.Text = "Rendering preview…";
                 activePreview?.Cancel();
                 debounce?.Cancel();
@@ -343,26 +343,47 @@ namespace PaintClone
             UpdateStatus();
         }
 
-        private static CheckBox AddEffectComparisonControl(Window window)
+        private static (CheckBox Original, Slider Wipe) AddEffectComparisonControls(Window window)
         {
-            // Keep the comparison visible even on effects with a scrolling list of
-            // parameters. Standard checkbox focus/Space behavior avoids a modal
-            // shortcut conflicting with custom filter text or parameter editors.
+            // The owner is modal-disabled while this dialog is open; put its draggable
+            // comparison control here rather than taking pointer input from the canvas.
             var original = new CheckBox
             {
                 Name = "EffectShowOriginal",
                 Content = "Show original (before)",
-                Margin = new Thickness(18, 6, 18, 0),
+                TabIndex = 0,
             };
             ToolTip.SetTip(original, "Compare the canvas before and after this effect. Apply always uses the latest effect preview.");
+            var wipe = new Slider
+            {
+                Name = "EffectComparisonWipe",
+                Minimum = 0, Maximum = 100, Value = 0, TickFrequency = 1,
+                SmallChange = 5, LargeChange = 25, IsSnapToTickEnabled = true,
+                MinWidth = 110, IsEnabled = false, TabIndex = 1,
+            };
+            AutomationProperties.SetName(wipe, "Before/after split");
+            ToolTip.SetTip(wipe, "Drag the divider or use the arrow keys. Original on the left, preview on the right.");
+            var wipeLabel = new TextBlock
+            {
+                Text = "Before/after split",
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            };
+            var comparison = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+                ColumnSpacing = 12, Margin = new Thickness(18, 6, 18, 0),
+                Children = { original, wipeLabel, wipe },
+            };
+            Grid.SetColumn(wipeLabel, 1);
+            Grid.SetColumn(wipe, 2);
             var parameters = (Control)window.Content;
             window.Content = null;
-            var layout = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(original, Dock.Top);
-            layout.Children.Add(original);
+            var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+            Grid.SetRow(parameters, 1);
             layout.Children.Add(parameters);
+            layout.Children.Add(comparison);
             window.Content = layout;
-            return original;
+            return (original, wipe);
         }
 
         private static int[] RenderEffectPixels(Effect effect, int[] source, int width, int height,

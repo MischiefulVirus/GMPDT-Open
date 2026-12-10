@@ -154,6 +154,10 @@ already enabled plug-ins. The original effects and adjustment menus still work.
   without this pending effect. Clear it to see the latest render. Use **Tab** to
   focus the checkbox and **Space** to toggle it. Changing parameters while looking
   at the original still updates the preview in the background.
+- **Before/after split** keeps both views visible on the same canvas. Drag the
+  slider in the effect dialog (or focus it and use the arrow keys) to move the
+  divider: original artwork on the left, preview on the right. The slider
+  waits for the current preview; it never changes what **Apply** commits.
 - **Apply** uses the latest ready effect, even while the original is visible.
   **Ctrl+Z** undoes the edit in one step. **Cancel** keeps your pixels and undo
   history as they were.
