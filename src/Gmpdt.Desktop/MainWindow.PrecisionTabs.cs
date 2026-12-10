@@ -93,7 +93,7 @@ public sealed partial class MainWindow
             foreach (var group in mainMenu.Items.OfType<MenuItem>())
             {
                 string name = MenuCaption(group);
-                if (name is "File" or "Help" or "Automation") continue;
+                if (name is "File" or "Help" or "Settings") continue;
                 if (name == "Edit")
                 {
                     foreach (var action in group.Items.OfType<MenuItem>())

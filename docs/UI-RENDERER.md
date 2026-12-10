@@ -28,7 +28,7 @@ $env:GMPDT_UI_RENDERER = 'gpu'
 Remove-Item Env:GMPDT_UI_RENDERER
 ```
 
-Open **Help → Graphics Diagnostics** to compare the startup preference, the
+Open **Settings → Graphics → Graphics Diagnostics…** to compare the startup preference, the
 configured fallback order, and the actual Skia context observed in the dialog.
 A graphics API may run through a software driver. The dialog does not identify
 or benchmark a physical GPU. The display compositor and the editor's
@@ -50,7 +50,7 @@ layers and other synchronous compositing retain the CPU path.
 - GPU startup has a one-time cost; gains depend on image size, radius,
   workload, and driver. Effects preserve the existing packed ARGB results.
 - Set `GMPDT_GPU_EFFECTS=off` before launch to disable effect compute without
-  changing interface rendering. Check **Help → Graphics Diagnostics** to see
+  changing interface rendering. Check **Settings → Graphics → Graphics Diagnostics…** to see
   the backend that last handled an eligible effect.
 - Denpa image resampling uses SIMD on supported CPUs while preserving the
   original rounding and fallback. In the end-to-end comparison, moving common

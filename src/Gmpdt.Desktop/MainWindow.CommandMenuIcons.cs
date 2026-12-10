@@ -106,6 +106,7 @@ public sealed partial class MainWindow
             ["Find Effects"] = "Zoom",
             ["Repeat Last Effect"] = "Repeat Last Effect",
             ["About GMPDT"] = "Info",
+            ["Settings"] = "Adjust",
             ["Illustration Workspace"] = "Studio",
             ["Timelapse"] = "Timelapse",
             ["Export Timelapse"] = "Export Timelapse",

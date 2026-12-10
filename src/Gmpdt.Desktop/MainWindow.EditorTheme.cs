@@ -26,14 +26,12 @@ namespace PaintClone
 
         private void InitializeEditorTheme() => ApplyEditorTheme(EditorThemePreferences.LoadStartup());
 
-        private async void OnEditEditorTheme(object sender, RoutedEventArgs e) =>
-            await EditEditorThemeAsync(EditorThemePreferences.StartupPath);
-
         internal void ApplyEditorTheme(EditorThemePalette palette, Window dialog = null)
         {
             CurrentEditorTheme = palette;
             SetThemeResources(this, palette);
             ThemeFloatingStudioPanels(palette);
+            RefreshSettingsTheme(palette);
             if (dialog != null) SetThemeResources(dialog, palette);
         }
 
@@ -46,7 +44,7 @@ namespace PaintClone
             target.SetCurrentValue(ForegroundProperty, new SolidColorBrush(palette[EditorThemeRole.Text]));
         }
 
-        internal async Task EditEditorThemeAsync(string startupPath)
+        internal async Task EditEditorThemeAsync(string startupPath, Window owner = null)
         {
             if (editingEditorTheme || windowClosed) return;
             editingEditorTheme = true;
@@ -54,7 +52,7 @@ namespace PaintClone
             bool saved = false;
             try
             {
-                await ShowEditorThemeDialogAsync(startupPath, original, () => saved = true);
+                await ShowEditorThemeDialogAsync(startupPath, original, () => saved = true, owner ?? this);
             }
             finally
             {
@@ -63,7 +61,7 @@ namespace PaintClone
             }
         }
 
-        private async Task ShowEditorThemeDialogAsync(string startupPath, EditorThemePalette original, Action saved)
+        private async Task ShowEditorThemeDialogAsync(string startupPath, EditorThemePalette original, Action markSaved, Window owner)
         {
             var dialog = new Window
             {
@@ -280,7 +278,7 @@ namespace PaintClone
                     if (string.IsNullOrWhiteSpace(startupPath)) throw new IOException("No configuration folder is available.");
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(startupPath))!);
                     validPalette.Write(startupPath);
-                    saved();
+                    markSaved();
                     dialog.Close();
                 }
                 catch (Exception error) when (EditorThemePreferences.IsFileError(error))
@@ -291,7 +289,7 @@ namespace PaintClone
             cancel.Click += (_, _) => dialog.Close();
 
             Populate(original);
-            await dialog.ShowDialog(this);
+            await dialog.ShowDialog(owner);
         }
     }
 }

@@ -18,9 +18,9 @@ $root = Join-Path $PWD '.plugins'
 & $editor --enable-mcp --plugins-dir "$root" --enable-plugin example.starter
 ```
 
-Choose **Effects → Example Plugin → Color → Example Tint** or **Effects → Example Plugin → Render → Example Checkerboard**. After rebuilding, use **Effects → Manage Plugins… → Detect Plugins** to reload the managed DLLs and refresh the menu. If Windows holds a native dependency open, close the editor before replacing that native file. A separate `--plugins-dir` loads only IDs explicitly enabled on that command line. Pass `--enable-plugin` more than once to test several packages. Launch with `--no-plugins` to bypass startup plugins during recovery.
+Choose **Effects → Example Plugin → Color → Example Tint** or **Effects → Example Plugin → Render → Example Checkerboard**. After rebuilding, use **Settings → Plugins → Manage Plugins… → Detect Plugins** to reload the managed DLLs and refresh the menu. If Windows holds a native dependency open, close the editor before replacing that native file. A separate `--plugins-dir` loads only IDs explicitly enabled on that command line. Pass `--enable-plugin` more than once to test several packages. Launch with `--no-plugins` to bypass startup plugins during recovery.
 
-For regular use, copy the entire package folder under `%LOCALAPPDATA%\PaintClone\Plugins`. Open **Effects → Manage Plugins…**, click **Detect Plugins**, check the package, and click **Apply**. The package appears in its own category under **Effects** immediately. The manager shows load and render errors. A checked package ID is trusted across restarts, including after updates. A plugin is executable C# code with your Windows account permissions. Review AI-generated source and dependencies before enabling it. The MCP bridge has read and editing tools for installed effects and has no tool to install or enable DLL packages.
+For regular use, copy the entire package folder under `%LOCALAPPDATA%\PaintClone\Plugins`. Open **Settings → Plugins → Manage Plugins…**, click **Detect Plugins**, check the package, and click **Apply**. The package appears in its own category under **Effects** immediately. The manager shows load and render errors. A checked package ID is trusted across restarts, including after updates. A plugin is executable C# code with your Windows account permissions. Review AI-generated source and dependencies before enabling it. The MCP bridge has read and editing tools for installed effects and has no tool to install or enable DLL packages.
 
 ## Package layout
 
@@ -60,7 +60,7 @@ Use a lowercase reverse-domain-style ID such as `yourname.image-tools`, using le
 
 ## Test with AI or scripts through MCP
 
-In your MCP client's stdio configuration, use the full path to `GMPDT.Mcp.exe` as the command. If multiple GMPDT instances are open, pass `--pid` and the development instance's process ID as arguments. The editor must run with `--enable-mcp` or have **Automation → Enable local MCP control** checked.
+In your MCP client's stdio configuration, use the full path to `GMPDT.Mcp.exe` as the command. If multiple GMPDT instances are open, pass `--pid` and the development instance's process ID as arguments. The editor must run with `--enable-mcp` or have **Settings → Automation → Enable local MCP control** checked.
 
 ```json
 {

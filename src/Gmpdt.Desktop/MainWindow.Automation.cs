@@ -24,11 +24,8 @@ namespace PaintClone
                 automation?.Dispose();
                 automation = null;
             }
-            this.FindControl<MenuItem>("EnableLocalMcp").IsChecked = enabled;
+            if (localMcpSettingsToggle != null) localMcpSettingsToggle.IsChecked = enabled;
         }
-
-        private void OnEnableLocalMcp(object sender, RoutedEventArgs e) =>
-            SetLocalMcpEnabled(((MenuItem)sender).IsChecked);
 
         public object ExecuteAutomation(string command, JsonElement args)
         {

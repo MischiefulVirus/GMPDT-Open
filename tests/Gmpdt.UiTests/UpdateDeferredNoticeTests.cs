@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.LogicalTree;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PaintClone;
 using PaintClone.Updater;
@@ -37,42 +32,36 @@ public sealed class UpdateDeferredNoticeTests
             },
         };
         var recovery = new Window { Title = "Recovery prompt", Width = 180, Height = 80 };
-        editor.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked = true;
-        var status = editor.FindControl<MenuItem>("UpdateCheckStatusMenu");
+        editor.CheckUpdatesAtStartup = true;
         try
         {
-            Assert.False(status.IsEnabled);
             editor.Show();
             _ = recovery.ShowDialog(editor);
             await startupChecked.Task.WaitAsync(TimeSpan.FromSeconds(6), cancellation);
             Assert.Same(recovery, Assert.Single(editor.OwnedWindows));
-            Assert.Contains("unified-bbbbbbb available", Assert.IsType<string>(status.Header));
+            Assert.Contains("unified-bbbbbbb available", editor.LastUpdateCheckStatus);
 
             recovery.Close();
-            await WaitUntilAsync(() => status.IsEnabled, cancellation);
             Assert.Empty(editor.OwnedWindows);
             Assert.Equal(1, checks);
+            var settings = UpdateUiTests.OpenUpdateSettings(editor);
+            var status = UpdateUiTests.UpdateControl<TextBlock>(settings, "LastUpdateCheck");
+            var review = UpdateUiTests.UpdateControl<Button>(settings, "CheckForUpdates");
+            Assert.Contains("unified-bbbbbbb available", status.Text);
+            Assert.Equal("Review Update…", review.Content);
+            Assert.True(review.IsEnabled);
 
-            // Use the actual Help popup and pointer to exercise the new action.
-            var help = editor.GetLogicalDescendants().OfType<MenuItem>().Single(item => Equals(item.Header, "_Help"));
-            help.Open();
-            Dispatcher.UIThread.RunJobs();
-            var top = TopLevel.GetTopLevel(status);
-            Assert.NotNull(top);
-            var point = status.TranslatePoint(new Point(status.Bounds.Width / 2, status.Bounds.Height / 2), top);
-            Assert.NotNull(point);
-            top.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
-            top.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
-            await WaitUntilAsync(() => editor.OwnedWindows.Any(w => w.Title == "GMPDT update available"), cancellation);
+            review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => settings.OwnedWindows.Any(w => w.Title == "GMPDT update available"), cancellation);
 
-            var offer = Assert.Single(editor.OwnedWindows);
+            var offer = Assert.Single(settings.OwnedWindows);
             Assert.Equal(2, checks); // Review refreshes the trusted feed before offering the release.
-            Assert.False(status.IsEnabled);
+            Assert.False(review.IsEnabled);
             var later = offer.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Later"));
             later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => status.IsEnabled, cancellation);
-            Assert.Empty(editor.OwnedWindows);
-            Assert.Contains("unified-bbbbbbb available", Assert.IsType<string>(status.Header));
+            await WaitUntilAsync(() => review.IsEnabled, cancellation);
+            Assert.Empty(settings.OwnedWindows);
+            Assert.Contains("unified-bbbbbbb available", status.Text);
         }
         finally
         {

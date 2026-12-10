@@ -29,9 +29,6 @@ public sealed partial class MainWindow
     {
         var mainMenu = this.GetLogicalDescendants().OfType<Menu>().FirstOrDefault();
         if (mainMenu == null) return;
-        var editMenu = mainMenu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Header, "_Edit"));
-        if (editMenu == null) return;
-
         var commands = EditorShortcuts.Commands.Where(c => c.Menu).ToDictionary(c => c.Default);
         foreach (var menu in EnumerateShortcutItems(mainMenu.Items.OfType<MenuItem>()))
             if (menu.InputGesture is KeyGesture gesture &&
@@ -44,11 +41,6 @@ public sealed partial class MainWindow
                     tip[^3] == '(' && Enum.TryParse<Key>(tip[^2..^1], out var key) &&
                     EditorShortcuts.Commands.FirstOrDefault(c => !c.Menu && c.Default.Key == key) is EditorShortcut toolCommand)
                     shortcutToolTips.Add((item, toolCommand, tip));
-
-        var shortcutItem = new MenuItem { Header = "Keyboard _Shortcuts…" };
-        AutomationProperties.SetName(shortcutItem, "Keyboard Shortcuts");
-        shortcutItem.Click += async (_, _) => await ShowEditorShortcutsAsync();
-        editMenu.Items.Add(shortcutItem);
 
         string configDirectory = StudioProfileStore.ResolveDirectory();
         shortcutPath = configDirectory == null ? null : Path.Combine(configDirectory, "keyboard-shortcuts.json");
@@ -157,11 +149,11 @@ public sealed partial class MainWindow
         }
     }
 
-    internal async Task ShowEditorShortcutsAsync()
+    internal async Task ShowEditorShortcutsAsync(Window owner = null)
     {
         if (shortcutDialogOpen || windowClosed) return;
         shortcutDialogOpen = true;
-        try { await BuildEditorShortcutsDialog().ShowDialog(this); }
+        try { await BuildEditorShortcutsDialog().ShowDialog(owner ?? this); }
         finally { shortcutDialogOpen = false; }
     }
 

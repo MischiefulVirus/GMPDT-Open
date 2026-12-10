@@ -26,15 +26,15 @@
   images, switch between them, and sample colors directly from a reference.
   These reference images are session-only.
 - **View → Color Studio** offers a hue and saturation/value picker and recent
-  foreground colors. **Edit → Keyboard Shortcuts** lets you record, reset, or
+  foreground colors. **Settings → User Interface → Keyboard Shortcuts…** lets you record, reset, or
   unassign shortcuts for supported commands. Some text-editing and pending
   canvas operations reserve their keys.
 
 ## Recover work without replacing the original
 
-1. Choose **File → Recovery → Auto-save Recovery Copies** if you want periodic
-   local copies. Use **Save Recovery Copy Now** to create one on demand.
-2. If a session was interrupted, choose **Browse Recovery Copies** and open the
+1. Choose **Settings → Recovery → Auto-save Recovery Copies** if you want periodic
+   local copies. Use **File → Recovery → Save Recovery Copy Now** to create one on demand.
+2. If a session was interrupted, choose **File → Recovery → Browse Recovery Copies** and open the
    desired copy. The recovered image opens in its own unsaved tab; the source
    file path is not inherited.
 3. Inspect the restored image, then use **File → Save As** to name a new working
@@ -51,7 +51,7 @@ This is optional. No assistant is needed to paint, process images, or export.
 Only connect clients you trust to edit files locally under your account.
 
 1. Open a **scratch** image in the desktop app and leave the target tab active.
-   Turn on **Automation → Enable local MCP control**. It is off by default.
+   Turn on **Settings → Automation → Enable local MCP control**. It is off by default and applies only to the current session.
 2. Point the client's MCP setting to **the bridge executable**, not the editor.
    Use its absolute path inside the extracted package. Pass the editor PID as
    `--pid 12345` with your actual process ID.
@@ -82,7 +82,7 @@ covered separately in the [plug-in SDK guide](../PAINTCLONE-PLUGIN-SDK.md).
 | The menu from this guide isn't there | Verify that you are using the [latest unified release](https://github.com/lowonopsec/GMPDT-Open/releases/latest), not the archived WinForms editor. |
 | The Windows executable closes immediately | Extract the entire ZIP, then check that the x64 .NET 10 Runtime is available. |
 | Linux says it cannot open a display | Launch from a terminal in the graphical session, not a plain remote shell. Try the opt-in native Wayland launcher only from a Wayland session. |
-| Tablet strokes all look the same | Check **Edit → Pen Pressure**, the per-brush override, and the backend. On Linux try the default X11/XWayland launcher first. Brush Lab's test pad can check how a preset responds without relying on physical pen events. |
+| Tablet strokes all look the same | Check **Settings → Pen & Tablet**, the per-brush override, and the backend. On Linux try the default X11/XWayland launcher first. Brush Lab's test pad can check how a preset responds without relying on physical pen events. |
 | A layer change doesn't show up | Confirm which tab and layer are active. Check visibility, opacity, mask, clipping, selection and Solo Active Layer. |
 | A layer appears while editing but disappears from the PNG | Check the layer's **Draft** flag. Drafts are deliberately excluded from rendered output. |
 | An effect or shape disappears after closing its controls | Use its own **OK**, checkmark, or **Enter** to commit rather than cancel. |

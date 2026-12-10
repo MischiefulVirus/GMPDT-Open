@@ -1,6 +1,6 @@
 # Local recovery copies
 
-**File → Recovery → Auto-save Recovery Copies** opts in to automatic recovery.
+**Settings → Recovery → Auto-save Recovery Copies** opts in to automatic recovery.
 Every two minutes, GMPDT checks for changed, committed revisions and snapshots one
 changed tab at a time. **Save Recovery Copy Now** updates the current tab's
 recovery copy on demand, even when automatic recovery is off.

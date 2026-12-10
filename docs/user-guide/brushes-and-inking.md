@@ -64,7 +64,7 @@ compare fresh strokes; **OK** saves and selects the custom preset, and
 
 ![Brush Lab with arrows to Default size, the Test pad, and OK.](images/walkthrough-brush.png)
 
-For a real pen, **Edit → Pen Pressure** offers **Pressure changes brush
+For a real pen, **Settings → Pen & Tablet** offers **Pressure changes brush
 size**, **Pressure changes brush opacity**, and **Pressure curve**. Size
 pressure is on by default; opacity is off. A curve of 1 is linear; below 1
 makes lighter input produce a stronger response, and above 1 makes you

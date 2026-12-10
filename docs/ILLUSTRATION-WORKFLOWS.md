@@ -7,7 +7,7 @@ Layout → Restore Defaults** returns to the normal arrangement. See [Brush Lab 
 
 ## Inking and flat colors
 
-- **Edit → Pen Pressure** sets pressure-to-size, pressure-to-opacity, and the response
+- **Settings → Pen & Tablet** sets pressure-to-size, pressure-to-opacity, and the response
   curve for Paintbrush. The default is size only. The curve is linear at 1, softer
   below 1, and firmer above 1. Mouse and touch stay at full pressure. A tablet works
   only if the desktop input backend supplies pen events and pressure. Native Wayland

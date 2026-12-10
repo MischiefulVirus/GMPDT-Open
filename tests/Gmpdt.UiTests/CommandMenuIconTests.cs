@@ -50,9 +50,8 @@ public class CommandMenuIconTests
             Assert.IsType<Image>(Command(Menu(window, "_Image"), "_Resize…").Icon);
             Assert.IsType<Image>(Command(Menu(window, "_Layers"), "_Add New Layer").Icon);
             var help = Menu(window, "_Help");
-            Assert.IsType<Image>(Command(help, "Graphics Diagnostics…").Icon);
-            Assert.Null(window.FindControl<MenuItem>("UpdateCheckStatusMenu")!.Icon);
-            Assert.Null(window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu")!.Icon);
+            Assert.IsType<Image>(Command(help, "Check for _Updates…").Icon);
+            Assert.DoesNotContain(help.Items.OfType<MenuItem>(), item => Equals(item.Header, "Graphics Diagnostics…"));
         }
         finally { window.Close(); }
     }

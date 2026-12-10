@@ -107,22 +107,63 @@ public sealed class PenPressureTests
     }
 
     [AvaloniaFact]
-    public void Pen_Pressure_Menu_Opens_Accessible_Settings_And_Cancel_Does_Not_Save()
+    public void Pen_Settings_Move_From_Edit_To_Settings_And_Save_Only_On_Apply()
     {
         using var s = new Session(new(false, true, .5));
-        var item = s.Window.GetLogicalDescendants().OfType<MenuItem>()
-            .Single(x => AutomationProperties.GetName(x) == "Pen Pressure");
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-        var dialog = Assert.Single(s.Window.OwnedWindows);
-        Assert.Equal("Pen Pressure", dialog.Title);
-        var controls = dialog.GetLogicalDescendants().ToArray();
-        Assert.False(controls.OfType<CheckBox>().Single(x => Equals(x.Content, "Pressure changes brush size")).IsChecked);
-        Assert.True(controls.OfType<CheckBox>().Single(x => Equals(x.Content, "Pressure changes brush opacity")).IsChecked);
-        Assert.Equal(.5m, controls.OfType<NumericUpDown>().Single().Value);
-        controls.OfType<Button>().Single(x => Equals(x.Content, "Cancel")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-        Assert.Empty(s.Window.OwnedWindows);
+        string directory = Path.Combine(Path.GetTempPath(), "gmpdt-pen-ui-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "pen-pressure.json");
+        typeof(MainWindow).GetField("penPressurePath", Private)!.SetValue(s.Window, path);
+        try
+        {
+            Assert.DoesNotContain(s.Window.GetLogicalDescendants().OfType<MenuItem>(),
+                item => AutomationProperties.GetName(item) == "Pen Pressure");
+
+            var (first, firstSize, firstOpacity, firstCurve) = OpenPenPage();
+            Assert.False(firstSize.IsChecked);
+            Assert.True(firstOpacity.IsChecked);
+            Assert.Equal(.5m, firstCurve.Value);
+            firstSize.IsChecked = true;
+            firstCurve.Value = 2m;
+            first.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new PenPressureSettings(false, true, .5), s.Window.CurrentPenPressureSettings);
+            Assert.False(File.Exists(path));
+
+            var (dialog, size, opacity, curve) = OpenPenPage();
+            Assert.False(size.IsChecked);
+            size.IsChecked = true;
+            opacity.IsChecked = false;
+            curve.Value = 2m;
+            dialog.GetLogicalDescendants().OfType<Button>()
+                .Single(x => Equals(x.Content, "Apply pen settings")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new PenPressureSettings(true, false, 2), s.Window.CurrentPenPressureSettings);
+            Assert.Equal(s.Window.CurrentPenPressureSettings, PenPressureSettings.Load(path));
+            Assert.True(dialog.IsVisible);
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (Directory.Exists(directory)) Directory.Delete(directory);
+        }
+
+        (Window Dialog, CheckBox Size, CheckBox Opacity, NumericUpDown Curve) OpenPenPage()
+        {
+            s.Window.FindControl<MenuItem>("OpenSettingsMenu")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(s.Window.OwnedWindows);
+            Assert.Equal("Settings", dialog.Title);
+            var categories = dialog.GetLogicalDescendants().OfType<ListBox>()
+                .Single(item => item.Name == "SettingsCategories");
+            categories.SelectedItem = categories.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, "pen"));
+            Dispatcher.UIThread.RunJobs();
+            var controls = dialog.GetLogicalDescendants().ToArray();
+            return (dialog,
+                controls.OfType<CheckBox>().Single(x => Equals(x.Content, "Pressure changes brush size")),
+                controls.OfType<CheckBox>().Single(x => Equals(x.Content, "Pressure changes brush opacity")),
+                controls.OfType<NumericUpDown>().Single(x => AutomationProperties.GetName(x) == "Pressure curve"));
+        }
     }
 
     [Fact]

@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private const int RecoveryIntervalMinutes = 2;
     private RecoveryStore recoveryStore;
     private DispatcherTimer recoveryTimer;
-    private MenuItem recoveryToggle;
+    private CheckBox recoverySettingsToggle;
     private bool recoveryWriting;
     private bool recoveryBrowsing;
     private bool recoveryReportedFailure;
@@ -42,47 +42,14 @@ public sealed partial class MainWindow
 
         var submenu = new MenuItem { Header = "_Recovery" };
         AutomationProperties.SetName(submenu, "Recovery");
-        recoveryToggle = new MenuItem { Header = "_Auto-save Recovery Copies", ToggleType = MenuItemToggleType.CheckBox };
-        AutomationProperties.SetName(recoveryToggle, "Auto-save Recovery Copies");
         var snapshot = new MenuItem { Header = "Save Recovery Copy _Now" };
         AutomationProperties.SetName(snapshot, "Save Recovery Copy Now");
         var restore = new MenuItem { Header = "_Browse Recovery Copies…" };
         AutomationProperties.SetName(restore, "Browse Recovery Copies");
-        submenu.Items.Add(recoveryToggle);
         submenu.Items.Add(snapshot);
         submenu.Items.Add(restore);
         file.Items.Insert(Math.Max(0, file.Items.Count - 1), submenu);
         submenu.SubmenuOpened += (_, _) => snapshot.IsEnabled = doc != null && !recoveryWriting;
-
-        recoveryToggle.Click += async (_, _) =>
-        {
-            if (recoveryStore == null)
-            {
-                recoveryToggle.IsChecked = false;
-                await Dialogs.Info(this, "Recovery copies", "A local recovery folder could not be resolved.");
-                return;
-            }
-            bool enable = !recoveryStore.Enabled;
-            if (enable && !await Dialogs.Confirm(this, "Enable recovery copies?",
-                "GMPDT will keep recent copies of committed edits in its local recovery folder. " +
-                "These copies are separate from your files and do not replace Save. " +
-                "Only the most recent copies are kept within the storage limit."))
-            {
-                recoveryToggle.IsChecked = recoveryStore.Enabled;
-                return;
-            }
-            try
-            {
-                if (windowClosed) return;
-                recoveryStore.SetEnabled(enable);
-                UpdateRecoveryTimer();
-            }
-            catch (Exception error) when (RecoveryFailure(error))
-            {
-                if (!windowClosed) await Dialogs.Info(this, "Could not update recovery settings", error.Message);
-            }
-            finally { recoveryToggle.IsChecked = recoveryStore.Enabled; }
-        };
 
         snapshot.Click += async (_, _) =>
         {
@@ -104,6 +71,44 @@ public sealed partial class MainWindow
         ConfigureRecoveryStore(RecoveryStore.CreateDefault());
     }
 
+    internal Control BuildRecoverySettingsPage(Window owner)
+    {
+        var toggle = new CheckBox
+        {
+            Content = "Auto-save Recovery Copies", IsChecked = recoveryStore?.Enabled == true,
+            IsEnabled = recoveryStore != null,
+        };
+        recoverySettingsToggle = toggle;
+        toggle.Click += async (_, _) =>
+        {
+            if (recoveryStore == null) return;
+            bool enable = toggle.IsChecked == true;
+            toggle.IsEnabled = false;
+            try
+            {
+                if (enable && !await Dialogs.Confirm(owner, "Enable recovery copies?",
+                    "GMPDT will keep recent copies of committed edits in its local recovery folder. " +
+                    "These copies are separate from your files and do not replace Save. " +
+                    "Only the most recent copies are kept within the storage limit.")) return;
+                if (windowClosed) return;
+                recoveryStore.SetEnabled(enable);
+                UpdateRecoveryTimer();
+            }
+            catch (Exception error) when (RecoveryFailure(error))
+            {
+                if (!windowClosed) await Dialogs.Info(owner, "Could not update recovery settings", error.Message);
+            }
+            finally
+            {
+                toggle.IsEnabled = recoveryStore != null;
+                toggle.IsChecked = recoveryStore?.Enabled == true;
+            }
+        };
+        return SettingsStack(toggle, SettingsDescription(
+            "Stores recent edits locally every two minutes when enabled. This does not replace saving your project. " +
+            "Use File → Recovery to make or browse recovery copies."));
+    }
+
     internal void ConfigureRecoveryStore(RecoveryStore store)
     {
         recoveryStore = store;
@@ -113,7 +118,11 @@ public sealed partial class MainWindow
     private void UpdateRecoveryTimer()
     {
         bool enable = recoveryStore?.Enabled == true;
-        if (recoveryToggle != null) recoveryToggle.IsChecked = enable;
+        if (recoverySettingsToggle != null)
+        {
+            recoverySettingsToggle.IsChecked = enable;
+            recoverySettingsToggle.IsEnabled = recoveryStore != null;
+        }
         if (enable && !windowClosed) recoveryTimer?.Start();
         else recoveryTimer?.Stop();
     }

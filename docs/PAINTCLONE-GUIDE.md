@@ -33,9 +33,9 @@
 
 ## Workspace themes
 
-GMPDT starts with the Black theme. Open **View → Theme…** to customize the window, panels, headers, canvas surround, borders, text, accent, and selection colors. Type a `#RRGGBB` value or click **Pick…**. Changes preview immediately. **Apply** keeps the theme for future launches and **Cancel** restores the previous theme. Choose **Reset to Black** and then **Apply** to restore the default.
+GMPDT starts with the Black theme. Under **Settings → User Interface**, choose a **Theme preset**, then click **Apply Theme** to keep it for future launches. The built-in palettes include the original seasonal colors Sakura, Yanagi, Fuji, Yamabuki, Momiji, Yuki, and Kōbai.
 
-The **Theme preset** dropdown previews seven dark palettes inspired by the seasonal color pairings of kasane no irome. Choose Sakura, Yanagi, Fuji, Yamabuki, Momiji, Yuki, or Kōbai, then adjust any individual color before applying or exporting.
+For individual colors, choose **Customize / Import / Export Theme…**. Type a `#RRGGBB` value or click **Pick…** to preview the change immediately. **Apply** keeps it and **Cancel** restores the previous theme. **Reset to Black** followed by **Apply** restores the default.
 
 Use **Export…** to save a theme as JSON and **Import…** to load it. A theme file can specify any subset of the nine colors. Omitted colors use the Black defaults. For example, this file gives the black workspace an orange accent.
 
@@ -64,7 +64,7 @@ Start GMPDT with `--enable-mcp` and use the local bridge. The CLI command `GMPDT
 
 Pass `resampling` to `edit_image` with `action: "resize"`, or to `set_placement` while an imported image is pending. The choices are `Bicubic`, `Bilinear`, and `Nearest neighbor`.
 
-Open **Effects → Manage Plugins…** to detect packages, enable or disable them immediately, and inspect errors. Use the [plugin SDK guide](PAINTCLONE-PLUGIN-SDK.md) and the `GMPDT.PluginStarter.zip` beside the executable to build filters and image generators. The starter includes two examples, a build script, and instructions for AI coding agents. Use `list_plugins`, `list_effects`, and `apply_effect` through MCP to test custom effects directly in the editor.
+Open **Settings → Plugins → Manage Plugins…** to detect packages, enable or disable them immediately, and inspect errors. Use the [plugin SDK guide](PAINTCLONE-PLUGIN-SDK.md) and the `GMPDT.PluginStarter.zip` beside the executable to build filters and image generators. The starter includes two examples, a build script, and instructions for AI coding agents. Use `list_plugins`, `list_effects`, and `apply_effect` through MCP to test custom effects directly in the editor.
 
 ## Control the app without the mouse
 
@@ -72,7 +72,7 @@ You can use either the CLI or the MCP server. Both call the editor's own command
 
 ### Enable local control
 
-In a running GMPDT window, select **Automation → Enable local MCP control**. To start with control enabled, launch from PowerShell in the folder containing the executables.
+In a running GMPDT window, select **Settings → Automation → Enable local MCP control**. To start with control enabled, launch from PowerShell in the folder containing the executables.
 
 ```powershell
 Start-Process .\GMPDT.exe -ArgumentList '--enable-mcp'

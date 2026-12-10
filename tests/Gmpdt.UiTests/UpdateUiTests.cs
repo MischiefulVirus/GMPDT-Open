@@ -3,7 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.LogicalTree;
+
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -51,14 +51,14 @@ public sealed class UpdateUiTests
             }
         };
         var recovery = new Window { Title = "Recovery prompt", Width = 180, Height = 80 };
-        window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked = true;
+        window.CheckUpdatesAtStartup = true;
         try
         {
             window.Show();
             _ = recovery.ShowDialog(window);
             await signal.Task.WaitAsync(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
             Assert.Equal(1, calls);
-            Assert.StartsWith("Updates: No newer release", window.FindControl<MenuItem>("UpdateCheckStatusMenu").Header as string);
+            Assert.StartsWith("No newer release", window.LastUpdateCheckStatus);
             Assert.Same(recovery, Assert.Single(window.OwnedWindows));
         }
         finally
@@ -77,14 +77,16 @@ public sealed class UpdateUiTests
             ResolveInstalledUpdateBuild = () => new InstalledUpdateBuild(new string('a', 40), "linux-x64"),
             FetchUpdateRelease = (_, _) => { calls++; return Task.FromResult<UpdateRelease>(null); },
         };
-        window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked = false;
+        window.CheckUpdatesAtStartup = false;
         try
         {
             window.Show();
             await Task.Delay(TimeSpan.FromMilliseconds(1200), TestContext.Current.CancellationToken);
             Assert.Equal(0, calls);
-            Assert.Equal("Updates: Startup checks off", window.FindControl<MenuItem>("UpdateCheckStatusMenu").Header);
-            Assert.True(window.FindControl<MenuItem>("CheckForUpdatesMenu").IsEnabled);
+            Assert.Equal("Startup checks off", window.LastUpdateCheckStatus);
+            var settings = OpenUpdateSettings(window);
+            Assert.True(UpdateControl<Button>(settings, "CheckForUpdates").IsEnabled);
+            settings.Close();
         }
         finally { window.Close(); }
     }
@@ -92,24 +94,29 @@ public sealed class UpdateUiTests
     [AvaloniaFact]
     public void Manual_Check_Remains_Available_With_Startup_Off_And_Offers_Official_Download_On_Dev_Build()
     {
-        var window = new MainWindow();
+        var window = new MainWindow
+        {
+            CheckUpdatesAtStartup = false,
+            ResolveInstalledUpdateBuild = () => null,
+        };
         try
         {
             window.Show();
-            var startup = window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu");
-            var manual = window.FindControl<MenuItem>("CheckForUpdatesMenu");
-            Assert.Equal(MenuItemToggleType.CheckBox, startup.ToggleType);
-            startup.IsChecked = false;
+            var settings = OpenUpdateSettings(window);
+            var startup = UpdateControl<CheckBox>(settings, "CheckUpdatesAtStartup");
+            var manual = UpdateControl<Button>(settings, "CheckForUpdates");
+            Assert.False(startup.IsChecked);
             Assert.True(manual.IsEnabled);
-            manual.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            manual.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
-            var dialog = Assert.Single(window.OwnedWindows);
+            var dialog = Assert.Single(settings.OwnedWindows);
             Assert.Equal("GMPDT updates", dialog.Title);
             Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t =>
                 t.Text?.Contains("isn’t an official portable package", StringComparison.Ordinal) == true);
             ClickButton(dialog, "Close");
             Dispatcher.UIThread.RunJobs();
-            Assert.Empty(window.OwnedWindows);
+            Assert.Empty(settings.OwnedWindows);
+            Assert.Same(settings, Assert.Single(window.OwnedWindows));
             Assert.True(manual.IsEnabled);
         }
         finally
@@ -120,38 +127,35 @@ public sealed class UpdateUiTests
     }
 
     [AvaloniaFact]
-    public void Real_Help_Menu_Click_Toggles_The_Startup_Preference()
+    public void Settings_Checkbox_Toggles_And_Persists_The_Startup_Preference()
     {
         var folder = Directory.CreateTempSubdirectory("gmpdt-update-settings-test-");
         string previous = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", folder.FullName);
-        var window = new MainWindow();
+        var window = new MainWindow { ResolveInstalledUpdateBuild = () => null };
         try
         {
             window.Show();
-            Dispatcher.UIThread.RunJobs();
-            var help = window.GetLogicalDescendants().OfType<MenuItem>().Single(item => Equals(item.Header, "_Help"));
-            var startup = window.FindControl<MenuItem>("CheckUpdatesAtStartupMenu");
+            var settings = OpenUpdateSettings(window);
+            var startup = UpdateControl<CheckBox>(settings, "CheckUpdatesAtStartup");
             Assert.True(startup.IsChecked);
 
-            ClickHelpItem();
+            ClickStartupCheckbox();
             Assert.False(startup.IsChecked);
+            Assert.False(window.CheckUpdatesAtStartup);
             Assert.False(UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath));
 
-            ClickHelpItem();
+            ClickStartupCheckbox();
             Assert.True(startup.IsChecked);
+            Assert.True(window.CheckUpdatesAtStartup);
             Assert.True(UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath));
 
-            void ClickHelpItem()
+            void ClickStartupCheckbox()
             {
-                help.Open();
-                Dispatcher.UIThread.RunJobs();
-                var top = TopLevel.GetTopLevel(startup);
-                Assert.NotNull(top);
-                var point = startup.TranslatePoint(new Point(startup.Bounds.Width / 2, startup.Bounds.Height / 2), top);
+                var point = startup.TranslatePoint(new Point(8, startup.Bounds.Height / 2), settings);
                 Assert.NotNull(point);
-                top.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
-                top.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
+                settings.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.None);
+                settings.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
                 Dispatcher.UIThread.RunJobs();
             }
         }
@@ -203,6 +207,16 @@ public sealed class UpdateUiTests
             owner.Close();
         }
     }
+
+    internal static Window OpenUpdateSettings(MainWindow window)
+    {
+        window.FindControl<MenuItem>("OpenUpdateSettingsMenu").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        return Assert.Single(window.OwnedWindows, dialog => dialog.Title == "Settings");
+    }
+
+    internal static T UpdateControl<T>(Window settings, string name) where T : Control =>
+        Assert.Single(settings.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
     private static void ClickButton(Window window, string label) =>
         window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, label))

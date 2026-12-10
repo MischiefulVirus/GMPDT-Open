@@ -675,7 +675,7 @@ The startup palette is stored at:
 
 ### Themes
 
-GMPDT starts with the **Black** theme. Open **View → Theme…** to customize:
+GMPDT starts with the **Black** theme. Under **Settings → User Interface**, select a **Theme preset** and click **Apply Theme**. Choose **Customize / Import / Export Theme…** to change individual colors:
 
 - Window and menus
 - Panels and toolbars
@@ -1166,7 +1166,7 @@ The current bridge manifest contains **53 tools**. `GMPDT.Mcp.exe list` is the a
 In a running GMPDT window:
 
 ```text
-Automation → Enable local MCP control
+Settings → Automation → Enable local MCP control
 ```
 
 Or launch with:
@@ -1545,7 +1545,7 @@ Launch with `--no-plugins` to bypass startup plugins during recovery.
 After rebuilding, use:
 
 ```text
-Effects → Manage Plugins… → Detect Plugins
+Settings → Plugins → Manage Plugins… → Detect Plugins
 ```
 
 Close the editor before replacing a native dependency if Windows keeps it open.
@@ -1560,7 +1560,7 @@ Copy the entire package folder under:
 
 Then:
 
-1. Open **Effects → Manage Plugins…**
+1. Open **Settings → Plugins → Manage Plugins…**
 2. Click **Detect Plugins**
 3. Check the package
 4. Click **Apply**
@@ -1831,7 +1831,7 @@ GMPDT is a broad raster editor, but it is not a complete Paint.NET replacement.
 Check all of the following:
 
 1. GMPDT is running.
-2. **Automation → Enable local MCP control** is checked, or the editor was launched with `--enable-mcp`.
+2. **Settings → Automation → Enable local MCP control** is checked, or the editor was launched with `--enable-mcp`.
 3. `GMPDT.Mcp.exe` is beside `GMPDT.exe`, or you passed the correct `--pid`.
 4. No modal dialog is open in the editor.
 5. Your client is running as the same Windows user.
@@ -1855,7 +1855,7 @@ Pass the target process ID:
 1. Confirm the package folder is a direct child of the plugin root.
 2. Confirm `plugin.json`, the DLL, and `.deps.json` are present.
 3. Confirm `apiVersion` is `1`.
-4. Open **Effects → Manage Plugins…**.
+4. Open **Settings → Plugins → Manage Plugins…**.
 5. Click **Detect Plugins**.
 6. Inspect the package status and render error.
 7. Launch with `--no-plugins` only when recovering from a broken startup package.

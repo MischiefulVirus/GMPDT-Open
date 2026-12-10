@@ -168,7 +168,6 @@
         <MenuItem x:Name="WorkspacePanelsMenu" Header="Show _Workspace Panels" InputGesture="F6"
                   ToggleType="CheckBox" IsChecked="True" Click="OnToggleWorkspacePanels" />
         <MenuItem Header="Open _Reference Image…" Click="OnOpenReferenceImage" />
-        <MenuItem Header="_Theme…" Click="OnEditEditorTheme" />
         <MenuItem Header="_Drawing ruler">
           <MenuItem Header="_Configure Ruler…" Click="OnConfigureRuler" />
           <MenuItem Header="_Set Ruler Anchor on Canvas" Click="OnSelectRulerAnchor" />
@@ -238,16 +237,9 @@
                   Click="OnRepeatLastEffect" />
         <Separator />
       </MenuItem>
-      <MenuItem Header="A_utomation">
-        <MenuItem x:Name="EnableLocalMcp" Header="Enable local MCP control"
-                  ToggleType="CheckBox" Click="OnEnableLocalMcp" />
-      </MenuItem>
+      <MenuItem x:Name="OpenSettingsMenu" Header="_Settings" Click="OnOpenSettings" />
       <MenuItem Header="_Help">
-        <MenuItem Header="Graphics Diagnostics…" Click="OnGraphicsDiagnostics" />
-        <MenuItem x:Name="UpdateCheckStatusMenu" Header="Updates: not checked" IsEnabled="False" />
-        <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
-        <MenuItem x:Name="CheckUpdatesAtStartupMenu" Header="Check for Updates at _Startup"
-                  ToggleType="CheckBox" Click="OnCheckUpdatesAtStartup" />
+        <MenuItem x:Name="OpenUpdateSettingsMenu" Header="Check for _Updates…" Click="OnOpenUpdateSettings" />
         <Separator />
         <MenuItem Header="_About GMPDT" Click="OnAbout" />
       </MenuItem>

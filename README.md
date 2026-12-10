@@ -63,8 +63,8 @@ Both archives bundle the MCP bridge in `mcp/`. See [supported formats and packag
 
 ### Updates
 
-In builds with the updater, open **Help → Check for Updates…** to check manually.
-Turn off **Help → Check for Updates at Startup** if you only want manual checks.
+Open **Settings → Updates** to check manually or turn off **Check for Updates at Startup**.
+**Help → Check for Updates…** opens the same page in builds with Settings.
 The startup check does not download or install an update. When one is available,
 choose **Download Update**, then **Restart and Install** when the download has
 been verified. Save open work before restarting. The updater downloads only the
@@ -83,7 +83,7 @@ Those are separate from the unified application and the original source remains 
 
 ## Connect an MCP client
 
-1. Start GMPDT and enable **Automation → Enable local MCP control**.
+1. Start GMPDT and enable **Settings → Automation → Enable local MCP control**.
 2. Configure your client to launch the packaged bridge (`mcp/GMPDT.Mcp.exe` on Windows or `mcp/GMPDT.Mcp` on Linux) by absolute path. Pass the editor's explicit PID with `--pid`.
 3. Call `get_state` before editing. Start with a scratch image and export to an explicit local path.
 

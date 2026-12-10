@@ -173,7 +173,7 @@ project file; hardness and texture are settings for this precision pane.
 The layer mask brush and ordinary 8-bit Brush Lab are separate.
 
 With a supported pen backend, the precision paint and eraser tools also use
-**Edit → Pen Pressure** for size, opacity, and sensitivity. Mouse input is unchanged and mask strokes do not use pressure.
+**Settings → Pen & Tablet** for size, opacity, and sensitivity. Mouse input is unchanged and mask strokes do not use pressure.
 Native Wayland and physical tablet behavior remain unverified.
 
 ### Use the precision viewport and gradients

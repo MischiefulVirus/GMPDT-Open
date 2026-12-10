@@ -76,7 +76,7 @@ public class StudioLayoutTests
         int help = order.IndexOf("Help");
         Assert.True(effects >= 0, "Effects menu should still be present");
         Assert.Equal(effects + 1, studio);
-        Assert.Equal(studio + 1, order.IndexOf("Automation"));
+        Assert.Equal(studio + 1, order.IndexOf("Settings"));
         Assert.Equal(studio + 2, help);
 
         var studioMenu = s.Menu.Items.OfType<MenuItem>()

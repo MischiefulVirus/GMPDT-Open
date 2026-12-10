@@ -137,26 +137,6 @@ namespace PaintClone
             foreach (var previous in pluginMenuEntries) menu.Items.Remove(previous);
             pluginMenuEntries.Clear();
             pluginMenuEntries.AddRange(CreatePluginMenuItems());
-            var install = new MenuItem { Header = "Install Plugin From Folder…" };
-            install.Click += async (_, _) =>
-            {
-                try
-                {
-                    var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-                    {
-                        Title = "Install GMPDT plugin",
-                        AllowMultiple = false,
-                    });
-                    if (folders.Count == 0 || windowClosed) return;
-                    using var folder = folders[0];
-                    if (folder.TryGetLocalPath() is { } path) await InstallPluginFolderAsync(path);
-                }
-                catch (Exception error)
-                {
-                    if (!windowClosed) await Dialogs.Info(this, "Could not install plugin", error.Message);
-                }
-            };
-            pluginMenuEntries.Add(install);
             foreach (var item in pluginMenuEntries)
             {
                 if (item is MenuItem row) row.Classes.Add("pluginEffectMenu");
@@ -168,12 +148,12 @@ namespace PaintClone
 
         /// <summary>
         /// Builds the plugin portion of the Effects menu. Returns a separator followed by
-        /// one submenu per loaded package that declared effects, then "Manage Plugins…".
+        /// one submenu per loaded package that declares effects, if any.
         /// The root inserts these; this method never touches the live menu.
         /// </summary>
         internal IReadOnlyList<object> CreatePluginMenuItems()
         {
-            var additions = new List<object> { new Separator() };
+            var additions = new List<object>();
             foreach (var package in PluginHost.Packages.Where(item => item.Effects.Length > 0))
             {
                 var plugin = new MenuItem
@@ -196,12 +176,10 @@ namespace PaintClone
                     }
                     plugin.Items.Add(category);
                 }
+                if (additions.Count == 0) additions.Add(new Separator());
                 additions.Add(plugin);
             }
 
-            var manage = new MenuItem { Header = "Manage Plugins…" };
-            manage.Click += async (_, _) => await ShowManagePluginsAsync();
-            additions.Add(manage);
             return additions;
         }
 
@@ -212,13 +190,32 @@ namespace PaintClone
         /// trust consent, then the trusted install/copy. Never runs without confirmation and
         /// never downloads or shells. Called by the root from its reviewed intake only.
         /// </summary>
-        internal async Task InstallPluginFolderAsync(string folder)
+        private async Task PickPluginFolderAsync(Window owner)
+        {
+            try
+            {
+                var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = "Install GMPDT plugin",
+                    AllowMultiple = false,
+                });
+                if (folders.Count == 0 || windowClosed) return;
+                using var folder = folders[0];
+                if (folder.TryGetLocalPath() is { } path) await InstallPluginFolderAsync(path, owner);
+            }
+            catch (Exception error)
+            {
+                if (!windowClosed) await Dialogs.Info(owner, "Could not install plugin", error.Message);
+            }
+        }
+
+        internal async Task InstallPluginFolderAsync(string folder, Window owner = null)
         {
             if (windowClosed || string.IsNullOrWhiteSpace(folder)) return;
             try
             {
                 var manifest = PluginHost.InspectFolder(folder);
-                if (!await Dialogs.Confirm(this, "Install GMPDT plugin",
+                if (!await Dialogs.Confirm(owner ?? this, "Install GMPDT plugin",
                         string.Format(PluginInstallConsentFormat, manifest.Name, manifest.Id)))
                     return;
                 if (windowClosed) return;
@@ -229,12 +226,12 @@ namespace PaintClone
 
                 var package = PluginHost.Packages.FirstOrDefault(p => p.Manifest?.Id == manifest.Id);
                 if (package?.Status != "Loaded")
-                    await Dialogs.Info(this, "Plugin installed",
+                    await Dialogs.Info(owner ?? this, "Plugin installed",
                         package?.Status ?? "Open Manage Plugins for details.");
             }
             catch (Exception error)
             {
-                if (!windowClosed) await Dialogs.Info(this, "Could not install plugin", error.Message);
+                if (!windowClosed) await Dialogs.Info(owner ?? this, "Could not install plugin", error.Message);
             }
         }
 
@@ -242,7 +239,7 @@ namespace PaintClone
 
         internal Task ShowManagePluginsAsync() => ShowManagePluginsAsync(DefaultPluginManagerContext());
 
-        internal async Task ShowManagePluginsAsync(PluginManagerContext context)
+        internal async Task ShowManagePluginsAsync(PluginManagerContext context, Window owner = null)
         {
             if (windowClosed || context == null) return;
             bool usePreferences = context.UsePreferences();
@@ -425,7 +422,7 @@ namespace PaintClone
                     return;
                 }
                 if (newValue && !oldValue &&
-                    !await Dialogs.Confirm(this, "Enable plugin", PluginEnableConsent))
+                    !await Dialogs.Confirm(window, "Enable plugin", PluginEnableConsent))
                 {
                     Revert();
                     return;
@@ -459,13 +456,13 @@ namespace PaintClone
                     string root = context.Root();
                     Directory.CreateDirectory(root);
                     if (PluginPathLauncher != null) await PluginPathLauncher(root);
-                    else await Dialogs.Info(this, "Plugins folder",
+                    else await Dialogs.Info(window, "Plugins folder",
                         root + Environment.NewLine + Environment.NewLine +
                         "Open this folder from your file manager to add trusted plugins.");
                 }
                 catch (Exception error)
                 {
-                    if (!windowClosed) await Dialogs.Info(this, "Could not open plugins folder", error.Message);
+                    if (!windowClosed) await Dialogs.Info(window, "Could not open plugins folder", error.Message);
                 }
             };
 
@@ -475,13 +472,13 @@ namespace PaintClone
                 {
                     string file = Path.Combine(AppContext.BaseDirectory, "PAINTCLONE-PLUGIN-SDK.md");
                     if (PluginPathLauncher != null) await PluginPathLauncher(file);
-                    else await Dialogs.Info(this, "Plugin Development Guide",
+                    else await Dialogs.Info(window, "Plugin Development Guide",
                         file + Environment.NewLine + Environment.NewLine +
                         (File.Exists(file) ? "Open this file to read the SDK guide." : "The SDK guide is not installed."));
                 }
                 catch (Exception error)
                 {
-                    if (!windowClosed) await Dialogs.Info(this, "Could not open plugin guide", error.Message);
+                    if (!windowClosed) await Dialogs.Info(window, "Could not open plugin guide", error.Message);
                 }
             };
 
@@ -497,7 +494,7 @@ namespace PaintClone
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    await Dialogs.Info(this, "Could not save plugin settings", error.Message);
+                    await Dialogs.Info(window, "Could not save plugin settings", error.Message);
                 }
 
                 IEnumerable<string> DisplayedIds() => Enumerable.Range(0, packages.Length)
@@ -511,7 +508,7 @@ namespace PaintClone
             populating = true;
             Populate();
             populating = false;
-            await window.ShowDialog(this);
+            await window.ShowDialog(owner ?? this);
         }
     }
 }

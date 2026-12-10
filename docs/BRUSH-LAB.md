@@ -56,7 +56,7 @@ settings keep their original defaults.
   state; other readers see it hidden. Layered PSD export rejects draft layers
   rather than sending them unnoticed. Keep a native project copy for editing.
   Previously recorded timelapse frames are not retroactively changed.
-- **Edit → Keyboard Shortcuts** lets you record and reset custom bindings for
+- **Settings → User Interface → Keyboard Shortcuts…** lets you record and reset custom bindings for
   supported commands. Reserved shortcuts for text entry and draft navigation
   remain protected.
 - **File → Recovery** can create bounded local snapshots without overwriting

@@ -313,7 +313,7 @@ def main():
             launcher.chmod(0o755)
             (staging / "mcp/GMPDT.Mcp").chmod(0o755)
             (staging / "updater" / UPDATER).chmod(0o755)
-        for rel in ("LICENSE", "docs/MCP.md", "docs/LICENSING.md", "docs/AVALONIA-PACKAGING.md"):
+        for rel in ("LICENSE", "docs/MCP.md", "docs/LICENSING.md", "docs/AVALONIA-PACKAGING.md", "docs/THEME-NOTICES.md"):
             shutil.copy2(ROOT / rel, staging)
         shutil.copytree(args.notices, staging / "third-party-notices", symlinks=True)
         shutil.copy2(ROOT / "Mcp/LICENSE", staging / "MCP-LICENSE.txt")

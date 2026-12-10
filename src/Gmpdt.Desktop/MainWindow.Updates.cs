@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Automation;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PaintClone.Updater;
@@ -24,6 +24,9 @@ public sealed partial class MainWindow
     private bool updateStartupCheckScheduled;
     private bool updateUiBusy;
     private string updateReadyTag;
+    private event Action UpdateSettingsChanged;
+    internal bool CheckUpdatesAtStartup { get; set; }
+    internal string LastUpdateCheckStatus { get; private set; } = "Not checked yet";
     internal Func<InstalledUpdateBuild> ResolveInstalledUpdateBuild { get; set; } =
         () => InstalledUpdateBuild.TryRead(AppContext.BaseDirectory);
     internal Func<InstalledUpdateBuild, CancellationToken, Task<UpdateRelease>> FetchUpdateRelease { get; set; } =
@@ -31,13 +34,7 @@ public sealed partial class MainWindow
 
     private void InitializeUpdateUi()
     {
-        this.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked =
-            UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath);
-        this.FindControl<MenuItem>("UpdateCheckStatusMenu").Click += async (_, _) =>
-        {
-            if (updateReadyTag != null)
-                await CheckForUpdatesAsync(automatic: false);
-        };
+        CheckUpdatesAtStartup = UpdateStartupPreference.Load(UpdateStartupPreference.SettingsPath);
         Opened += OnUpdateUiOpened;
         Closed += (_, _) => updateUiLifetime.Cancel();
     }
@@ -64,42 +61,73 @@ public sealed partial class MainWindow
     private bool StartupUpdatesEnabled() =>
         !windowClosed && Program.PortableUpdateOutcome != "failed" &&
         Environment.GetEnvironmentVariable("GMPDT_DISABLE_UPDATE_CHECKS") != "1" &&
-        this.FindControl<MenuItem>("CheckUpdatesAtStartupMenu").IsChecked;
+        CheckUpdatesAtStartup;
 
     private void SetUpdateCheckStatus(string status, bool showInStatusBar = false)
     {
-        var statusMenu = this.FindControl<MenuItem>("UpdateCheckStatusMenu");
-        statusMenu.Header = $"Updates: {status}" + (updateReadyTag == null ? "" : " (review)");
-        statusMenu.IsEnabled = updateReadyTag != null && !updateUiBusy;
+        LastUpdateCheckStatus = status;
+        UpdateSettingsChanged?.Invoke();
         if (showInStatusBar) this.FindControl<TextBlock>("StatusLeft").Text = $"Updates: {status}";
     }
 
-    private async void OnCheckUpdatesAtStartup(object sender, RoutedEventArgs e)
+    private Control BuildUpdateSettingsPage(Window owner)
     {
-        var item = (MenuItem)sender;
-        bool desired = item.IsChecked;
-        try
+        var startup = new CheckBox { Name = "CheckUpdatesAtStartup", Content = "Check for updates at startup" };
+        var status = UpdateText("");
+        status.Name = "LastUpdateCheck";
+        AutomationProperties.SetName(status, "Last update check");
+        var check = UpdateButton("Check for Updates");
+        check.Name = "CheckForUpdates";
+        check.HorizontalAlignment = HorizontalAlignment.Left;
+        var page = new StackPanel
         {
-            UpdateStartupPreference.Save(UpdateStartupPreference.SettingsPath, desired);
-            SetUpdateCheckStatus(desired ? "Startup checks on" : "Startup checks off");
-        }
-        catch (Exception error) when (IsExpectedUpdateFailure(error))
-        {
-            item.IsChecked = !desired;
-            await Dialogs.Info(this, "Update settings", "GMPDT couldn’t save the startup update preference.");
-        }
-    }
+            Spacing = 12,
+            Children =
+            {
+                UpdateText("GMPDT checks for new official releases. Updates are only downloaded and installed when you choose to do so."),
+                startup, status, check,
+            },
+        };
 
-    private async void OnCheckForUpdates(object sender, RoutedEventArgs e) =>
-        await CheckForUpdatesAsync(automatic: false);
+        void Sync()
+        {
+            startup.IsChecked = CheckUpdatesAtStartup;
+            status.Text = $"Status: {LastUpdateCheckStatus}";
+            check.Content = updateReadyTag == null ? "Check for Updates" : "Review Update…";
+            check.IsEnabled = !updateUiBusy && !windowClosed;
+        }
+
+        startup.Click += async (_, _) =>
+        {
+            bool desired = startup.IsChecked == true;
+            try
+            {
+                UpdateStartupPreference.Save(UpdateStartupPreference.SettingsPath, desired);
+                CheckUpdatesAtStartup = desired;
+                UpdateSettingsChanged?.Invoke();
+            }
+            catch (Exception error) when (IsExpectedUpdateFailure(error))
+            {
+                Sync();
+                await Dialogs.Info(owner, "Update settings", "GMPDT couldn’t save the startup update preference.");
+            }
+        };
+        check.Click += async (_, _) => await CheckForUpdatesAsync(automatic: false);
+        page.AttachedToVisualTree += (_, _) =>
+        {
+            UpdateSettingsChanged += Sync;
+            Sync();
+        };
+        page.DetachedFromVisualTree += (_, _) => UpdateSettingsChanged -= Sync;
+        Sync();
+        return page;
+    }
 
     private async Task CheckForUpdatesAsync(bool automatic)
     {
         if (windowClosed || updateUiBusy) return;
-        var menu = this.FindControl<MenuItem>("CheckForUpdatesMenu");
         updateUiBusy = true;
-        menu.IsEnabled = false;
-        this.FindControl<MenuItem>("UpdateCheckStatusMenu").IsEnabled = false;
+        UpdateSettingsChanged?.Invoke();
         UpdateRelease release = null;
         bool installing = false;
         try
@@ -121,22 +149,27 @@ public sealed partial class MainWindow
                 ? await FetchUpdateRelease(installed, updateUiLifetime.Token)
                 : await RunUpdateOperationAsync<UpdateRelease>("Checking for updates",
                     "Looking for a newer official GMPDT release…", (_, token) => FetchUpdateRelease(installed, token));
-            if (windowClosed || (automatic && !StartupUpdatesEnabled())) return;
+            if (windowClosed) return;
+            if (automatic && !StartupUpdatesEnabled())
+            {
+                SetUpdateCheckStatus("Startup checks off");
+                return;
+            }
             if (release == null)
             {
                 updateReadyTag = null;
                 SetUpdateCheckStatus($"No newer release ({DateTime.Now:t})", showInStatusBar: automatic);
                 if (!automatic)
-                    await Dialogs.Info(this, "GMPDT updates", $"No newer update is available for this build ({installed.Tag}).");
+                    await Dialogs.Info(SettingsDialogOwner, "GMPDT updates", $"No newer update is available for this build ({installed.Tag}).");
                 return;
             }
 
             updateReadyTag = release.Tag;
             SetUpdateCheckStatus($"{release.Tag} available", showInStatusBar: automatic);
             // Do not open another modal over recovery or Save. Keep the result
-            // clickable in Help instead of polling or interrupting the user later.
+            // available in Settings instead of interrupting the user later.
             if (automatic && (tabDialogOpen || OwnedWindows.Any(window => window.IsVisible))) return;
-            if (!await CreateUpdateOfferDialog(installed, release, CanInstallPortableUpdate).ShowDialog<bool>(this))
+            if (!await CreateUpdateOfferDialog(installed, release, CanInstallPortableUpdate).ShowDialog<bool>(SettingsDialogOwner))
                 return;
 
             installing = true;
@@ -146,6 +179,10 @@ public sealed partial class MainWindow
                 showProgress: true);
             if (windowClosed || staged == null) return;
             if (!await ShowRestartForUpdateAsync()) return;
+            // The existing save-before-restart flow belongs to the editor. Close the
+            // Settings modal so the editor can own and focus the save prompts.
+            var restartOwner = SettingsDialogOwner;
+            if (!ReferenceEquals(restartOwner, this)) restartOwner.Close();
             await TryInstallStagedUpdateAsync(installed, release, staged);
         }
         catch (UpdateOperationCanceledException)
@@ -155,8 +192,13 @@ public sealed partial class MainWindow
         catch (OperationCanceledException) when (updateUiLifetime.IsCancellationRequested) { }
         catch (Exception error) when (IsExpectedUpdateFailure(error))
         {
-            if (!windowClosed && (!automatic || StartupUpdatesEnabled()))
-                SetUpdateCheckStatus(installing ? "Install not completed" : "Couldn’t check", showInStatusBar: automatic);
+            if (!windowClosed)
+            {
+                if (automatic && !installing && !StartupUpdatesEnabled())
+                    SetUpdateCheckStatus("Startup checks off");
+                else
+                    SetUpdateCheckStatus(installing ? "Install not completed" : "Couldn’t check", showInStatusBar: automatic);
+            }
             if (!windowClosed && (!automatic || installing))
             {
                 string message = error is PortableUpdatePreflightException preflight
@@ -170,11 +212,7 @@ public sealed partial class MainWindow
         finally
         {
             updateUiBusy = false;
-            if (!windowClosed)
-            {
-                menu.IsEnabled = true;
-                this.FindControl<MenuItem>("UpdateCheckStatusMenu").IsEnabled = updateReadyTag != null;
-            }
+            if (!windowClosed) UpdateSettingsChanged?.Invoke();
         }
     }
 
@@ -242,7 +280,7 @@ public sealed partial class MainWindow
             }
         };
 
-        await window.ShowDialog(this);
+        await window.ShowDialog(SettingsDialogOwner);
         if (cancelled) throw new UpdateOperationCanceledException();
         if (failure != null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -290,7 +328,7 @@ public sealed partial class MainWindow
             UpdateButtonRow(cancel, restart));
         restart.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
-        return await dialog.ShowDialog<bool>(this);
+        return await dialog.ShowDialog<bool>(SettingsDialogOwner);
     }
 
     private Task ShowUpdateMessageAsync(string title, string message, Uri page)
@@ -300,7 +338,7 @@ public sealed partial class MainWindow
         var dialog = UpdateDialog(title, UpdateText(message), UpdateButtonRow(browse, close));
         browse.Click += async (_, _) => await OpenUpdatePageAsync(dialog, page);
         close.Click += (_, _) => dialog.Close();
-        return dialog.ShowDialog(this);
+        return dialog.ShowDialog(SettingsDialogOwner);
     }
 
     private static async Task OpenUpdatePageAsync(Window owner, Uri page)

@@ -20,6 +20,9 @@ The former Help ASCII art lacked permission. Its source, menu command, and embed
 
 This repository starts from a clean snapshot of the reviewed source. The development archive retains the prior Git history and Windows releases, including releases with the former art, palette data, or native codec binary. Those archive artifacts are outside the scope of this distribution.
 
+Additional editor theme presets adapt MIT-licensed palettes. See the distributed
+[theme sources and MIT notices](THEME-NOTICES.md).
+
 ## Component boundaries
 
 - The editor, owned assets, editor shaders, tests, and project documentation use GPL-3.0-or-later. See the [GPL text](../LICENSE) and [SPDX metadata](../REUSE.toml).

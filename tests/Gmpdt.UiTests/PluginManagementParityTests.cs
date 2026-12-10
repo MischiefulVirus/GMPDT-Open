@@ -95,7 +95,7 @@ public class PluginManagementParityTests
             // Trusting the first package requires an explicit consent prompt.
             one.IsChecked = true;
             ClickRow(one);
-            Click(PumpForDialog(session.Window, "Enable plugin"), "OK");
+            Click(PumpForDialog(dialog, "Enable plugin"), "OK");
             PumpUntil(() => ButtonByContent(dialog, "Apply").IsEnabled, "apply should stay available");
 
             // A newly detected package appears while the staged check survives.
@@ -139,7 +139,7 @@ public class PluginManagementParityTests
             box.IsChecked = true;
             ClickRow(box);
 
-            var consent = PumpForDialog(session.Window, "Enable plugin");
+            var consent = PumpForDialog(dialog, "Enable plugin");
             Assert.Contains("trust", DialogText(consent).ToLowerInvariant());
             Assert.Contains("permissions", DialogText(consent).ToLowerInvariant());
             Click(consent, "OK");
@@ -176,7 +176,7 @@ public class PluginManagementParityTests
             var box = CheckBoxByName(dialog, "Demo One");
             box.IsChecked = true;
             ClickRow(box);
-            Click(PumpForDialog(session.Window, "Enable plugin"), "Cancel");
+            Click(PumpForDialog(dialog, "Enable plugin"), "Cancel");
             PumpUntil(() => box.IsChecked == false, "declined consent must revert the checkbox");
 
             Assert.False(box.IsChecked);
@@ -211,13 +211,13 @@ public class PluginManagementParityTests
             broken.IsChecked = true;
             ClickRow(broken);
             Assert.False(broken.IsChecked);
-            Assert.DoesNotContain(session.Window.OwnedWindows, window => window.Title == "Enable plugin");
+            Assert.DoesNotContain(dialog.OwnedWindows, window => window.Title == "Enable plugin");
 
             var duplicate = CheckBoxByName(dialog, "Dup A");
             duplicate.IsChecked = true;
             ClickRow(duplicate);
             Assert.False(duplicate.IsChecked);
-            Assert.DoesNotContain(session.Window.OwnedWindows, window => window.Title == "Enable plugin");
+            Assert.DoesNotContain(dialog.OwnedWindows, window => window.Title == "Enable plugin");
 
             Assert.False(ButtonByContent(dialog, "Apply").IsEnabled);
 
@@ -260,7 +260,7 @@ public class PluginManagementParityTests
     }
 
     [AvaloniaFact]
-    public void EmptyCatalog_MenuHook_Offers_Only_The_Manage_Entry()
+    public void EmptyCatalog_Does_Not_Add_Management_To_The_Effects_Menu()
     {
         var root = NewTempRoot();
         try
@@ -270,10 +270,7 @@ public class PluginManagementParityTests
 
             var items = session.Window.CreatePluginMenuItems();
 
-            Assert.IsType<Separator>(items[0]);
-            var manage = Assert.Single(items.OfType<MenuItem>());
-            Assert.Equal("Manage Plugins…", (string)manage.Header);
-            Assert.Equal(2, items.Count);
+            Assert.Empty(items);
         }
         finally
         {
@@ -503,7 +500,7 @@ public class PluginManagementParityTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static Window PumpForDialog(MainWindow window, string title)
+    private static Window PumpForDialog(Window window, string title)
     {
         Window found = null;
         PumpUntil(() =>

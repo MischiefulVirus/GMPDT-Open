@@ -14,7 +14,7 @@ A visual quick start for the unified Windows and Linux app.
    then choose **File → Open**. Use **File → Save As** to make an editable copy.
    Use **File → Export** when you want a rendered image instead.
 
-For updates, use **Help → Check for Updates…** on builds that include the updater.
+For updates, use **Settings → Updates**. **Help → Check for Updates…** opens that page on builds with Settings.
 See [update settings and manual downloads](../../README.md#updates). Use
 [GitHub Actions candidates](https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml)
 or [build from source](../../README.md#build-and-contribute) only if you want to test unreleased changes.
@@ -29,6 +29,22 @@ See [launch and update troubleshooting](../LAUNCH-AND-UPDATES.md) for common fir
 active tool. **3. Tab:** check this before editing. **4. Tools:** choose what to
 do on the canvas. **5. Layers:** choose what to edit. **6. Colors:** choose what
 to paint with. **Ctrl+Z** undoes a committed edit; **Ctrl+B** fits the canvas.
+
+## Change app settings
+
+Open **Settings** from the top bar. Pick a category on the left, then adjust
+its options on the right:
+
+- **User Interface:** choose a **Theme preset** and click **Apply Theme**, customize colors, or edit keyboard shortcuts.
+- **Pen & Tablet:** control how pen pressure changes brush size and opacity.
+- **Graphics:** open graphics diagnostics for the interface and effects.
+- **Updates:** check for an update, view the last result, or turn startup checks off.
+- **Recovery:** opt in to saving recovery copies. To save or browse copies
+  directly, use **File → Recovery**.
+- **Plugins:** manage installed effect plugins.
+- **Automation:** enable local MCP control for the current session only.
+
+Document commands like canvas size, layers, and effects stay in their usual menus.
 
 ## Follow a screenshot
 
@@ -95,5 +111,5 @@ guide overlays, not app controls. [Regenerate the overlays](examples/make-screen
   [print color and DPI](animation-comics-print.md#soft-proof-and-deliver-a-print-file).
 - **Linux input trouble?** Try the default X11/XWayland launcher first. See
   [display, tablet, and drag-and-drop troubleshooting](workspace-and-automation.md#when-a-tool-is-missing-or-input-feels-wrong).
-- **Checking GPU acceleration?** Open **Help → Graphics Diagnostics…** to see
+- **Checking GPU acceleration?** Open **Settings → Graphics → Graphics Diagnostics…** to see
   which renderer the interface uses and whether GPU effect processing is available.

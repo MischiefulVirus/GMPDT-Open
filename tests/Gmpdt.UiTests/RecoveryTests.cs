@@ -201,8 +201,13 @@ public sealed class RecoveryTests
             var menu = window.GetLogicalDescendants().OfType<MenuItem>()
                 .First(i => Equals(i.Header, "_File"));
             var recovery = Assert.Single(menu.Items.OfType<MenuItem>().Where(i => AutomationProperties.GetName(i) == "Recovery"));
-            var setting = Assert.Single(recovery.Items.OfType<MenuItem>()
-                .Where(i => AutomationProperties.GetName(i) == "Auto-save Recovery Copies"));
+            Assert.DoesNotContain(recovery.Items.OfType<MenuItem>(), i =>
+                AutomationProperties.GetName(i) == "Auto-save Recovery Copies");
+            var settings = window.ShowEditorSettingsAsync("recovery");
+            Dispatcher.UIThread.RunJobs();
+            var settingsDialog = Assert.Single(window.OwnedWindows);
+            var setting = Assert.Single(settingsDialog.GetVisualDescendants().OfType<CheckBox>(),
+                item => Equals(item.Content, "Auto-save Recovery Copies"));
             Assert.False(setting.IsChecked);
             await window.OnRecoveryTickAsync();
             Assert.Empty(store.List());
@@ -210,6 +215,8 @@ public sealed class RecoveryTests
             store.SetEnabled(true);
             window.ConfigureRecoveryStore(store);
             Assert.True(setting.IsChecked);
+            settingsDialog.Close();
+            await settings;
             await window.OnRecoveryTickAsync();
             var saved = Assert.Single(store.List());
             await window.OnRecoveryTickAsync();

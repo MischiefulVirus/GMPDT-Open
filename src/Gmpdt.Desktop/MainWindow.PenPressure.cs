@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
-using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.LogicalTree;
 
 namespace PaintClone
 {
@@ -79,7 +75,6 @@ namespace PaintClone
         internal PenPressureSettings CurrentPenPressureSettings => penPressureSettings;
         private IPointer penStrokePointer;
         private float penRawPressure = 1;
-        private bool penPressureDialogOpen;
         private string penPressurePath;
 
         private void PaintPenSamples(PointerEventArgs e)
@@ -101,18 +96,10 @@ namespace PaintClone
             string directory = StudioProfileStore.ResolveDirectory();
             penPressurePath = directory != null ? Path.Combine(directory, "pen-pressure.json") : null;
             penPressureSettings = PenPressureSettings.Load(penPressurePath);
-            var editMenu = this.GetLogicalDescendants().OfType<MenuItem>()
-                .FirstOrDefault(item => Equals(item.Header, "_Edit"));
-            if (editMenu == null) return;
-            var command = new MenuItem { Header = "Pen _Pressure…" };
-            AutomationProperties.SetName(command, "Pen Pressure");
-            command.Click += async (_, _) => await ConfigurePenPressure();
-            editMenu.Items.Add(command);
         }
 
-        private async Task ConfigurePenPressure()
+        private Control BuildPenSettingsPage(Window owner)
         {
-            if (penPressureDialogOpen || windowClosed) return;
             var size = new CheckBox { Content = "Pressure changes brush size", IsChecked = penPressureSettings.Size };
             var opacity = new CheckBox { Content = "Pressure changes brush opacity", IsChecked = penPressureSettings.Opacity };
             var curve = new NumericUpDown
@@ -124,48 +111,38 @@ namespace PaintClone
             AutomationProperties.SetName(curve, "Pressure curve");
             var prompt = new TextBlock
             {
-                Text = "Paintbrush only. A curve of 1 is linear; below 1 is softer and above 1 needs more pressure. Mouse and touch are unaffected.",
+                Text = "Applies to the Paintbrush, not mouse or touch input. A curve of 1 is linear. Lower values produce thicker or more opaque marks with light pressure.",
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             };
-            var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 76 };
-            var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 76 };
-            var buttons = new StackPanel
+            var apply = new Button
             {
-                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                Spacing = 8, Children = { ok, cancel },
+                Content = "Apply pen settings", MinWidth = 110, HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var dialog = new Window
+            var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            AutomationProperties.SetName(status, "Pen settings status");
+            apply.Click += (_, _) =>
             {
-                Title = "Pen Pressure", Width = 360, SizeToContent = SizeToContent.Height, CanResize = false,
-                ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new StackPanel
-                {
-                    Margin = new Thickness(16), Spacing = 8,
-                    Children = { size, opacity, new TextBlock { Text = "Pressure curve" }, curve, prompt, buttons },
-                },
-            };
-            ok.Click += (_, _) =>
-            {
-                if (curve.Value is decimal exponent)
-                    dialog.Close(new PenPressureSettings(size.IsChecked == true, opacity.IsChecked == true, (double)exponent));
-            };
-            cancel.Click += (_, _) => dialog.Close();
-            penPressureDialogOpen = true;
-            try
-            {
-                var result = await dialog.ShowDialog<PenPressureSettings?>(this);
-                if (windowClosed || result is not { } updated) return;
+                if (windowClosed || curve.Value is not decimal exponent) return;
+                var updated = new PenPressureSettings(size.IsChecked == true, opacity.IsChecked == true,
+                    (double)Math.Clamp(exponent, PenPressureSettings.MinimumCurve, PenPressureSettings.MaximumCurve));
                 penPressureSettings = updated;
-                if (penPressurePath != null)
+                try
                 {
-                    try { updated.Save(penPressurePath); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                    {
-                        this.FindControl<TextBlock>("StatusLeft").Text = "Pen pressure saved for this session only.";
-                    }
+                    if (penPressurePath != null) updated.Save(penPressurePath);
+                    status.Text = penPressurePath == null
+                        ? "Applied for this session. A settings folder was not available."
+                        : "Pen settings saved.";
                 }
-            }
-            finally { penPressureDialogOpen = false; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    status.Text = "Applied for this session, but the settings could not be saved.";
+                }
+            };
+            return new StackPanel
+            {
+                Spacing = 8,
+                Children = { prompt, size, opacity, new TextBlock { Text = "Pressure curve" }, curve, apply, status },
+            };
         }
     }
 }

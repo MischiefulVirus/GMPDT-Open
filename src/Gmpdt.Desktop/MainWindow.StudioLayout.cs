@@ -331,12 +331,12 @@ namespace PaintClone
                 studio.Items.Add(item);
             }
 
-            // Place Studio directly before Automation, matching the WinForms top-level order.
+            // Place Studio directly before Settings, keeping the drawing commands together.
             int insertIndex = items.Count;
             for (int index = 0; index < items.Count; index++)
             {
                 if (items[index] is MenuItem item && item.Header is string header &&
-                    header.Replace("_", string.Empty) == "Automation")
+                    header.Replace("_", string.Empty) == "Settings")
                 {
                     insertIndex = index;
                     break;
