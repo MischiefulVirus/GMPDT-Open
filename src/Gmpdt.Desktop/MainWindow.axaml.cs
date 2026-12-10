@@ -56,7 +56,7 @@ namespace PaintClone
         private double brushSize = 4;
         private double opacity = 1;
         private bool syncing;
-        private bool layerOpacityDirty;
+        private float? layerOpacityBeforeEdit;
 
         private bool painting;
         private SD.Graphics strokeGraphics;
@@ -163,8 +163,14 @@ namespace PaintClone
             };
 
             var layerOpacity = this.FindControl<Slider>("LayerOpacity");
-            layerOpacity.PointerReleased += (_, _) => CommitLayerOpacity();
+            layerOpacity.AddHandler(PointerReleasedEvent, (_, _) => CommitLayerOpacity(), RoutingStrategies.Bubble, handledEventsToo: true);
             layerOpacity.PointerCaptureLost += (_, _) => CommitLayerOpacity();
+            layerOpacity.LostFocus += (_, _) => CommitLayerOpacity();
+            layerOpacity.AddHandler(KeyUpEvent, (_, e) =>
+            {
+                if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+                    CommitLayerOpacity();
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
 
             InitializeCustomShortcuts();
             AddHandler(KeyDownEvent, OnDocumentCycleKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -281,7 +287,7 @@ namespace PaintClone
             SyncFloodOptions();
             this.FindControl<StackPanel>("LayerControls").IsEnabled = doc != null;
             this.FindControl<Button>("LayerPropertiesAction").IsEnabled = doc != null;
-            layerOpacityDirty = false;
+            layerOpacityBeforeEdit = null;
             if (doc == null) return;
             syncing = true;
             var layer = doc.Active;
@@ -1301,26 +1307,29 @@ namespace PaintClone
         private void OnLayerOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
         {
             if (syncing || doc == null) return;
-            doc.Active.Opacity = (float)Math.Clamp(e.NewValue / 100.0, 0, 1);
-            doc.Touch();
-            layerOpacityDirty = true;
+            float opacity = (float)Math.Clamp(e.NewValue / 100.0, 0, 1);
+            if (doc.Active.Opacity == opacity) return;
+            layerOpacityBeforeEdit ??= doc.Active.Opacity;
+            doc.Active.Opacity = opacity;
+            // Opacity changes the composite, not the layer's stored pixels.
+            doc.InvalidateComposite();
             view.Refresh();
         }
 
         private void CommitLayerOpacity()
         {
-            if (!layerOpacityDirty || doc == null) return;
-            layerOpacityDirty = false;
-            doc.Commit("Layer Opacity", pixels: false);
+            if (layerOpacityBeforeEdit is not float before || doc == null) return;
+            layerOpacityBeforeEdit = null;
+            if (doc.Active.Opacity != before) doc.Commit("Layer Opacity", pixels: false);
         }
 
         private void OnBlendChanged(object sender, SelectionChangedEventArgs e)
         {
             if (syncing || doc == null) return;
             int index = this.FindControl<ComboBox>("BlendBox").SelectedIndex;
-            if (index < 0) return;
+            if (index < 0 || doc.Active.Blend == (BlendMode)index) return;
+            CommitLayerOpacity();
             doc.Active.Blend = (BlendMode)index;
-            doc.Touch();
             doc.Commit("Blend Mode", pixels: false);
         }
 
@@ -1443,6 +1452,7 @@ namespace PaintClone
                 return;
             }
             if (doc == null) return;
+            CommitLayerOpacity();
             if (painting) FinishStroke();
             doc.Undo();
             view.Refresh();
@@ -1457,6 +1467,7 @@ namespace PaintClone
                 return;
             }
             if (doc == null) return;
+            CommitLayerOpacity();
             if (painting) FinishStroke();
             doc.Redo();
             view.Refresh();
@@ -1621,6 +1632,7 @@ namespace PaintClone
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
         {
             if (document == null) return false;
+            if (ReferenceEquals(document, doc)) CommitLayerOpacity();
             string path = document.FilePath;
             bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
             bool hasNativeCreativeMetadata = document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata);

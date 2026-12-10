@@ -417,6 +417,164 @@ public class LayerPropertiesTests
         Assert.False(document.Dirty);
     }
 
+    [AvaloniaFact]
+    public void PanelOpacityDragSharesLayerPixelsAndCreatesOneUndoStep()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        var slider = window.FindControl<Slider>("LayerOpacity")!;
+        var thumb = slider.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().Single();
+        var origin = ControlCenter(window, thumb);
+        var middle = slider.TranslatePoint(new Point(slider.Bounds.Width * 0.60, slider.Bounds.Height / 2), window)!.Value;
+        var end = slider.TranslatePoint(new Point(slider.Bounds.Width * 0.30, slider.Bounds.Height / 2), window)!.Value;
+        int before = doc.HI;
+        var frozen = doc.Hist[before].Ls[doc.Cur].Img;
+        Assert.NotNull(frozen);
+        var originalPixel = doc.Composite().GetPixel(4, 4).ToArgb();
+
+        window.MouseDown(origin, MouseButton.Left);
+        window.MouseMove(middle, RawInputModifiers.LeftMouseButton);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        Assert.InRange(doc.Active.Opacity, 0.01f, 0.99f);
+        Assert.NotEqual(originalPixel, doc.Composite().GetPixel(4, 4).ToArgb());
+        Assert.False(doc.Active.Dirty);
+        Assert.Equal(before, doc.HI);
+        var preview = doc.Active.Opacity;
+        window.MouseUp(end, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(before + 1, doc.HI);
+        Assert.Equal("Layer Opacity", doc.Hist[doc.HI].Name);
+        Assert.Same(frozen, doc.Hist[doc.HI].Ls[doc.Cur].Img);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(before, doc.HI);
+        Assert.Equal(1f, doc.Active.Opacity);
+        window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(preview, doc.Active.Opacity);
+    }
+
+    [AvaloniaFact]
+    public void PanelOpacityKeyboardAndBlendCreateSeparateMetadataOnlyUndoSteps()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        int before = doc.HI;
+        var frozen = doc.Hist[before].Ls[doc.Cur].Img;
+        var slider = window.FindControl<Slider>("LayerOpacity")!;
+        Assert.True(slider.Focus(NavigationMethod.Tab));
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Assert.InRange(doc.Active.Opacity, 0f, 0.99999f);
+        Assert.Equal(before + 1, doc.HI);
+        Assert.True(doc.Dirty);
+        float afterArrow = doc.Active.Opacity;
+        Assert.Same(frozen, doc.Hist[doc.HI].Ls[doc.Cur].Img);
+
+        // A new edit hasn't been released yet when the other panel control is invoked.
+        slider.Value = 42;
+        window.FindControl<ComboBox>("BlendBox")!.SelectedIndex = (int)BlendMode.Multiply;
+        Assert.Equal(before + 3, doc.HI);
+        Assert.Equal("Layer Opacity", doc.Hist[doc.HI - 1].Name);
+        Assert.Equal("Blend Mode", doc.Hist[doc.HI].Name);
+        Assert.Same(frozen, doc.Hist[doc.HI - 1].Ls[doc.Cur].Img);
+        Assert.Same(frozen, doc.Hist[doc.HI].Ls[doc.Cur].Img);
+        doc.Undo();
+        Assert.Equal(0.42f, doc.Active.Opacity);
+        Assert.Equal(BlendMode.Normal, doc.Active.Blend);
+        doc.Undo();
+        Assert.Equal(afterArrow, doc.Active.Opacity);
+        doc.Undo();
+        Assert.Equal(1f, doc.Active.Opacity);
+        Assert.False(doc.Dirty);
+    }
+
+    [AvaloniaFact]
+    public void PanelOpacitySaveWhileEditingMarksTheSavedRevisionAndUndoReturnsToPreviousOpacity()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        var slider = window.FindControl<Slider>("LayerOpacity")!;
+        string path = Path.Combine(Path.GetTempPath(), $"gmpdt-opacity-{Guid.NewGuid():N}.ora");
+        try
+        {
+            doc.FilePath = path;
+            int before = doc.HI;
+            slider.Value = 35;
+            window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+            Assert.True(File.Exists(path));
+            Assert.Equal(before + 1, doc.HI);
+            Assert.False(doc.Dirty);
+            using var reopened = DocumentIo.Open(path);
+            Assert.Equal(0.35f, reopened.Layers[^1].Opacity, precision: 3);
+
+            slider.Value = 15;
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+            Assert.Equal(before + 1, doc.HI);
+            Assert.Equal(0.35f, doc.Active.Opacity);
+            Assert.False(doc.Dirty);
+            window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+            Assert.Equal(before, doc.HI);
+            Assert.Equal(1f, doc.Active.Opacity);
+            Assert.True(doc.Dirty);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void PanelOpacityReturningToTheInitialValueMakesNoHistoryEntryOnBlur()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = session.Document;
+        PrepareDocument(doc);
+        int before = doc.HI;
+        var slider = window.FindControl<Slider>("LayerOpacity")!;
+        Assert.True(slider.Focus(NavigationMethod.Tab));
+        slider.Value = 30;
+        slider.Value = 100;
+        Assert.True(window.FindControl<ComboBox>("BlendBox")!.Focus(NavigationMethod.Tab));
+        Assert.Equal(before, doc.HI);
+        Assert.False(doc.Dirty);
+
+        Assert.True(slider.Focus(NavigationMethod.Tab));
+        slider.Value = 70;
+        Assert.True(window.FindControl<ComboBox>("BlendBox")!.Focus(NavigationMethod.Tab));
+        Assert.Equal(before + 1, doc.HI);
+        Assert.Equal("Layer Opacity", doc.Hist[doc.HI].Name);
+    }
+
+    [AvaloniaFact]
+    public void SwitchingOrdinaryTabsCommitsOpacityOnItsOriginalLayerOnly()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var first = session.Document;
+        int before = first.HI;
+        Execute(window, "new_image", new { width = 12, height = 12 });
+        var second = session.Document;
+        int secondBefore = second.HI;
+        Execute(window, "select_tab", new { index = 0 });
+        var slider = window.FindControl<Slider>("LayerOpacity")!;
+        Assert.True(slider.Focus(NavigationMethod.Tab));
+        slider.Value = 55;
+        Assert.Equal(before, first.HI);
+
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+        Assert.Same(second, session.Document);
+        Assert.Equal(before + 1, first.HI);
+        Assert.Equal("Layer Opacity", first.Hist[first.HI].Name);
+        Assert.Equal(0.55f, first.Active.Opacity);
+        Assert.Equal(secondBefore, second.HI);
+        Assert.Equal(1f, second.Active.Opacity);
+        Assert.Equal(100, slider.Value);
+    }
+
     private static void PrepareDocument(Document document)
     {
         var background = new int[document.W * document.H];
