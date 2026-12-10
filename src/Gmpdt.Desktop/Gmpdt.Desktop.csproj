@@ -64,10 +64,16 @@
     <MSBuild Projects="../Gmpdt.CodecWorker/Gmpdt.CodecWorker.csproj" Targets="Publish"
              Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=false;PublishDir=$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.exe"
-          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="Exists('$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.exe')" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="Exists('$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker')" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.dll"
-          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="Exists('$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.dll')" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json"
-          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="Exists('$(MSBuildThisFileDirectory)$(IntermediateOutputPath)codec-worker\GMPDT.CodecWorker.runtimeconfig.json')" />
   </Target>
 </Project>
