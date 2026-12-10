@@ -17,14 +17,30 @@ project or export.
 
 ## Make space for a drawing
 
+Choose **Studio → Workspace Layouts → Start from Preset** to change the open
+window. Neither choice changes your art, brush, shortcuts assigned to keys, or
+the layout used at startup.
+
+| Starter | What changes |
+| --- | --- |
+| **FireAlpaca-inspired drawing** | A wider tool grid, Layers above Colors, and a shortcut row for references, rulers, screentones, and comics. |
+| **Photoshop-inspired editing** | A narrow tool rail on the left, with Colors, History, and Layers stacked on the right. The illustration shortcut row stays out of the way. |
+
+These are GMPDT arrangements, not imports of either program's workspace.
+For example, Colors and Layers stay in GMPDT's inspector unless you float them.
+To make one yours, try dragging a sidebar divider, then choose **Studio →
+Workspace Layouts → Save Layout** and give it a name. Open that name from the
+same menu when you want it back. **Restore Defaults** returns to GMPDT's usual
+layout without deleting saved setups. Choosing a starter again restores its
+original arrangement.
+
 - **Studio → Illustration Workspace** opens an optional preset with wider tool
-  and inspector areas and illustration shortcuts.
+  and inspector areas and illustration shortcuts. To show just the shortcut row
+  without moving or resizing your panels, choose
+  **Studio → Arrange Panels → Show Illustration Shortcuts**.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
-- Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
-  Apply it from the same submenu. **Restore Defaults** returns to the original
-  arrangement. The editor doesn't apply a saved layout automatically at startup.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
 - **View → Repeat Pattern Preview** repeats the current canvas without editing

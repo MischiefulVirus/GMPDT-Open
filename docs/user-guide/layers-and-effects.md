@@ -11,9 +11,10 @@ below. Save a separate working copy before editing.
   **Layers → Import From File** or drag in a supported local image and choose a
   destination: **New layer**, **Active layer**, or **New image tab**.
 - To place an image you copied, use **Edit → Paste**. Use **Paste Into New Layer**
-  when the original layer must remain separate. **Paste As New Image** opens a
-  separate tab. **Copy Merged** copies from the visible composite rather than
-  only the selected layer.
+  when the original layer must remain separate. **Paste As New Image** (Ctrl+Alt+V)
+  opens an unsaved tab. Press Ctrl+S to keep it. The same applies when you drop
+  an image from a browser into a new tab without a local file.
+  **Copy Merged** copies from the visible composite rather than only the selected layer.
 - If the pasted or imported pixels have move/resize handles, place them while
   the edit is still floating. Use the checkmark or **Enter** to commit, or use
   **Esc** to cancel. A formatted text field may handle paste itself; click the

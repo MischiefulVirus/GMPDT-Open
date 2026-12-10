@@ -80,6 +80,47 @@ public sealed class JpegCameraDetailsTests
         finally { main.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task NewFileAppearingDuringCameraDetailsIsNotOverwritten()
+    {
+        using var files = new Fixture();
+        var main = new MainWindow();
+        main.Show();
+        try
+        {
+            main.ExecuteAutomation("open_image", System.Text.Json.JsonSerializer.SerializeToElement(new { path = files.Source }));
+            var doc = main.FindControl<DocumentView>("View")!.Document;
+            var export = main.ExportPickedImageAsync(doc, files.OptIn, null);
+            Dispatcher.UIThread.RunJobs();
+            var camera = Assert.Single(main.OwnedWindows);
+            Assert.Equal("JPEG camera details", camera.Title);
+            Assert.False(File.Exists(files.OptIn));
+            byte[] other = "another program's new image"u8.ToArray();
+            File.WriteAllBytes(files.OptIn, other);
+            camera.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            camera.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Export JPEG"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var until = System.Diagnostics.Stopwatch.StartNew();
+            while (!export.IsCompleted && !main.OwnedWindows.Any(w => w.Title == "Export Failed") &&
+                   until.Elapsed < TimeSpan.FromSeconds(10))
+                await Task.Delay(10);
+            var error = Assert.Single(main.OwnedWindows);
+            Assert.Equal("Export Failed", error.Title);
+            Assert.Contains(error.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text?.Contains("already exists", StringComparison.OrdinalIgnoreCase) == true);
+            error.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await export;
+            Assert.Equal(other, File.ReadAllBytes(files.OptIn));
+        }
+        finally
+        {
+            foreach (var child in main.OwnedWindows.ToArray()) child.Close();
+            main.Close();
+        }
+    }
+
     [Fact]
     public void ExplicitJpegCopyRebuildsOnlyWhitelistedDirectoriesAndKeepsTheEncodedPixelsByteIdentical()
     {

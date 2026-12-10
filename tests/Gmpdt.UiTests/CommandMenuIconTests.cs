@@ -32,7 +32,7 @@ public class CommandMenuIconTests
             var timelapse = Command(studio, "_Timelapse");
             Assert.Null(Command(timelapse, "Record _edits").Icon);
             Assert.IsType<Image>(Command(timelapse, "Export _Timelapse…").Icon);
-            Assert.IsType<Image>(Command(Command(studio, "_Restore Default Layout"), "_Save Layout…").Icon);
+            Assert.IsType<Image>(Command(Command(studio, "_Workspace Layouts"), "_Save Layout…").Icon);
         }
         finally { window.Close(); }
     }

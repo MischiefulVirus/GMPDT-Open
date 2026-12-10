@@ -131,7 +131,7 @@ namespace PaintClone
             // A new image tab is independent of the active document and is created immediately.
             if (mode == 2 || document == null)
             {
-                AddDocument(new Document(ToBitmap(image), "Pasted Image"));
+                AddDocument(new Document(ToBitmap(image), "Pasted Image", initialEdit: "Paste Image"));
                 return;
             }
 

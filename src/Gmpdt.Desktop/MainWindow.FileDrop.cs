@@ -223,7 +223,7 @@ namespace PaintClone
                 {
                     var bitmap = capture.Bitmap;
                     capture.Bitmap = null;
-                    AddDocument(new Document(bitmap, "Dropped Image"));
+                    AddDocument(new Document(bitmap, "Dropped Image", initialEdit: "Drop Image"));
                     ShowDropStatus("Dropped image opened in a new tab.");
                     return;
                 }
@@ -1004,7 +1004,7 @@ namespace PaintClone
 
             if (destination == FileDropNewImageTab)
             {
-                AddDocument(new Document(downloaded, displayName));
+                AddDocument(new Document(downloaded, displayName, initialEdit: "Drop Web Image"));
                 ShowDropStatus("Web image opened in a new tab.");
                 return;
             }

@@ -181,7 +181,7 @@ The selection-edit reference is the WinForms Edit menu, `ToolKey`, `Deselect`, `
   Zoom and Pan appear after the selection tools. Zoom is anchored under the pointer (left/right
   click), and Pan supports drag without altering document content. Headless tests verified both
   toolbar options, shortcuts, and preserved history.
-- [x] **Named Studio layouts.** Studio → Restore Layout → Save Layout stores panel visibility and
+- [x] **Named Studio layouts.** Studio → Workspace Layouts → Save Layout stores panel visibility and
   widths explicitly, and the same submenu applies named layouts. A new window still starts with
   the familiar default. Tests exercised restart persistence, width bounds, missing/corrupt files,
   and restoring a saved layout in a fresh window. Individual panel docking and undocking remain open.

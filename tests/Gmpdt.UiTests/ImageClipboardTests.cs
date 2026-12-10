@@ -234,9 +234,34 @@ public class ImageClipboardTests
         PumpUntil(() => State(window).GetProperty("tabs").GetArrayLength() == tabsBefore + 1,
             "paste as new image should open a tab");
 
+        var pasted = s.View.Document;
         Assert.False(window.HasPlacement);
-        Assert.Equal(6, s.View.Document.W);
-        Assert.Equal(5, s.View.Document.H);
+        Assert.Equal((6, 5), (pasted.W, pasted.H));
+        Assert.True(pasted.Dirty);
+        Assert.Null(pasted.FilePath);
+        Assert.Single(pasted.Hist);
+        Assert.Throws<InvalidOperationException>(() => Execute(window, "close_tab", new { index = tabsBefore }));
+
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        var prompt = Assert.Single(window.OwnedWindows, dialog => dialog.Title == "Unsaved changes");
+        using (prompt.CaptureRenderedFrame()) ClickButton(prompt, "Cancel");
+        Assert.Same(pasted, s.View.Document);
+
+        var directory = Directory.CreateTempSubdirectory("gmpdt-first-paste-save-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "pasted.ora");
+            Execute(window, "save_as", new { path });
+            Assert.False(pasted.Dirty);
+            using var reopened = DocumentIo.Open(path);
+            Assert.Equal(unchecked((int)0xFF224466), reopened.Active.Bmp.GetPixel(0, 0).ToArgb());
+            window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(tabsBefore, State(window).GetProperty("tabs").GetArrayLength());
+            Assert.Empty(window.OwnedWindows);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [AvaloniaFact]

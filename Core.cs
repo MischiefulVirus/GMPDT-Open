@@ -254,10 +254,14 @@ namespace PaintClone
                     $"Windows could not allocate a {w:N0} × {h:N0} canvas. Close images you no longer need or choose smaller dimensions.", error);
             }
         }
-        public Document(Bitmap b, string name)
+        public Document(Bitmap b, string name) : this(b, name, "Open Image") { MarkSaved(); }
+
+        // Clipboard and drag payloads have no backing file. Give them a first
+        // undo snapshot without marking that snapshot as saved.
+        internal Document(Bitmap b, string name, string initialEdit)
         {
             W = b.Width; H = b.Height; Name = name;
-            Layers.Add(new Layer(b, "Background")); Commit("Open Image"); MarkSaved();
+            Layers.Add(new Layer(b, "Background")); Commit(initialEdit);
         }
 
         public Layer Active { get { return Layers[Cur]; } }

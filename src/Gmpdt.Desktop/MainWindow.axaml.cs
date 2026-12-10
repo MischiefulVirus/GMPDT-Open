@@ -1723,21 +1723,28 @@ namespace PaintClone
                 Title = JpegSourceProtection.CameraDetails(document) != null ? "Export a copy (JPEG camera details optional)"
                     : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
-                ShowOverwritePrompt = true,
+                // The selected type may add an extension after this dialog closes. Confirm the
+                // actual destination ourselves, including for backends that return a bare stem.
+                ShowOverwritePrompt = false,
                 FileTypeChoices = ExportTypes(CodecPluginRegistry.Default),
             });
             using var file = picked.File;
-            if (file == null) return;
-            string path = file.TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
-            path = CompleteExportPath(path, picked.SelectedFileType);
+            await ExportPickedImageAsync(document, file?.TryGetLocalPath(), picked.SelectedFileType);
+        }
+
+        internal async Task ExportPickedImageAsync(Document document, string pickedPath, FilePickerFileType selectedType)
+        {
+            if (string.IsNullOrEmpty(pickedPath)) return;
+            string path = CompleteExportPath(pickedPath, selectedType);
             if (!documents.Any(tab => tab.Document == document)) return;
             try
             {
                 LegacySourceProtection.RequireDifferentPath(document, path);
                 JpegSourceProtection.RequireDifferentPath(document, path);
-                bool overwrite = true;
-                var selectedPattern = picked.SelectedFileType?.Patterns?.FirstOrDefault();
+                // Freeze create-only vs. replace before any further dialogs or encoding. If a
+                // new file appears later, the atomic writer must leave it alone.
+                bool overwrite = File.Exists(path);
+                var selectedPattern = selectedType?.Patterns?.FirstOrDefault();
                 var selectedCodec = selectedPattern != null && selectedPattern.StartsWith("*.", StringComparison.Ordinal)
                     ? CodecPluginRegistry.Default.ReaderFor("image" + selectedPattern[1..]) : null;
                 var codec = CodecPluginRegistry.Default.ReaderFor(path);
@@ -1751,13 +1758,14 @@ namespace PaintClone
                         || !loaded.Descriptor.ExportExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
                         throw new NotSupportedException("This codec package extension supports import only. Choose an available export format.");
                     CodecPluginRegistry.Default.ValidateSize(codec, document.W, document.H);
-                    overwrite = File.Exists(path);
                     string action = overwrite ? "Replace the existing file" : "Write a flattened copy";
                     var note = string.IsNullOrEmpty(loaded.Descriptor.ConversionNote)
                         ? loaded.Descriptor.DisplayName : loaded.Descriptor.ConversionNote;
                     if (!await Dialogs.Confirm(this, "Export image (codec package)",
                         $"{action}: {Path.GetFileName(path)}\n\n{note}")) return;
                 }
+                else if (overwrite && !await Dialogs.Confirm(this, "Replace existing export?",
+                    $"Replace {Path.GetFileName(path)} with the exported image?")) return;
                 bool? includeCamera = await ChooseCameraDetailsAsync(document, path);
                 if (includeCamera == null || !documents.Any(tab => tab.Document == document)) return;
                 using var flat = document.CopyExportComposite();

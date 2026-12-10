@@ -128,10 +128,10 @@ public class StudioProfilesTests : IDisposable
         var studio = menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");
 
-        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout" },
+        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Workspace Layouts" },
             studio.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetName(item)).Take(4));
 
-        var restore = Assert.Single(studio.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Restore Default Layout");
+        var restore = Assert.Single(studio.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == "Workspace Layouts");
         var children = restore.Items.OfType<MenuItem>()
             .Select(item => AutomationProperties.GetName(item)).ToList();
         Assert.Contains("Restore Defaults", children);

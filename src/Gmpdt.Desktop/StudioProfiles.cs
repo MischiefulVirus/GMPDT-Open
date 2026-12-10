@@ -34,6 +34,7 @@ namespace PaintClone
         public bool DockSwapped { get; }
         public string InspectorOrder { get; }
         public int FloatingPanels { get; }
+        public bool IllustrationShortcuts { get; init; }
 
         internal static string NormalizeInspectorOrder(string order)
         {
@@ -41,6 +42,22 @@ namespace PaintClone
             if (order is "HLC" or "HCL" or "LHC" or "LCH" or "CHL" or "CLH") return order;
             return "HLC";
         }
+    }
+
+    // These are session-only templates, not user profiles. They never consume a saved
+    // layout slot or shadow a user entry, even if someone saves under the same name.
+    internal static class StudioLayoutStarters
+    {
+        internal static readonly IReadOnlyList<(StudioProfile Layout, string Tip)> Choices =
+            Array.AsReadOnly(new (StudioProfile, string)[]
+            {
+                (new StudioProfile("FireAlpaca-inspired drawing", true, true, 144, 320,
+                    inspectorOrder: "LCH") { IllustrationShortcuts = true },
+                    "Wider tools, Layers above Colors, and shortcuts for rulers, reference images and comics."),
+                (new StudioProfile("Photoshop-inspired editing", true, true, 64, 300,
+                    inspectorOrder: "CHL"),
+                    "A narrow tool rail and a right-hand stack with Colors at the top and Layers below History.")
+            });
     }
 
     /// <summary>
@@ -124,7 +141,8 @@ namespace PaintClone
                     if (name == null || !seen.Add(name)) continue;
                     profiles.Add(new StudioProfile(name, dto.ToolsVisible, dto.InspectorVisible,
                         ClampTools(dto.ToolsWidth), ClampInspector(dto.InspectorWidth),
-                        dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels));
+                        dto.DockSwapped, dto.InspectorOrder, dto.FloatingPanels)
+                        { IllustrationShortcuts = dto.IllustrationShortcuts });
                     if (profiles.Count >= MaxProfiles) break;
                 }
                 return profiles;
@@ -161,7 +179,8 @@ namespace PaintClone
                     profiles.Add(existing);
             profiles.Add(new StudioProfile(name, profile.ToolsVisible, profile.InspectorVisible,
                 ClampTools(profile.ToolsWidth), ClampInspector(profile.InspectorWidth),
-                profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels));
+                profile.DockSwapped, profile.InspectorOrder, profile.FloatingPanels)
+                { IllustrationShortcuts = profile.IllustrationShortcuts });
             if (profiles.Count > MaxProfiles)
                 profiles.RemoveRange(0, profiles.Count - MaxProfiles);
 
@@ -195,6 +214,7 @@ namespace PaintClone
                     DockSwapped = profile.DockSwapped,
                     InspectorOrder = profile.InspectorOrder,
                     FloatingPanels = profile.FloatingPanels,
+                    IllustrationShortcuts = profile.IllustrationShortcuts,
                 });
 
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(file, SerializerOptions);
@@ -250,6 +270,7 @@ namespace PaintClone
             public bool DockSwapped { get; set; }
             public string InspectorOrder { get; set; }
             public int FloatingPanels { get; set; }
+            public bool IllustrationShortcuts { get; set; }
         }
     }
 }

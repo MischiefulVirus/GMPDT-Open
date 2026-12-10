@@ -81,7 +81,7 @@ public class StudioLayoutTests
 
         var studioMenu = s.Menu.Items.OfType<MenuItem>()
             .Single(item => AutomationProperties.GetName(item) == "Studio");
-        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Restore Default Layout", "Timelapse", "Animation Timeline",
+        Assert.Equal(new[] { "Show Tools", "Show Inspector", "Wide Canvas", "Workspace Layouts", "Timelapse", "Animation Timeline",
             "Local Artwork Gallery", "Create Comic Page", "Create Cover Spread", "Export Comic Print PNG", "Divide Comic Panel",
             "Edit Comic Panel Borders", "Open Comic Project", "Save Comic Project", "Export Comic Project Pages", "Export Open Tabs as Comic Pages",
             "Toggle Manuscript Guides", "Toggle Paper Preview", "Place QR Code", "Export CMYK TIFF", "CMYK Soft Proof", "Document Print Profile", "Export CMYK PSD", "Illustration Workspace", "Arrange Panels" },
@@ -252,7 +252,7 @@ public class StudioLayoutTests
             Assert.Equal(1, studio.Items.OfType<MenuItem>()
                 .Count(item => AutomationProperties.GetName(item) == "Show Tools"));
             Assert.Equal(1, studio.Items.OfType<MenuItem>()
-                .Count(item => AutomationProperties.GetName(item) == "Restore Default Layout"));
+                .Count(item => AutomationProperties.GetName(item) == "Workspace Layouts"));
             Assert.True(window.StudioLayoutInitialized);
         }
         finally

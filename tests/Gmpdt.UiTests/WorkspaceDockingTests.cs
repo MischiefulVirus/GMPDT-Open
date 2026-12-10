@@ -115,6 +115,178 @@ public sealed class WorkspaceDockingTests
     }
 
     [AvaloniaFact]
+    public void IllustrationShortcutsCanBeToggledWithoutResettingPanelsAndRestoredByName()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-shortcuts-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            // A profile written by a previous version doesn't have a shortcut setting.
+            File.WriteAllText(path, """
+                {"version":1,"profiles":[{"name":"Plain","toolsVisible":true,"inspectorVisible":true,
+                "toolsWidth":100,"inspectorWidth":276}]}
+                """);
+            var first = Show(path);
+            try
+            {
+                var tools = first.FindControl<DockPanel>("ToolsPanel");
+                var layout = (Grid)tools.Parent;
+                Click(first, "Swap Tools and Inspector");
+                layout.ColumnDefinitions[4].Width = new GridLength(163);
+                Click(first, "Float Layers");
+                var floatingLayers = Assert.Single(first.OwnedWindows);
+                Click(first, "Show Illustration Shortcuts");
+                Assert.True(Shortcuts(first)!.IsVisible);
+                Assert.Equal(4, Grid.GetColumn(tools));
+                Assert.Equal(163, layout.ColumnDefinitions[4].Width.Value);
+                Assert.Same(floatingLayers, Assert.Single(first.OwnedWindows));
+                Assert.True(first.SaveStudioLayoutProfile("Paint"));
+            }
+            finally { first.Close(); }
+
+            var reopened = Show(path);
+            try
+            {
+                var document = reopened.FindControl<DocumentView>("View").Document;
+                Assert.Null(Shortcuts(reopened)); // Named profiles are opt-in, even after restart.
+                Click(reopened, "Paint");
+                var strip = Shortcuts(reopened)!;
+                Assert.True(strip.IsVisible);
+                Assert.Contains(strip.Children.OfType<Button>(), item => Equals(item.Content, "Drawing Ruler…"));
+                Click(reopened, "Plain");
+                Assert.False(strip.IsVisible);
+                Click(reopened, "Paint");
+                Assert.Same(strip, Shortcuts(reopened));
+                Assert.True(strip.IsVisible);
+                Click(reopened, "Show Illustration Shortcuts");
+                Assert.False(strip.IsVisible);
+                Assert.False(document.Dirty);
+            }
+            finally { reopened.Close(); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void BuiltInStartersRedockExistingPanelsAndNeverWriteToTheProfileStore()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-starters-" + Guid.NewGuid().ToString("N") + ".json");
+        var editor = Show(path);
+        try
+        {
+            var tools = editor.FindControl<DockPanel>("ToolsPanel");
+            var workspace = (Grid)tools.Parent;
+            var inspector = editor.FindControl<Grid>("InspectorPanel");
+            var layers = Panel(editor.FindControl<ListBox>("LayerList"));
+            var history = Panel(editor.FindControl<ListBox>("HistoryList"));
+            var colors = inspector.Children.Single(c => Grid.GetRow(c) == 2);
+            var view = editor.FindControl<DocumentView>("View");
+            var doc = view.Document;
+            int undoPosition = doc.HI;
+            Assert.Equal(100, workspace.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(0, Grid.GetRow(history));
+            Assert.Null(Shortcuts(editor));
+
+            var studio = editor.FindControl<Menu>("EditorMenu")!.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetName(item) == "Studio");
+            var layouts = studio.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetName(item) == "Workspace Layouts");
+            var starterMenu = layouts.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetName(item) == "Start from Preset");
+            Assert.Equal(new[] { "FireAlpaca-inspired drawing", "Photoshop-inspired editing" },
+                starterMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetName));
+
+            Click(editor, "Swap Tools and Inspector");
+            Click(editor, "Float Colors");
+            Assert.Single(editor.OwnedWindows);
+            Click(editor, "FireAlpaca-inspired drawing");
+            Assert.Empty(editor.OwnedWindows);
+            Assert.Equal(0, Grid.GetColumn(tools));
+            Assert.Equal(4, Grid.GetColumn(inspector));
+            Assert.Equal(144, workspace.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(320, workspace.ColumnDefinitions[4].Width.Value);
+            Assert.Same(inspector, colors.Parent);
+            Assert.Equal((0, 1, 2), (Grid.GetRow(layers), Grid.GetRow(colors), Grid.GetRow(history)));
+            Assert.True(Shortcuts(editor)!.IsVisible);
+            Click(editor, "Wide Canvas");
+            Click(editor, "Photoshop-inspired editing");
+            Assert.True(editor.StudioToolsVisible && editor.StudioInspectorVisible);
+            Assert.Equal(64, workspace.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(300, workspace.ColumnDefinitions[4].Width.Value);
+            Assert.Equal((0, 1, 2), (Grid.GetRow(colors), Grid.GetRow(history), Grid.GetRow(layers)));
+            Assert.False(Shortcuts(editor)!.IsVisible);
+
+            Click(editor, "Restore Defaults");
+            Assert.Equal(100, workspace.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(276, workspace.ColumnDefinitions[4].Width.Value);
+            Assert.Equal((0, 1, 2), (Grid.GetRow(history), Grid.GetRow(layers), Grid.GetRow(colors)));
+            Assert.False(Shortcuts(editor)!.IsVisible);
+            Assert.Same(doc, view.Document);
+            Assert.Equal(undoPosition, doc.HI);
+            Assert.False(doc.Dirty);
+            Assert.False(File.Exists(path));
+        }
+        finally { editor.Close(); File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void CustomizedStarterSavesByNameWithoutChangingBuiltInOrStartup()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "gmpdt-my-starter-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var first = Show(path);
+            try
+            {
+                Click(first, "FireAlpaca-inspired drawing");
+                var tools = first.FindControl<DockPanel>("ToolsPanel");
+                var workspace = (Grid)tools.Parent;
+                workspace.ColumnDefinitions[0].Width = new GridLength(166);
+                Click(first, "Move Layers Down");
+                Click(first, "Show Illustration Shortcuts");
+                Click(first, "Save Layout");
+                var dialog = Assert.Single(first.OwnedWindows);
+                Assert.Equal("Save Layout", dialog.Title);
+                dialog.GetLogicalDescendants().OfType<TextBox>().Single().Text = "My drawing desk";
+                dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, "OK"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var saved = Assert.Single(new StudioProfileStore(path).Load());
+                Assert.Equal("My drawing desk", saved.Name);
+                Assert.Equal(166, saved.ToolsWidth);
+                Assert.Equal("CLH", saved.InspectorOrder);
+                Assert.False(saved.IllustrationShortcuts);
+
+                Click(first, "FireAlpaca-inspired drawing");
+                Assert.Equal(144, workspace.ColumnDefinitions[0].Width.Value);
+                Assert.True(Shortcuts(first)!.IsVisible);
+                Click(first, "My drawing desk");
+                Assert.Equal(166, workspace.ColumnDefinitions[0].Width.Value);
+                Assert.False(Shortcuts(first)!.IsVisible);
+            }
+            finally { first.Close(); }
+
+            var reopened = Show(path);
+            try
+            {
+                var workspace = (Grid)reopened.FindControl<DockPanel>("ToolsPanel").Parent;
+                var layers = Panel(reopened.FindControl<ListBox>("LayerList"));
+                Assert.Equal(100, workspace.ColumnDefinitions[0].Width.Value);
+                Assert.Null(Shortcuts(reopened));
+                Click(reopened, "My drawing desk");
+                Assert.Equal(166, workspace.ColumnDefinitions[0].Width.Value);
+                Assert.Equal(1, Grid.GetRow(layers));
+                Assert.False(reopened.FindControl<DocumentView>("View").Document.Dirty);
+            }
+            finally { reopened.Close(); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static WrapPanel Shortcuts(MainWindow editor) =>
+        ((DockPanel)editor.Content).Children.OfType<WrapPanel>()
+            .SingleOrDefault(panel => panel.Name == "IllustrationQuickTools");
+
+    [AvaloniaFact]
     public void NamedProfileRestoresDockingAndFloatingButStartupStaysDefault()
     {
         string path = Path.Combine(Path.GetTempPath(), "gmpdt-dock-" + Guid.NewGuid().ToString("N") + ".json");

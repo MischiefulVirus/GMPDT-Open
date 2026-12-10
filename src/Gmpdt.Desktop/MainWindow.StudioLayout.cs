@@ -31,6 +31,8 @@ namespace PaintClone
         private Menu studioMenu;
         private Grid studioLayoutGrid;
         private WrapPanel illustrationQuickTools;
+        private bool IllustrationShortcutsVisible => illustrationQuickTools?.IsVisible == true;
+        private MenuItem studioShowShortcutsItem;
         private ColumnDefinition studioToolsColumn;
         private ColumnDefinition studioToolsSplitterColumn;
         private ColumnDefinition studioInspectorSplitterColumn;
@@ -41,7 +43,7 @@ namespace PaintClone
         private Control studioInspectorPanel;
         private MenuItem studioShowToolsItem;
         private MenuItem studioShowInspectorItem;
-        private MenuItem studioRestoreLayoutMenu;
+        private MenuItem studioLayoutMenu;
         private readonly List<object> studioProfileMenuEntries = new();
 
         private StudioProfileStore studioProfiles;
@@ -290,7 +292,7 @@ namespace PaintClone
             };
 
             var wideCanvas = CreateItem("_Wide Canvas", "Wide Canvas", ShowWideCanvas);
-            studioRestoreLayoutMenu = BuildLayoutMenu();
+            studioLayoutMenu = BuildLayoutMenu();
 
             var studio = new MenuItem { Header = "_Studio" };
             AutomationProperties.SetName(studio, "Studio");
@@ -298,7 +300,7 @@ namespace PaintClone
             studio.Items.Add(studioShowInspectorItem);
             studio.Items.Add(new Separator());
             studio.Items.Add(wideCanvas);
-            studio.Items.Add(studioRestoreLayoutMenu);
+            studio.Items.Add(studioLayoutMenu);
             studio.Items.Add(new Separator());
             var artwork = new MenuItem { Header = "Local Artwork _Gallery…" };
             AutomationProperties.SetName(artwork, "Local Artwork Gallery");
@@ -352,8 +354,17 @@ namespace PaintClone
 
         private MenuItem BuildLayoutMenu()
         {
-            var menu = new MenuItem { Header = "_Restore Default Layout" };
-            AutomationProperties.SetName(menu, "Restore Default Layout");
+            var menu = new MenuItem { Header = "_Workspace Layouts" };
+            AutomationProperties.SetName(menu, "Workspace Layouts");
+            var starters = new MenuItem { Header = "Start from _Preset" };
+            AutomationProperties.SetName(starters, "Start from Preset");
+            foreach (var (layout, tip) in StudioLayoutStarters.Choices)
+            {
+                var item = CreateItem(layout.Name, layout.Name, () => ApplyStudioLayout(layout));
+                ToolTip.SetTip(item, tip);
+                starters.Items.Add(item);
+            }
+            menu.Items.Add(starters);
             menu.Items.Add(CreateItem("Restore _Defaults", "Restore Defaults", RestoreDefaultStudioLayout));
 
             var saveLayoutItem = new MenuItem { Header = "_Save Layout…" };
@@ -385,7 +396,8 @@ namespace PaintClone
                 : studioInspectorWidth;
 
             store.Save(new StudioProfile(normalized, studioToolsVisible, studioInspectorVisible,
-                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask()));
+                toolsWidth, inspectorWidth, studioSidesSwapped, WorkspacePanelOrderKey(), FloatingWorkspacePanelMask())
+                { IllustrationShortcuts = IllustrationShortcutsVisible });
             return true;
         }
 
@@ -397,10 +409,18 @@ namespace PaintClone
             if (store == null) return false;
             var profile = store.Find(name);
             if (profile == null) return false;
+            ApplyStudioLayout(profile);
+            return true;
+        }
 
+        // Named snapshots and built-in starters use the same real panel controls.
+        // Applying either is session-only and does not write back to any profile.
+        private void ApplyStudioLayout(StudioProfile profile)
+        {
             RedockAllStudioPanels();
             SetStudioSidesSwapped(profile.DockSwapped);
             SetWorkspacePanelOrder(profile.InspectorOrder);
+            SetIllustrationQuickToolsVisible(profile.IllustrationShortcuts);
             studioToolsVisible = profile.ToolsVisible;
             studioInspectorVisible = profile.InspectorVisible;
             studioToolsWidth = profile.ToolsWidth;
@@ -412,7 +432,6 @@ namespace PaintClone
             ApplyDockedInspectorVisibility();
             if (studioInspectorVisible && IsVisible) RestoreFloatingWorkspacePanels(profile.FloatingPanels);
             SyncStudioMenuState();
-            return true;
         }
 
         private StudioProfileStore EnsureStudioProfiles() => studioProfiles ??= StudioProfileStore.CreateDefault();
@@ -453,9 +472,9 @@ namespace PaintClone
 
         private void RefreshStudioProfileEntries()
         {
-            if (studioRestoreLayoutMenu == null) return;
+            if (studioLayoutMenu == null) return;
             foreach (var entry in studioProfileMenuEntries)
-                studioRestoreLayoutMenu.Items.Remove(entry);
+                studioLayoutMenu.Items.Remove(entry);
             studioProfileMenuEntries.Clear();
 
             var store = EnsureStudioProfiles();
@@ -465,7 +484,7 @@ namespace PaintClone
             if (profiles.Count == 0) return;
 
             var separator = new Separator();
-            studioRestoreLayoutMenu.Items.Add(separator);
+            studioLayoutMenu.Items.Add(separator);
             studioProfileMenuEntries.Add(separator);
 
             foreach (var profile in profiles.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -474,7 +493,7 @@ namespace PaintClone
                 var item = new MenuItem { Header = name.Replace("_", "__"), Icon = OriginalMenuIcon(EditorIcons.Get("Workspace Panels")) };
                 AutomationProperties.SetName(item, name);
                 item.Click += async (_, _) => await ApplyStudioLayoutProfileAsync(name);
-                studioRestoreLayoutMenu.Items.Add(item);
+                studioLayoutMenu.Items.Add(item);
                 studioProfileMenuEntries.Add(item);
             }
         }
@@ -499,6 +518,7 @@ namespace PaintClone
         {
             if (studioShowToolsItem != null) studioShowToolsItem.IsChecked = studioToolsVisible;
             if (studioShowInspectorItem != null) studioShowInspectorItem.IsChecked = studioInspectorVisible;
+            if (studioShowShortcutsItem != null) studioShowShortcutsItem.IsChecked = IllustrationShortcutsVisible;
             SyncWorkspacePanelsCommand();
         }
     }

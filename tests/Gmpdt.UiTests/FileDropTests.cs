@@ -41,7 +41,12 @@ public class FileDropTests
         {
             foreach (var dialog in Window.OwnedWindows.ToArray()) dialog.Close();
             Dispatcher.UIThread.RunJobs();
-            if (Window.IsVisible) Window.Close();
+            if (Window.IsVisible)
+            {
+                for (int i = TabCount(Window) - 1; i >= 0; i--)
+                    Execute(Window, "close_tab", new { index = i, discard = true });
+                Window.Close();
+            }
             Dispatcher.UIThread.RunJobs();
         }
     }
@@ -615,6 +620,8 @@ public class FileDropTests
         window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
         window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
         PumpUntil(() => TabCount(window) == 2, "the embedded bitmap did not open a tab");
+        Assert.True(session.View.Document.Dirty);
+        Assert.Null(session.View.Document.FilePath);
         var tabs = State(window).GetProperty("tabs");
         Assert.Equal(8, tabs[1].GetProperty("width").GetInt32());
         Assert.Equal(6, tabs[1].GetProperty("height").GetInt32());

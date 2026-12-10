@@ -8,6 +8,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using PaintClone;
 using Xunit;
@@ -64,6 +68,97 @@ public sealed class BrushCatalogTests
         }
         finally
         {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Find_brush_searches_usage_and_custom_groups_without_painting_or_changing_on_cancel()
+    {
+        string directory = MakeDirectory();
+        var window = new MainWindow { CustomBrushStore = new CustomBrushLibrary(directory) };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using (window.CaptureRenderedFrame()) { }
+            window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+            var pane = window.FindControl<DockPanel>("BrushPane")!;
+            var combo = pane.Children.OfType<ComboBox>().Single();
+            var rows = window.FindControl<ListBox>("BrushPaneList")!;
+            var size = window.FindControl<NumericUpDown>("BrushSize")!;
+            var doc = window.FindControl<DocumentView>("View")!.Document;
+            int history = doc.HI;
+            var copy = window.DuplicateBrush(window.CurrentBrush);
+            window.CreateBrushGroup("My Nibs");
+            window.AssignBrushGroup(copy.Name, "My Nibs");
+            size.Value = 31.5m;
+
+            var (dialog, query, results) = Open();
+            Search("wINdoW   reflection");
+            Assert.Single(results.Items.Cast<object>());
+            Assert.StartsWith("Window Catchlight Pair", results.SelectedItem!.ToString());
+            Assert.Same(copy, window.CurrentBrush);
+            Assert.Equal(31.5m, size.Value);
+            Search("no such brush q00");
+            Assert.Equal(0, results.ItemCount);
+            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.True(dialog.IsVisible);
+            dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(window.OwnedWindows);
+            Assert.Same(copy, window.CurrentBrush);
+            Assert.Equal("Group: My Nibs", combo.SelectedItem!.ToString());
+            Assert.Equal(31.5m, size.Value);
+
+            (dialog, query, results) = Open();
+            Search("window reflection");
+            if (Environment.GetEnvironmentVariable("GMPDT_TEST_BRUSH_FINDER_CAPTURE") is { Length: > 0 } png)
+            {
+                using var frame = dialog.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(png, PngBitmapEncoderOptions.Default);
+            }
+            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Window Catchlight Pair", window.CurrentBrush.Name);
+            Assert.Equal("Anime / VN: Eyes & Hair", combo.SelectedItem!.ToString());
+            Assert.Same(window.CurrentBrush, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
+            Assert.Equal((decimal)window.CurrentBrush.DefaultSize, size.Value);
+
+            (dialog, query, results) = Open();
+            Search("nibs COPY");
+            Assert.Equal(1, results.ItemCount);
+            dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(copy, window.CurrentBrush);
+            Assert.Equal("Group: My Nibs", combo.SelectedItem!.ToString());
+            Assert.Same(copy, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
+            Assert.Equal(history, doc.HI);
+
+            (Window, TextBox, ListBox) Open()
+            {
+                var button = window.FindControl<Button>("FindBrushButton")!;
+                Assert.True(button.IsEffectivelyVisible);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var modal = Assert.Single(window.OwnedWindows, child => child.Title == "Find a Brush");
+                return (modal, modal.GetVisualDescendants().OfType<TextBox>().Single(),
+                    modal.GetVisualDescendants().OfType<ListBox>().Single());
+            }
+
+            void Search(string value)
+            {
+                query.Text = value;
+                Dispatcher.UIThread.RunJobs();
+                query.Focus();
+            }
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
             window.Close();
             Dispatcher.UIThread.RunJobs();
             Directory.Delete(directory, recursive: true);
