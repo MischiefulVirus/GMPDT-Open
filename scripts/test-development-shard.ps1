@@ -25,11 +25,44 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
 # Compare the exact discovered methods, not just process exit or a count. xUnit's
 # method inventory is unexpanded; TRX reports all theory rows, which we collapse
 # to methods only for this check. The test filter selects every row in each class.
-$inventory = & dotnet $assembly -list methods/json
-if ($LASTEXITCODE -ne 0 -or @($inventory).Count -ne 1 -or $inventory -notmatch '^\[') {
-    throw 'xUnit did not return a JSON method inventory.'
+function Read-XunitInventory {
+    # Capture the entire stdout as a string, rather than depending on how the
+    # Actions PowerShell host breaks native output into pipeline records. Keep
+    # runner diagnostics on stderr and disable environment-selected reporters.
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($arg in @($assembly, '-list', 'methods/json', '-noAutoReporters', '-noColor')) {
+        $start.ArgumentList.Add($arg)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $raw = $stdout.GetAwaiter().GetResult().Trim()
+        if ($process.ExitCode -eq 0 -and $raw.StartsWith('[') -and $raw.EndsWith(']')) {
+            try { return (ConvertFrom-Json -InputObject $raw -NoEnumerate) }
+            catch { Write-Host "Invalid discovery JSON: $($_.Exception.GetType().Name)." }
+        }
+        $details = $stderr.GetAwaiter().GetResult().Trim()
+        if (!$details -and !$raw.StartsWith('[')) { $details = $raw }
+        # Keep Actions diagnostics bounded and quote each line as ordinary text.
+        $sample = $details.Substring(0, [Math]::Min(400, $details.Length))
+        Write-Host "xUnit discovery returned exit $($process.ExitCode), $($raw.Length) stdout characters."
+        if ($sample) { $sample -split '\r?\n' | ForEach-Object { Write-Host "  xUnit: $_" } }
+        return $null
+    } finally { $process.Dispose() }
 }
-$methods = @(ConvertFrom-Json -InputObject $inventory)
+
+$methods = Read-XunitInventory
+if ($null -eq $methods) {
+    Write-Host 'Retrying discovery once without running any tests.'
+    $methods = Read-XunitInventory
+}
+if ($null -eq $methods) { throw 'xUnit did not return a JSON method inventory.' }
 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $byClass = [Collections.Generic.Dictionary[string, Collections.Generic.List[string]]]::new([StringComparer]::Ordinal)
 foreach ($method in $methods) {
