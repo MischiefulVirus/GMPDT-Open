@@ -73,6 +73,8 @@ public class LayerPropertiesTests
 
         var dialog = OpenLayerProperties(session);
         var blend = dialog.GetVisualDescendants().OfType<ComboBox>().Single();
+        var sample = Assert.IsType<Grid>(blend.ItemTemplate.Build("Multiply"));
+        Assert.Equal(3, Assert.Single(sample.Children.OfType<OptionPreview>()).Colors.Count);
         blend.SelectedIndex = (int)BlendMode.Multiply;
         Dispatcher.UIThread.RunJobs();
 

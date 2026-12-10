@@ -79,17 +79,7 @@ namespace PaintClone
             AutomationProperties.SetName(opacity, "Layer opacity");
             var blend = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(blend, "Layer blend mode");
-            foreach (BlendMode mode in Enum.GetValues<BlendMode>())
-            {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                row.Children.Add(OriginalMenuIcon(EditorIcons.ForBlend(mode)));
-                row.Children.Add(new TextBlock { Text = mode.ToString(), VerticalAlignment = VerticalAlignment.Center });
-                blend.Items.Add(new ComboBoxItem
-                {
-                    Content = row,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                });
-            }
+            OptionPreview.ApplyBlend(blend);
             blend.SelectedIndex = (int)originalBlend;
 
             var grid = new Grid

@@ -145,6 +145,9 @@ internal sealed class OptionPreview : Control
         }, shown);
     }
 
+    internal static void ApplyBlend(ComboBox box) => Apply(box, Enum.GetNames<BlendMode>(),
+        name => Enum.TryParse<BlendMode>(name, out var blend) ? Blend(blend) : null, 155);
+
     internal static void Apply(ComboBox box, IEnumerable<string> names, Func<string, OptionPreview> preview, double minPopup)
     {
         var visuals = new FuncDataTemplate<string>((name, _) => Row(name, preview(name)));
@@ -165,8 +168,7 @@ public sealed partial class MainWindow
 
     private void InitializeOptionPreviews()
     {
-        OptionPreview.Apply(this.FindControl<ComboBox>("BlendBox"), Enum.GetNames<BlendMode>(),
-            name => Enum.TryParse<BlendMode>(name, out var blend) ? OptionPreview.Blend(blend) : null, 155);
+        OptionPreview.ApplyBlend(this.FindControl<ComboBox>("BlendBox"));
         var lines = this.FindControl<ComboBox>("LineStyle");
         OptionPreview.Apply(lines, LineStyleLabels, name =>
         {
