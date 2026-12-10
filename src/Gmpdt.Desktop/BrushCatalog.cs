@@ -17,6 +17,12 @@ namespace PaintClone
 
     internal sealed record BrushPack(int Version, BrushPreset[] Presets, BrushCatalogSettings Catalog);
 
+    internal sealed record BrushFavorite(string Name, bool Custom)
+    {
+        internal bool Matches(BrushFavorite other) =>
+            Custom == other.Custom && StringComparer.OrdinalIgnoreCase.Equals(Name, other.Name);
+    }
+
     /// <summary>Versioned, bounded local settings and data-only exchange, separate from preset JSON.</summary>
     internal static class BrushCatalog
     {
@@ -26,6 +32,7 @@ namespace PaintClone
         internal const int MaximumName = 40;
         private const int MaximumPackBytes = 16 * 1024 * 1024;
         private const int MaximumSettingsBytes = 96 * 1024;
+        private const int MaximumFavorites = 256;
         private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
         private static readonly JsonSerializerOptions Json = new()
         {
@@ -44,6 +51,39 @@ namespace PaintClone
         {
             Directory.CreateDirectory(store.Folder);
             Write(SettingsPath(store), Validate(settings), MaximumSettingsBytes, overwrite: true);
+        }
+
+        // These shortcuts belong to the local library. Keep the groups catalog
+        // and version 1 brush pack readable by older GMPDT versions.
+        private static string FavoritesPath(CustomBrushLibrary store) => Path.Combine(store.Folder, "favorites.catalog");
+
+        internal static BrushFavorite[] ReadFavorites(CustomBrushLibrary store)
+        {
+            var path = FavoritesPath(store);
+            return File.Exists(path) ? ValidateFavorites(Read<BrushFavorite[]>(path, MaximumSettingsBytes)) : [];
+        }
+
+        internal static void SaveFavorites(CustomBrushLibrary store, BrushFavorite[] favorites)
+        {
+            var valid = ValidateFavorites(favorites);
+            Directory.CreateDirectory(store.Folder);
+            Write(FavoritesPath(store), valid, MaximumSettingsBytes, overwrite: true);
+        }
+
+        private static BrushFavorite[] ValidateFavorites(BrushFavorite[] favorites)
+        {
+            if (favorites == null || favorites.Length > MaximumFavorites)
+                throw new InvalidDataException($"The brush library can hold up to {MaximumFavorites} favorites.");
+            var builtins = new HashSet<string>(Names);
+            var custom = new HashSet<string>(Names);
+            foreach (var favorite in favorites)
+            {
+                if (favorite == null || string.IsNullOrWhiteSpace(favorite.Name) ||
+                    favorite.Name.Length > CustomBrushLibrary.MaxNameLength || favorite.Name.Any(char.IsControl) ||
+                    !(favorite.Custom ? custom : builtins).Add(favorite.Name))
+                    throw new InvalidDataException("The brush library contains an invalid favorite.");
+            }
+            return favorites;
         }
 
         internal static string ValidateGroup(string group)

@@ -41,6 +41,9 @@ original arrangement.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
+- Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
+  Apply it from the same submenu, or choose **Manage Layouts** to rename or
+  delete it. **Restore Defaults** returns to the original arrangement.
 - **View → Navigator / Second View** follows the active document. That view can
   zoom, pan, rotate, or mirror while the editing canvas stays unchanged.
 - **View → Repeat Pattern Preview** repeats the current canvas without editing

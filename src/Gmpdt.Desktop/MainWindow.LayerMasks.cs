@@ -251,7 +251,7 @@ namespace PaintClone
         {
             if (region.IsEmpty) return;
             doc.InvalidateComposite(region);
-            view.Refresh();
+            view.RefreshFromDocument();
         }
 
         private void EndMaskStroke(bool commit)
