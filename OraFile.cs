@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -33,6 +34,8 @@ namespace PaintClone
         private static void WriteArchive(Document d, string path, bool includeTimelapse, bool includeMergedImage,
             string markerName, byte[] marker, bool[] changedLayers)
         {
+            // Never overwrite a project with a stack the editor would refuse to reopen.
+            ValidateExportLayers(d, ImportLimits.Default);
             if (File.Exists(path)) File.Delete(path);
             using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
             {
@@ -138,14 +141,195 @@ namespace PaintClone
             return true;
         }
 
-        static Bitmap ReadLayerPixels(ZipArchive z, string src, int w, int h, int x, int y)
+        // The editable raster model expands even cropped layer PNGs to full canvas size.
+        // Use the same 48M expanded / 96M source-pixel envelope as layered PSD, but
+        // permit translated and differently sized sources. Count each use, not unique ZIP names.
+        internal sealed record ImportLimits
         {
-            var entry = string.IsNullOrEmpty(src) ? null : z.GetEntry(src);
-            if (entry == null) throw new InvalidDataException("Missing OpenRaster layer image.");
-            using var stream = entry.Open();
-            using var bytes = new MemoryStream();
-            stream.CopyTo(bytes); bytes.Position = 0;
-            using var image = Image.FromStream(bytes);
+            internal static readonly ImportLimits Default = new();
+            internal int MaxSide { get; init; } = 30_000;
+            internal int MaxLayers { get; init; } = 2_048;
+            internal int MaxEntries { get; init; } = 16_384;
+            internal long MaxExpandedPixels { get; init; } = 48_000_000;
+            internal long MaxSourcePixels { get; init; } = 96_000_000;
+            internal long MaxLayerStorageBytes { get; init; } = 256L * 1024 * 1024;
+            internal long MaxPngBytes { get; init; } = 256L * 1024 * 1024;
+            internal long MaxDecodedEntryBytes { get; init; } = 512L * 1024 * 1024;
+            internal long MaxDirectoryBytes { get; init; } = 16L * 1024 * 1024;
+            internal long MaxFileBytes { get; init; } = 768L * 1024 * 1024;
+        }
+
+        private sealed record PngInput(ZipArchiveEntry Entry, int Width, int Height);
+        private sealed record LayerInput(XElement Element, PngInput Pixels, ZipArchiveEntry Mask, PngInput Original);
+        private static void Charge(ref long remaining, long amount, string name)
+        {
+            if (amount < 0 || amount > remaining)
+                throw new InvalidDataException("OpenRaster exceeds the supported " + name + " limit.");
+            remaining -= amount;
+        }
+
+        // ZipArchive builds its central index on first access to Entries/GetEntry. Check
+        // the on-disk directory envelope first so the count check is not an after-the-fact
+        // allocation limit. Ordinary commented ZIP and single-disk ZIP64 are supported.
+        private static void CheckDirectoryLimits(Stream file, ImportLimits limits)
+        {
+            const int footerSize = 22;
+            if (file.Length < footerSize) throw new InvalidDataException("OpenRaster archive is incomplete.");
+            long tailStart = Math.Max(0, file.Length - (ushort.MaxValue + footerSize));
+            byte[] tail = new byte[(int)(file.Length - tailStart)];
+            file.Position = tailStart;
+            file.ReadExactly(tail);
+            int index = tail.Length - footerSize;
+            while (index >= 0)
+            {
+                if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(index)) == 0x06054b50 &&
+                    BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(index + 20)) == tail.Length - index - footerSize)
+                    break;
+                index--;
+            }
+            if (index < 0) throw new InvalidDataException("OpenRaster archive has no valid ZIP directory.");
+            var footer = tail.AsSpan(index);
+            if (BinaryPrimitives.ReadUInt16LittleEndian(footer[4..]) != 0 ||
+                BinaryPrimitives.ReadUInt16LittleEndian(footer[6..]) != 0)
+                throw new InvalidDataException("Multi-disk OpenRaster archives are not supported.");
+            ulong count = BinaryPrimitives.ReadUInt16LittleEndian(footer[10..]);
+            ulong size = BinaryPrimitives.ReadUInt32LittleEndian(footer[12..]);
+            ulong start = BinaryPrimitives.ReadUInt32LittleEndian(footer[16..]);
+            ulong end = (ulong)(tailStart + index);
+            if (count == ushort.MaxValue || size == uint.MaxValue || start == uint.MaxValue)
+            {
+                if (end < 20) throw new InvalidDataException("Missing OpenRaster ZIP64 directory locator.");
+                file.Position = (long)end - 20;
+                Span<byte> locator = stackalloc byte[20]; file.ReadExactly(locator);
+                if (BinaryPrimitives.ReadUInt32LittleEndian(locator) != 0x07064b50 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(locator[4..]) != 0 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(locator[16..]) != 1)
+                    throw new InvalidDataException("Invalid OpenRaster ZIP64 directory locator.");
+                ulong record = BinaryPrimitives.ReadUInt64LittleEndian(locator[8..]);
+                if (record > end - 20 || end - 20 - record < 56)
+                    throw new InvalidDataException("Invalid OpenRaster ZIP64 directory location.");
+                file.Position = (long)record;
+                Span<byte> header = stackalloc byte[56]; file.ReadExactly(header);
+                if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x06064b50 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(header[16..]) != 0 ||
+                    BinaryPrimitives.ReadUInt32LittleEndian(header[20..]) != 0)
+                    throw new InvalidDataException("Invalid OpenRaster ZIP64 directory.");
+                count = BinaryPrimitives.ReadUInt64LittleEndian(header[32..]);
+                size = BinaryPrimitives.ReadUInt64LittleEndian(header[40..]);
+                start = BinaryPrimitives.ReadUInt64LittleEndian(header[48..]);
+                end = record;
+            }
+            if (count > (ulong)limits.MaxEntries) throw new InvalidDataException("OpenRaster contains too many archive entries.");
+            // Check the actual available span too: do not trust the declared directory length alone.
+            if (start > end || size > end - start || end - start > (ulong)limits.MaxDirectoryBytes)
+                throw new InvalidDataException("OpenRaster central directory is too large or has invalid bounds.");
+            file.Position = 0;
+        }
+
+        private static long LayerStorageBudget(int w, int h, int count, ImportLimits limits)
+        {
+            long area = (long)w * h;
+            if (w <= 0 || h <= 0 || w > limits.MaxSide || h > limits.MaxSide ||
+                count > limits.MaxLayers || area > limits.MaxExpandedPixels / Math.Max(1, count))
+                throw new InvalidDataException("OpenRaster canvas or expanded layer stack exceeds the supported limits.");
+            long remaining = limits.MaxLayerStorageBytes;
+            Charge(ref remaining, checked(area * 4 * Math.Max(1, count)), "layer storage");
+            return remaining;
+        }
+
+        internal static void ValidateExportLayers(Document doc, ImportLimits limits)
+        {
+            long remaining = LayerStorageBudget(doc.W, doc.H, doc.Layers.Count, limits);
+            foreach (var layer in doc.Layers)
+            {
+                if (layer.RasterMask?.LongLength == (long)doc.W * doc.H)
+                    Charge(ref remaining, layer.RasterMask.LongLength, "layer storage");
+                if (layer.Ink?.Fits(layer.Bmp) == true)
+                    Charge(ref remaining, layer.Ink.ByteCount, "layer storage");
+            }
+        }
+
+        private static LayerInput[] PlanLayers(ZipArchive z, XElement root, int w, int h, ImportLimits limits)
+        {
+            var elements = root.Descendants("layer").Take(limits.MaxLayers + 1).ToArray();
+            long stored = LayerStorageBudget(w, h, elements.Length, limits);
+            long area = (long)w * h, sourcePixels = limits.MaxSourcePixels, inputBytes = limits.MaxDecodedEntryBytes;
+            var layers = new LayerInput[elements.Length];
+            ZipArchiveEntry Entry(string name) => string.IsNullOrEmpty(name) ? null : z.GetEntry(name);
+
+            PngInput Inspect(ZipArchiveEntry entry, bool optional)
+            {
+                if (entry == null)
+                {
+                    if (optional) return null;
+                    throw new InvalidDataException("Missing OpenRaster layer image.");
+                }
+                if (entry.Length > limits.MaxPngBytes)
+                    throw new InvalidDataException("OpenRaster layer PNG exceeds the supported input size.");
+                Charge(ref inputBytes, entry.Length, "combined entry bytes");
+                Span<byte> header = stackalloc byte[33];
+                try
+                {
+                    using var input = entry.Open();
+                    if (entry.Length < header.Length) throw new InvalidDataException("Truncated OpenRaster PNG header.");
+                    input.ReadExactly(header);
+                    if (!header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+                        BinaryPrimitives.ReadUInt32BigEndian(header[8..]) != 13 || !header.Slice(12, 4).SequenceEqual("IHDR"u8))
+                        throw new InvalidDataException("OpenRaster layers must be PNG images.");
+                }
+                catch (Exception ex) when (optional && (ex is IOException or InvalidDataException)) { return null; }
+                int width = BinaryPrimitives.ReadInt32BigEndian(header[16..]);
+                int height = BinaryPrimitives.ReadInt32BigEndian(header[20..]);
+                if (width <= 0 || height <= 0 || width > limits.MaxSide || height > limits.MaxSide ||
+                    (long)width * height > limits.MaxExpandedPixels)
+                    throw new InvalidDataException("OpenRaster source PNG dimensions exceed the supported limits.");
+                Charge(ref sourcePixels, (long)width * height, "combined source pixels");
+                return new PngInput(entry, width, height);
+            }
+
+            for (int i = 0; i < elements.Length; i++)
+            {
+                var element = elements[i];
+                var pixels = Inspect(Entry((string)element.Attribute("src")), false);
+                var mask = Entry((string)element.Attribute(EditorNamespace + "mask"));
+                PngInput original = null;
+                if (mask?.Length == area)
+                {
+                    bool enabled = (string)element.Attribute(EditorNamespace + "mask-disabled") != "true";
+                    if (enabled) original = Inspect(Entry((string)element.Attribute(EditorNamespace + "unmasked-src")), true);
+                    if (enabled && original == null) mask = null; // Flattened pixels remain usable.
+                    else
+                    {
+                        Charge(ref stored, area, "layer storage");
+                        Charge(ref inputBytes, area, "combined entry bytes");
+                    }
+                }
+                else mask = null;
+                var ink = Entry((string)element.Attribute(EditorNamespace + "ink"));
+                if (ink != null && ink.Length >= 21 && ink.Length <= area + 20)
+                {
+                    Charge(ref stored, ink.Length - 20, "layer storage");
+                    Charge(ref inputBytes, ink.Length, "combined entry bytes");
+                }
+                layers[i] = new LayerInput(element, pixels, mask, original);
+            }
+            return layers;
+        }
+
+        static Bitmap ReadLayerPixels(PngInput png, int w, int h, int x, int y, Func<Stream, Image> decode)
+        {
+            // Entry length, source geometry and aggregate budgets were admitted before the
+            // first bitmap allocation. Never let an entry inflate into a growing MemoryStream.
+            var encoded = new byte[checked((int)png.Entry.Length)];
+            using (var input = png.Entry.Open())
+            {
+                input.ReadExactly(encoded);
+                if (input.ReadByte() != -1) throw new InvalidDataException("OpenRaster layer exceeds its declared size.");
+            }
+            using var bytes = new MemoryStream(encoded, false);
+            using var image = decode(bytes);
+            if (image.Width != png.Width || image.Height != png.Height)
+                throw new InvalidDataException("OpenRaster layer dimensions do not match its PNG header.");
             var bitmap = Px.Make(w, h);
             try
             {
@@ -157,15 +341,12 @@ namespace PaintClone
             catch { bitmap.Dispose(); throw; }
         }
 
-        static void TryRestoreMask(ZipArchive z, XElement element, Layer layer, int w, int h, int x, int y)
+        static void TryRestoreMask(LayerInput source, Layer layer, int w, int h, int x, int y, Func<Stream, Image> decode)
         {
-            var path = (string)element.Attribute(EditorNamespace + "mask");
-            if (string.IsNullOrEmpty(path)) return;
-            var entry = z.GetEntry(path);
+            var entry = source.Mask;
+            if (entry == null) return;
             long count = (long)w * h;
-            if (entry == null || entry.Length != count || count <= 0 || count > Array.MaxLength) return;
-            bool enabled = (string)element.Attribute(EditorNamespace + "mask-disabled") != "true";
-            var original = (string)element.Attribute(EditorNamespace + "unmasked-src");
+            bool enabled = source.Original != null;
             try
             {
                 var mask = new byte[(int)count];
@@ -176,7 +357,7 @@ namespace PaintClone
                 }
                 if (enabled)
                 {
-                    var pixels = ReadLayerPixels(z, original, w, h, x, y);
+                    var pixels = ReadLayerPixels(source.Original, w, h, x, y, decode);
                     layer.Bmp.Dispose();
                     layer.Bmp = pixels;
                 }
@@ -260,10 +441,16 @@ namespace PaintClone
             }
         }
 
-        public static Document Load(string path)
+        public static Document Load(string path) => Load(path, ImportLimits.Default, source => Image.FromStream(source));
+
+        internal static Document Load(string path, ImportLimits limits, Func<Stream, Image> decode)
         {
-            using (var z = ZipFile.OpenRead(path))
+            using var file = File.OpenRead(path);
+            if (file.Length > limits.MaxFileBytes) throw new InvalidDataException("OpenRaster file exceeds the supported size.");
+            CheckDirectoryLimits(file, limits);
+            using (var z = new ZipArchive(file, ZipArchiveMode.Read))
             {
+                if (z.Entries.Count > limits.MaxEntries) throw new InvalidDataException("OpenRaster contains too many archive entries.");
                 var stack = z.GetEntry("stack.xml") ?? throw new InvalidDataException("Missing OpenRaster stack metadata.");
                 // Leave room for multibyte text; the parser also enforces the decoded-character budget.
                 if (stack.Length > 4 * MaxStackCharacters)
@@ -275,17 +462,19 @@ namespace PaintClone
                     w <= 0 || h <= 0 || (long)w * h > int.MaxValue / 4)
                     throw new InvalidDataException("OpenRaster canvas dimensions are missing or unsupported.");
 
+                var planned = PlanLayers(z, root, w, h, limits);
                 var d = new Document(w, h);
                 try
                 {
                     d.PrintProfile = LoadPrintProfile(z, root);
-                    foreach (var el in root.Descendants("layer").Reverse())
+                    foreach (var input in planned.Reverse())
                     {
+                        var el = input.Element;
                         int x = (int?)el.Attribute("x") ?? 0, y = (int?)el.Attribute("y") ?? 0;
-                        var bmp = ReadLayerPixels(z, (string)el.Attribute("src"), w, h, x, y);
+                        var bmp = ReadLayerPixels(input.Pixels, w, h, x, y, decode);
                         var l = new Layer(bmp, (string)el.Attribute("name") ?? "Layer");
                         d.Layers.Add(l);
-                        TryRestoreMask(z, el, l, w, h, x, y);
+                        TryRestoreMask(input, l, w, h, x, y, decode);
                         l.Visible = ((string)el.Attribute("visibility") ?? "visible") != "hidden";
                         float op; if (float.TryParse((string)el.Attribute("opacity"), NumberStyles.Float, CultureInfo.InvariantCulture, out op)) l.Opacity = op;
                         int bi = Array.IndexOf(Ops, (string)el.Attribute("composite-op")); if (bi > 0) l.Blend = (BlendMode)bi;
