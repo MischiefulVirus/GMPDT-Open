@@ -52,6 +52,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
     private HighDepthProject? project;
     // The saved revision marker never owns image data after it leaves history.
     private HighDepthProject.RevisionStamp? savedRevision;
+    private PrecisionSaveTarget? saveTarget;
     private object documentGeneration = new();
     private const int MaxHistorySteps = 32;
     private const long MaxHistoryPixelBytes = 256L * 1024 * 1024;
@@ -321,6 +322,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         bitmap = null;
         project = null;
         savedRevision = null;
+        saveTarget = null;
         undoHistory.Clear();
         redoHistory.Clear();
         StateChanged = null;
@@ -331,7 +333,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         SetProject(new HighDepthProject(source, LayerName(name)), name);
     }
 
-    internal void SetProject(HighDepthProject source, string name)
+    internal void SetProject(HighDepthProject source, string name, PrecisionSaveTarget? target = null)
     {
         AbandonPrecisionWandSearch();
         ResetPrecisionSelection();
@@ -340,6 +342,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         documentGeneration = new(); // Replacement invalidates old completions, even with the same project object.
         project = source;
         savedRevision = source.Revision;
+        saveTarget = target;
         ResetPrecisionViewport();
         activeLayer = source.Count - 1;
         undoHistory.Clear();
@@ -626,6 +629,13 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         return HighDepthProject.Read(projectInput);
     }
 
+    internal static (HighDepthProject Project, PrecisionSaveTarget? Target) OpenProjectPath(string path)
+    {
+        if (path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
+            return PrecisionSaveTarget.Open(path);
+        return (ReadProjectPath(path), null);
+    }
+
     internal async Task CreateCanvasAsync()
     {
         if (busy || HasActiveStroke || HasPrecisionSelectionGesture || !await CanReplaceProject() || closed) return;
@@ -658,9 +668,9 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
             if (files.Count == 0 || closed) return;
             using var file = files[0];
             string path = file.TryGetLocalPath() ?? throw new IOException("Choose an image or project saved on this computer.");
-            var loaded = await Task.Run(() => ReadProjectPath(path));
+            var (loaded, target) = await Task.Run(() => OpenProjectPath(path));
             if (closed) return;
-            SetProject(loaded, Path.GetFileName(path));
+            SetProject(loaded, Path.GetFileName(path), target);
             status.Text = "Opened without converting the stored samples.";
         }
         catch (Exception error) when (IsFileError(error)) { if (!closed) status.Text = error.Message; }
@@ -713,8 +723,15 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
 
     private bool IsCurrentDocument(object generation) => !closed && ReferenceEquals(documentGeneration, generation);
 
-    internal Task<bool> SaveProjectAsync() => SaveProjectAsync(PickProjectPathAsync,
-        static (revision, path) => Task.Run(() => revision.SaveNewFile(path)));
+    internal Task<bool> SaveProjectAsync(bool saveAs = false) => SaveProjectAsync(saveAs, PickProjectPathAsync);
+
+    internal Task<bool> SaveProjectAsync(bool saveAs, Func<Task<string?>> choosePath) =>
+        SaveProjectAsync(saveAs, choosePath,
+            static (revision, path, previous) => Task.Run<PrecisionSaveTarget?>(() => PrecisionSaveTarget.Save(revision, path, previous)));
+
+    // Keep the savepoint tests able to delay or reject the writer.
+    internal Task<bool> SaveProjectAsync(Func<Task<string?>> choosePath, Func<HighDepthProject, string, Task> write) =>
+        SaveProjectAsync(true, choosePath, async (revision, path, _) => { await write(revision, path); return null; });
 
     private async Task<string?> PickProjectPathAsync()
     {
@@ -726,21 +743,24 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         return file == null ? null : file.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
     }
 
-    internal async Task<bool> SaveProjectAsync(Func<Task<string?>> choosePath, Func<HighDepthProject, string, Task> write)
+    private async Task<bool> SaveProjectAsync(bool saveAs, Func<Task<string?>> choosePath,
+        Func<HighDepthProject, string, PrecisionSaveTarget?, Task<PrecisionSaveTarget?>> write)
     {
         if (closed || busy || HasActiveStroke || HasPrecisionSelectionGesture || project is not { } current) return false;
         var generation = documentGeneration;
         SetBusy(true);
         try
         {
-            string? path = await choosePath();
+            var previous = saveAs ? null : saveTarget;
+            string? path = previous?.Path ?? await choosePath();
             if (path == null || !IsCurrentDocument(generation)) return false;
             if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".gmp16";
             if (!path.EndsWith(".gmp16", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Choose a file ending in .gmp16.");
-            if (File.Exists(path)) throw new IOException("That file exists. Choose a new name.");
-            await write(current, path);
+            if (previous == null && File.Exists(path)) throw new IOException("That file exists. Choose a new name.");
+            var written = await write(current, path, previous);
             if (!IsCurrentDocument(generation)) return false;
+            saveTarget = written;
             savedRevision = current.Revision;
             inputName = Path.GetFileName(path);
             status.Text = HasUnsavedChanges ? "Saved " + inputName + ". Newer edits are still unsaved."

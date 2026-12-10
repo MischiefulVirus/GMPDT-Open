@@ -83,6 +83,20 @@ public sealed class PrecisionFileRoutingTests
             Assert.False(await main.TryOpenPrecisionPathAsync(Path.Combine(dir, "ordinary.jpg")));
             Assert.Same(projectPane, host.Content);
 
+            // Exercise the main editor's Save route, not just the pane helper.
+            redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            projectPane.StateChanged += (_, _) =>
+            {
+                if (!projectPane.IsBusy && !projectPane.HasUnsavedChanges) saved.TrySetResult();
+            };
+            var save = main.FindControl<StackPanel>("ActionStrip")!.Children.OfType<Button>()
+                .Single(button => Equals(button.Tag, "Save"));
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(projectPane.CurrentProject![0].Image.Pixel(1, 2),
+                HighDepthPngPane.ReadProjectPath(layered)[0].Image.Pixel(1, 2));
+
             main.ExecuteAutomation("select_tab", JsonSerializer.SerializeToElement(new { index = 0 }));
             Assert.Same(ordinary, main.FindControl<DocumentView>("View")!.Document);
             Assert.Null(host.Content);

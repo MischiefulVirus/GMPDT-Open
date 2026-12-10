@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#nullable enable
 using System;
 using System.IO;
 
@@ -7,13 +8,15 @@ namespace PaintClone
     /// <summary>Encodes ordinary document files away from their final name and commits only complete output.</summary>
     internal static class AtomicDocumentWrite
     {
-        internal static void Write(string path, Action<string> encode, bool overwrite = true)
+        internal static void Write(string path, Action<string> encode, bool overwrite = true, Action? verifyReplacement = null)
         {
             string destination = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(destination)
                 ?? throw new IOException("Choose a file, not a filesystem root.");
             var existing = new FileInfo(destination);
             bool replace = existing.Exists;
+            if (verifyReplacement != null && (!replace || !overwrite))
+                throw new IOException("The saved file is no longer available for replacement. Use Save As to keep your edits.");
             // A create-only caller must never acquire replacement permission from current disk state.
             if (replace && !overwrite)
                 throw new IOException("Destination already exists. Choose a new file or allow replacement.");
@@ -47,6 +50,9 @@ namespace PaintClone
                     if (output.Length == 0) throw new IOException("The encoder produced an empty file.");
                     output.Flush(flushToDisk: true);
                 }
+
+                // Check the previously opened content after encoding and immediately before commit.
+                verifyReplacement?.Invoke();
 
                 // ReplaceFile preserves the destination's access rules on Windows. On Unix, keep the file mode.
                 if (replace && OperatingSystem.IsWindows())

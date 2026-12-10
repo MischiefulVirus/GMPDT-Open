@@ -51,9 +51,9 @@ public sealed partial class MainWindow
         if (!precision) return false;
         if (windowClosed) return true;
 
-        var project = await Task.Run(() => HighDepthPngWindow.ReadProjectPath(path));
+        var (project, target) = await Task.Run(() => HighDepthPngPane.OpenProjectPath(path));
         if (windowClosed) return true;
-        OpenPrecisionTab(project, Path.GetFileName(path));
+        OpenPrecisionTab(project, Path.GetFileName(path), target);
         return true;
     }
 

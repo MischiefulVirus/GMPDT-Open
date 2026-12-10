@@ -59,8 +59,8 @@ public sealed partial class MainWindow
         return tab.Pane;
     }
 
-    internal void OpenPrecisionTab(HighDepthProject project, string name) =>
-        CreatePrecisionTab()?.SetProject(project, name);
+    internal void OpenPrecisionTab(HighDepthProject project, string name, PrecisionSaveTarget? target = null) =>
+        CreatePrecisionTab()?.SetProject(project, name, target);
 
     private void MountPrecisionWorkspace()
     {

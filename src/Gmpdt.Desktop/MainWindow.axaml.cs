@@ -1645,7 +1645,7 @@ namespace PaintClone
         {
             if (ActivePrecisionPane is not { } precision) return SaveDocumentAsync(doc, saveAs);
             precision.FinishActiveStroke();
-            return precision.SaveProjectAsync();
+            return precision.SaveProjectAsync(saveAs);
         }
 
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)

@@ -201,9 +201,12 @@ file. Presets do not modify any document pixels or store external paths.
 
 A precision tab uses the main workspace and its File Save, Export, and Edit
 Undo/Redo commands. Its own drawing tools are available in the tab; ordinary
-raster commands are disabled while it is active. Save and Save As write a new
-layered .gmp16 project; Export writes a 16-bit PNG copy without marking the
-layered project saved.
+raster commands are disabled while it is active. **Save** (Ctrl+S) updates
+the native `.gmp16` file you opened or last saved. New documents and PNG/PSD
+imports ask for a new `.gmp16` file and never overwrite the source. **Save As**
+always asks for a new filename. If the saved project moved or its contents
+changed on disk, use **Save As** to keep your edits without overwriting it.
+**Export** writes a 16-bit PNG copy without marking the layered project saved.
 
 This is **not full 16-bit support for the ordinary raster toolset**. The precision workspace
 stores samples in immutable 64×64 tiles. Its 8-bit, non-color-managed preview is

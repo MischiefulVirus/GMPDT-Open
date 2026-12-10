@@ -23,7 +23,7 @@ internal sealed partial class HighDepthProject
     private const int MaxLayers = 12;
     private const int MaxTotalPixels = 16_777_216;
     private const int MaxEncodedImageBytes = 96 * 1024 * 1024;
-    private const long MaxZipBytes = 160L * 1024 * 1024;
+    internal const long MaxZipBytes = 160L * 1024 * 1024;
     private const string ManifestName = "gmpdt-precision.json";
     private readonly Layer[] layers;
 

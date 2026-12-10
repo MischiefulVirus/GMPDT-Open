@@ -16,6 +16,88 @@ namespace Gmpdt.UiTests;
 public sealed class PrecisionSavepointTests
 {
     [AvaloniaFact]
+    public async Task NativeSaveReusesOpenedFileAndSaveAsAdoptsTheNewName()
+    {
+        using var ui = new Fixture();
+        string original = ui.PathFor("original.GMP16");
+        ui.Pane.CurrentProject!.SaveNewFile(original);
+        var (project, target) = HighDepthPngPane.OpenProjectPath(original);
+        Assert.NotNull(target);
+        ui.Pane.SetProject(project, "original.GMP16", target);
+
+        ui.Paint(0x1235);
+        Assert.True(await ui.Pane.SaveProjectAsync(false, NoPicker));
+        Assert.Equal((ushort)0x1235, HighDepthPngPane.ReadProjectPath(original)[0].Image.Pixel(1, 1).R);
+
+        string copy = ui.PathFor("copy.gmp16");
+        ui.Paint(0x2346);
+        Assert.False(await ui.Pane.SaveProjectAsync(true, () => Task.FromResult<string?>(original)));
+        Assert.True(ui.Pane.HasUnsavedChanges);
+        Assert.True(await ui.Pane.SaveProjectAsync(true, () => Task.FromResult<string?>(copy)));
+        ui.Paint(0x3457);
+        Assert.True(await ui.Pane.SaveProjectAsync(false, NoPicker));
+        Assert.False(ui.Pane.HasUnsavedChanges);
+        Assert.Equal((ushort)0x1235, HighDepthPngPane.ReadProjectPath(original)[0].Image.Pixel(1, 1).R);
+        Assert.Equal((ushort)0x3457, HighDepthPngPane.ReadProjectPath(copy)[0].Image.Pixel(1, 1).R);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangedOrMissingNativeTargetIsNeverReplacedOrRecreated(bool missing)
+    {
+        using var ui = new Fixture();
+        string path = ui.PathFor("edited.gmp16");
+        ui.Pane.CurrentProject!.SaveNewFile(path);
+        var (project, target) = HighDepthPngPane.OpenProjectPath(path);
+        ui.Pane.SetProject(project, "edited.gmp16", target);
+        ui.Paint(0x4546);
+
+        DateTime time = File.GetLastWriteTimeUtc(path);
+        byte[] thirdPartyBytes = File.ReadAllBytes(path);
+        thirdPartyBytes[thirdPartyBytes.Length / 2] ^= 1;
+        if (missing) File.Delete(path);
+        else
+        {
+            File.WriteAllBytes(path, thirdPartyBytes);
+            File.SetLastWriteTimeUtc(path, time); // Content, not size or modification time, controls overwrite.
+        }
+
+        Assert.False(await ui.Pane.SaveProjectAsync(false, NoPicker));
+        Assert.True(ui.Pane.HasUnsavedChanges);
+        if (missing) Assert.False(File.Exists(path));
+        else Assert.Equal(thirdPartyBytes, File.ReadAllBytes(path));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!, ".gmpdt-save-*"));
+
+        string rescue = ui.PathFor("recovered.gmp16");
+        Assert.True(await ui.Pane.SaveProjectAsync(true, () => Task.FromResult<string?>(rescue)));
+        Assert.Equal((ushort)0x4546, HighDepthPngPane.ReadProjectPath(rescue)[0].Image.Pixel(1, 1).R);
+    }
+
+    [AvaloniaFact]
+    public async Task PngImportNeverBecomesAnOverwriteTarget()
+    {
+        using var ui = new Fixture();
+        string path = ui.PathFor("input.png");
+        ui.Pane.CurrentProject![0].Image.SaveNewFile(path);
+        var bytes = File.ReadAllBytes(path);
+        var (project, target) = HighDepthPngPane.OpenProjectPath(path);
+        Assert.Null(target);
+        ui.Pane.SetProject(project, "input.png", target);
+        ui.Paint(0x4547);
+
+        Assert.False(await ui.Pane.SaveProjectAsync(false, () => Task.FromResult<string?>(path)));
+        Assert.True(ui.Pane.HasUnsavedChanges);
+        string native = ui.PathFor("input.gmp16");
+        Assert.True(await ui.Pane.SaveProjectAsync(false, () => Task.FromResult<string?>(native)));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal((ushort)0x4547, HighDepthPngPane.ReadProjectPath(native)[0].Image.Pixel(1, 1).R);
+    }
+
+    private static Task<string?> NoPicker() =>
+        throw new InvalidOperationException("An opened native project should not prompt for a path.");
+
+    [AvaloniaFact]
     public async Task UndoRedoFindsTheWrittenRevisionButRepaintingIdenticalPixelsDoesNot()
     {
         using var ui = new Fixture();

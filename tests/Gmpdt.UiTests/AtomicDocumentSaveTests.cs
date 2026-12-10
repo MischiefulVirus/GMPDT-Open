@@ -88,6 +88,25 @@ public sealed class AtomicDocumentSaveTests
         Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(scratch.Path)));
     }
 
+    [Fact]
+    public void ReplacementGuardRunsAfterEncodingAndLeavesAnExternalEditUntouched()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.At("existing.gmp16");
+        File.WriteAllText(path, "original");
+        Assert.Throws<IOException>(() => AtomicDocumentWrite.Write(path, temporary =>
+        {
+            File.WriteAllText(temporary, "staged edit");
+            File.WriteAllText(path, "external edit");
+        }, verifyReplacement: () =>
+        {
+            Assert.Equal("external edit", File.ReadAllText(path));
+            throw new IOException("Conflict");
+        }));
+        Assert.Equal("external edit", File.ReadAllText(path));
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(scratch.Path)));
+    }
+
     private sealed class Scratch : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("gmpdt-save-tests-");
