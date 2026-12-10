@@ -734,7 +734,7 @@ public class UiTests
         for (int index = 0; index < 3; index++) window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
         Assert.Equal("RoundedRectangle", State(window).GetProperty("activeTool").GetString());
         var preset = window.FindControl<ComboBox>("ShapePreset");
-        Assert.Equal("Rounded Rectangle", ((ComboBoxItem)preset.SelectedItem).Content);
+        Assert.Equal("Rounded Rectangle", Assert.IsType<string>(preset.SelectedItem));
         ClickButton(window, "#F70808");
         ClickButton(window, "Swap");
         ClickButton(window, "#000000");

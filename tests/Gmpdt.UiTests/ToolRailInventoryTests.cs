@@ -34,7 +34,7 @@ public sealed class ToolRailInventoryTests
             Assert.All(items, item => Assert.NotNull(Assert.IsType<Image>(item.Content).Source));
 
             var presets = window.FindControl<ComboBox>("ShapePreset")!;
-            Assert.Equal(OriginalShapeGeometry.Names, presets.Items.OfType<ComboBoxItem>().Select(item => (string)item.Content));
+            Assert.Equal(OriginalShapeGeometry.Names, presets.Items.Select(item => Assert.IsType<string>(item)));
             rail.SelectedItem = items.Single(item => AutomationProperties.GetName(item) == "Freeform Shape");
             window.KeyPressQwerty(PhysicalKey.O, RawInputModifiers.None);
             Assert.Equal("Triangle", window.FindControl<TextBlock>("CurrentTool")!.Text);
