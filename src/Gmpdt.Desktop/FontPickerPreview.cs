@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using SkiaSharp;
 using SD = System.Drawing;
 
@@ -15,7 +17,8 @@ namespace PaintClone
     {
         // The Windows picker puts this sample next to its plain font label.
         private const string Sample = "Aa Bb 123";
-        private static readonly ConcurrentDictionary<string, Geometry> Outlines = new(StringComparer.OrdinalIgnoreCase);
+        // Geometries belong to the dispatcher that created them, not to the process.
+        private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, Geometry>> Outlines = new();
 
         static FontPickerPreview() => AffectsRender<FontPickerPreview>(TextElement.ForegroundProperty);
 
@@ -26,7 +29,12 @@ namespace PaintClone
             VerticalAlignment = VerticalAlignment.Stretch;
             // The virtualized presenter can clear its data during recycling.
             if (!string.IsNullOrWhiteSpace(family))
-                Outline = Outlines.GetOrAdd(family, BuildOutline);
+            {
+                var cache = Outlines.GetValue(Dispatcher, static _ => new(StringComparer.OrdinalIgnoreCase));
+                if (!cache.TryGetValue(family, out var outline))
+                    cache.Add(family, outline = BuildOutline(family));
+                Outline = outline;
+            }
         }
 
         internal Geometry Outline { get; }
