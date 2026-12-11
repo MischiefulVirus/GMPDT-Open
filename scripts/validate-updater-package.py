@@ -4,11 +4,17 @@
 
 Mirrors, independently of the C# implementation:
 - UpdateFeed discovery (tag form is checked by --tag when given), and
-- UpdateStaging.ValidatePayload: required editor/bridge/updater files,
-  exact 3-line BUILD-INFO.txt, and PACKAGE-FILES.txt inventory equality;
-plus archive safety basics (entry count/names) and optional SHA256SUMS
-verification. Exits nonzero with a clear message on any failure, so CI
-can gate publication on it. This script never publishes anything.
+- UpdateStaging.ValidatePayload + PackageContentSeal bounds: required
+  editor/bridge/updater files, exact 3-line BUILD-INFO.txt (<=512 bytes;
+  trailing newline optional, matching File.ReadAllLines), and
+  PACKAGE-FILES.txt inventory equality (<=512 KiB), per-component path
+  safety, symlink/link rejection, and per-file/total size caps;
+plus optional SHA256SUMS verification. It deliberately does NOT check
+GitHub-side discovery state (latest-release selection, tag-to-commit
+resolution, descendant comparison) — scripts/publish-github-release.py
+enforces the tag/commit binding before uploading. Exits nonzero with a
+clear message on any failure, so CI can gate publication on it.
+This script never publishes anything.
 """
 import argparse
 import hashlib
@@ -30,36 +36,78 @@ def fail(message):
     raise SystemExit(f"validate-updater-package: {message}")
 
 
+MAX_FILE_BYTES = 192 * 1024 * 1024   # PackageContentSeal.MaxFileBytes
+MAX_TOTAL_BYTES = 768 * 1024 * 1024  # PackageContentSeal.MaxTotalBytes
+MAX_FILES = 4096                     # PackageContentSeal.MaxFiles
+_PAX_KEYS = {"path", "mtime", "atime", "ctime", "uid", "gid", "uname", "gname"}
+
+
+def _component_ok(part):
+    # Mirror UpdateStaging.IsSafeComponent.
+    if not (1 <= len(part) <= 200) or part[0] == " " or part[-1] in (".", " "):
+        return False
+    if part in (".", ".."):
+        return False
+    if not all(c.isascii() and (c.isalnum() or c in "-_. ()[]+@") for c in part):
+        return False
+    stem = part.split(".", 1)[0].rstrip(" ").upper()
+    if stem in ("CON", "PRN", "AUX", "NUL"):
+        return False
+    return not (len(stem) == 4 and stem[:3] in ("COM", "LPT") and stem[3] in "123456789")
+
+
 def read_payload(archive):
     """Return {relative_path: bytes} for payload files under GMPDT/."""
     files = {}
+    total = 0
+
+    def add(rel, size, data):
+        nonlocal total
+        if size > MAX_FILE_BYTES or total + size > MAX_TOTAL_BYTES:
+            fail(f"archive entry exceeds updater size limits: {rel}")
+        total += size
+        files[rel] = data
+
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive) as z:
-            names = z.namelist()
-            if len(names) > 4096:
+            infos = z.infolist()
+            if len(infos) > MAX_FILES:
                 fail("archive entry count exceeds updater limits")
-            for name in names:
-                if not name.startswith("GMPDT/") or name.endswith("/"):
+            for info in infos:
+                name = info.filename
+                if info.is_dir():
+                    continue
+                if ((info.external_attr >> 16) & 0xF000) == 0xA000:
+                    fail(f"archive contains a symbolic link: {name}")
+                if not name.startswith("GMPDT/"):
                     fail(f"unexpected archive entry outside GMPDT/: {name}")
                 rel = name[len("GMPDT/"):]
                 if rel in files:
                     fail(f"duplicate archive entry: {rel}")
-                files[rel] = z.read(name)
+                add(rel, info.file_size, z.read(name))
     else:
         with tarfile.open(archive) as t:
-            members = [m for m in t.getmembers() if m.isfile()]
-            if len(members) > 4096:
+            members = t.getmembers()
+            if len([m for m in members if m.isfile()]) > MAX_FILES:
                 fail("archive entry count exceeds updater limits")
             for m in members:
+                if m.pax_headers:
+                    bad_keys = set(m.pax_headers) - _PAX_KEYS
+                    if bad_keys:
+                        fail(f"archive entry {m.name} has unsupported PAX headers: {sorted(bad_keys)}")
+                if m.isdir():
+                    continue
+                if not m.isfile():
+                    fail(f"archive contains a linked or unsupported entry: {m.name}")
                 if not m.name.startswith("GMPDT/"):
                     fail(f"unexpected archive entry outside GMPDT/: {m.name}")
                 rel = m.name[len("GMPDT/"):]
                 if rel in files:
                     fail(f"duplicate archive entry: {rel}")
-                files[rel] = t.extractfile(m).read()
+                add(rel, m.size, t.extractfile(m).read())
     for rel in files:
         parts = rel.split("/")
-        if any(p in ("", ".", "..") or "\\" in p for p in parts):
+        if any(not _component_ok(p) for p in parts):
             fail(f"unsafe archive entry path: {rel}")
     return files
 
@@ -92,10 +140,15 @@ def main():
         f"Runtime: {args.rid}\n"
         "Configuration: framework-dependent unified distribution\n"
     )
+    if len(files["BUILD-INFO.txt"]) > 512:
+        fail("BUILD-INFO.txt exceeds the updater's 512-byte limit")
     actual_info = files["BUILD-INFO.txt"].decode("utf-8", errors="replace")
-    if actual_info.splitlines() != expected_info.splitlines() or not actual_info.endswith("\n"):
+    # File.ReadAllLines semantics: a trailing newline is optional.
+    if actual_info.splitlines() != expected_info.splitlines():
         fail(f"BUILD-INFO.txt must be exactly:\n{expected_info}got:\n{actual_info!r}")
 
+    if len(files["PACKAGE-FILES.txt"]) > 512 * 1024:
+        fail("PACKAGE-FILES.txt exceeds the updater's 512 KiB limit")
     inventory = files["PACKAGE-FILES.txt"].decode("utf-8", errors="strict").splitlines()
     if len(inventory) != len(set(inventory)):
         fail("PACKAGE-FILES.txt contains duplicates")

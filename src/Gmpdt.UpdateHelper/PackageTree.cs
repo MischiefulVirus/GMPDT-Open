@@ -60,7 +60,13 @@ internal static class PackageTree
             throw new InvalidDataException("Invalid package build identity.");
         EnsureUnlinkedDirectory(dir);
         string build = ReadText(Path.Combine(dir, BuildInfo), 512);
-        if (!Lines(build).SequenceEqual([$"Commit: {commit}", $"Runtime: {rid}", Configuration]))
+        var buildLines = Lines(build);
+        // Existing-install preflight (no seal) tolerates the optional
+        // "Version: " line from the first 2.0.0 manual archives so those
+        // installs can still update; staged payloads stay strict 3-line.
+        if (expectedSeal is null && buildLines.Length == 4 && buildLines[2].StartsWith("Version: ", StringComparison.Ordinal))
+            buildLines = [buildLines[0], buildLines[1], buildLines[3]];
+        if (!buildLines.SequenceEqual([$"Commit: {commit}", $"Runtime: {rid}", Configuration]))
             throw new InvalidDataException("Package build information does not match.");
 
         var files = new HashSet<string>(Paths);

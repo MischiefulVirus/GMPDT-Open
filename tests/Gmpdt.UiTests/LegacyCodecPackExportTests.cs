@@ -23,6 +23,18 @@ public sealed class LegacyCodecPackExportTests
     }
     private static readonly string[] Extensions = { "sgi", "ras", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz" };
 
+    // Worker processes release plugin file locks asynchronously on exit;
+    // retry briefly instead of failing cleanup on a teardown race.
+    private static void DeleteFolderRobust(string folder)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(folder, recursive: true); return; }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(200); }
+            catch (UnauthorizedAccessException) when (attempt < 50) { Thread.Sleep(200); }
+        }
+    }
+
     [AvaloniaFact]
     public void InstalledPackExposesEightExplicitExportChoicesAndPreservesProjectSaveTypes()
     {
@@ -30,7 +42,7 @@ public sealed class LegacyCodecPackExportTests
         var folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var codecs = new CodecPluginRegistry(folder);
+            using var codecs = new CodecPluginRegistry(folder);
             var baseline = MainWindow.ExportTypes(codecs);
             Assert.DoesNotContain(baseline, t => t.Patterns?.Contains("*.dcx") == true);
             Assert.True(TryInstallLegacy(codecs));
@@ -48,7 +60,7 @@ public sealed class LegacyCodecPackExportTests
             codecs.StartupDisabled = true;
             Assert.Equal(baseline.Length, MainWindow.ExportTypes(codecs).Length);
         }
-        finally { Directory.Delete(folder, true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [AvaloniaFact]
@@ -58,7 +70,7 @@ public sealed class LegacyCodecPackExportTests
         string temp = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var registry = new CodecPluginRegistry(Path.Combine(temp, "settings"));
+            using var registry = new CodecPluginRegistry(Path.Combine(temp, "settings"));
             Assert.True(TryInstallLegacy(registry));
             string outDir = Environment.GetEnvironmentVariable("GMPDT_CODEC_EXPORT_SMOKE_DIR") ?? Path.Combine(temp, "results");
             Directory.CreateDirectory(outDir);
@@ -102,7 +114,7 @@ public sealed class LegacyCodecPackExportTests
                 else Assert.All(rgb, px => Assert.Equal(255, (int)((uint)px >> 24)));
             }
         }
-        finally { Directory.Delete(temp, true); }
+        finally { DeleteFolderRobust(temp); }
     }
 
     [AvaloniaFact]
@@ -111,7 +123,7 @@ public sealed class LegacyCodecPackExportTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-export-").FullName;
         try
         {
-            var codecs = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            using var codecs = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             var doc = new Document(3, 2);
             using (doc)
             using (var image = Px.Make(3, 2))
@@ -130,13 +142,21 @@ public sealed class LegacyCodecPackExportTests
                 File.WriteAllBytes(other, sentinel);
                 Assert.ThrowsAny<IOException>(() => DocumentIo.Export(doc, image, other, codecs, overwrite: false));
                 Assert.Equal(sentinel, File.ReadAllBytes(other));
-                Assert.Throws<NotSupportedException>(() => DocumentIo.Save(doc, other));
+                // Save() consults the Default registry, not this test's temp
+                // registry. Either legitimate rejection proves the invariant
+                // (nothing is written): NotSupportedException when the Default
+                // registry knows .mtv as an export-only codec format, or
+                // ArgumentException from the standard saver when it does not.
+                // Any other exception type fails here rather than passing.
+                var saveError = Assert.ThrowsAny<Exception>(() => DocumentIo.Save(doc, other));
+                Assert.True(saveError is NotSupportedException or ArgumentException,
+                    $"Save must reject .mtv by a documented path, not {saveError.GetType().Name}: {saveError.Message}");
                 Assert.Equal(sentinel, File.ReadAllBytes(other));
                 Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, Path.Combine(folder, "mono.bw"), codecs));
                 codecs.StartupDisabled = true;
                 Assert.Throws<NotSupportedException>(() => DocumentIo.Export(doc, image, other, codecs));
             }
         }
-        finally { Directory.Delete(folder, true); }
+        finally { DeleteFolderRobust(folder); }
     }
 }

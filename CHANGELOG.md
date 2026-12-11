@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 \u2014 Editor polish integration
+
+- Brush pane search is now the single brush-finding workflow across all collections (name, collection, custom group, usage notes), with favorites beside it; the duplicate modal brush finder was removed.
+- Animated GIF/APNG files opened in the editor can no longer be saved over: the flattened first frame must be saved/exported to a different file, so remaining animation frames are never destroyed.
+- Selection feathering and handles, incremental canvas refresh, editable workspace layouts (including per-panel inspector visibility), and fresher recovery copies.
+- Updater now recognizes installs from the first 2.0.0 manual archives (four-line BUILD-INFO) so they can update normally; newly staged packages remain strict.
+
 ## 2.0.0 \u2014 Modular codec architecture
 
 - Optional codecs are no longer compiled into GMPDT. Legacy and Modern formats ship as installable codec packages (.gmpdtcodecs ZIPs with real implementations) built against the new Gmpdt.CodecSdk; third-party developers can add entirely new formats without rebuilding GMPDT. See docs/CODEC-SDK.md.

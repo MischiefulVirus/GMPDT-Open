@@ -99,7 +99,10 @@ namespace PaintClone
             // Lossy JPEG re-encoding is not a metadata round trip. A protected
             // original starts with Save As, just like a lossy PSD import.
             // Imported legacy images never become a Save target; exporting is a separate, explicit action.
-            document.FilePath = LegacySourceProtection.Track(document, path, codecs) || JpegSourceProtection.Track(document, path) ? null : path;
+            // Animated GIF/APNG sources are flattened to one frame here, so they
+            // likewise never become a Save target (saving over them would
+            // destroy the remaining frames).
+            document.FilePath = LegacySourceProtection.Track(document, path, codecs) || JpegSourceProtection.Track(document, path) || AnimatedSourceProtection.Track(document, path) ? null : path;
             document.Name = Path.GetFileName(path);
             document.MarkSaved();
             return document;
@@ -111,6 +114,7 @@ namespace PaintClone
         {
             LegacySourceProtection.RequireDifferentPath(document, path);
             JpegSourceProtection.RequireDifferentPath(document, path);
+            AnimatedSourceProtection.RequireDifferentPath(document, path);
             if (CodecPluginRegistry.Default.ReaderFor(path) != null)
                 throw new NotSupportedException("Use File → Export for a flattened codec-package copy. Save keeps the project in a standard format.");
             if (document.PrintProfile != null && !path.EndsWith(".ora", StringComparison.OrdinalIgnoreCase))
@@ -146,6 +150,7 @@ namespace PaintClone
         {
             LegacySourceProtection.RequireDifferentPath(document, path);
             JpegSourceProtection.RequireDifferentPath(document, path);
+            AnimatedSourceProtection.RequireDifferentPath(document, path);
             if (!includeCameraDetails) { Export(image, path, overwrite, codecs); return; }
             if (!IsJpegExport(path)) throw new ArgumentException("Camera details can only be included in a JPEG copy.");
             var details = JpegSourceProtection.CameraDetails(document) ??

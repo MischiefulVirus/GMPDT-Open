@@ -34,6 +34,18 @@ public sealed class ModernCodecPackTests
     }
     private static bool PreservesAlpha(string id) => id is "qoi" or "qoy" or "jxr" or "flif" or "fuif";
 
+    // Worker processes release plugin file locks asynchronously on exit;
+    // retry briefly instead of failing cleanup on a teardown race.
+    private static void DeleteFolderRobust(string folder)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(folder, recursive: true); return; }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(200); }
+            catch (UnauthorizedAccessException) when (attempt < 50) { Thread.Sleep(200); }
+        }
+    }
+
     [AvaloniaFact]
     public void PackEnablesFileOpenAndExportWithoutChangingBuiltInFormats()
     {
@@ -41,12 +53,12 @@ public sealed class ModernCodecPackTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-modern-codec-").FullName;
         try
         {
-            var registry = new CodecPluginRegistry(folder);
+            using var registry = new CodecPluginRegistry(folder);
             Assert.False(DocumentIo.CanOpen("image.qoy", registry));
             var installed = registry.Install(pkg);
             Assert.Equal(Formats.Concat(NativeFormats).Order(StringComparer.Ordinal),
                 installed.Manifest.Codecs.Select(c => c.Id).Order(StringComparer.Ordinal));
-            var fresh = new CodecPluginRegistry(folder);
+            using var fresh = new CodecPluginRegistry(folder);
             foreach (string id in Formats)
             {
                 string path = "image." + id;
@@ -59,7 +71,7 @@ public sealed class ModernCodecPackTests
             fresh.StartupDisabled = true;
             Assert.False(DocumentIo.CanOpen("image.qoy", fresh));
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [AvaloniaFact]
@@ -69,7 +81,7 @@ public sealed class ModernCodecPackTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-native-codec-").FullName;
         try
         {
-            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            using var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             registry.Install(pkg);
             if (registry.GetCodec("flif") == null) return; // native workers unavailable on this platform
             using var document = new Document(17, 13);
@@ -88,7 +100,7 @@ public sealed class ModernCodecPackTests
                 Assert.Null(roundTrip.FilePath);
             }
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [AvaloniaFact]
@@ -99,7 +111,7 @@ public sealed class ModernCodecPackTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-native-import-").FullName;
         try
         {
-            var registry = new CodecPluginRegistry(folder);
+            using var registry = new CodecPluginRegistry(folder);
             registry.Install(pkg);
             foreach (var (id, width, height) in new[] { ("bpg", 31, 32), ("jph", 20, 20),
                          ("heic", 451, 461), ("avif", 256, 256) })
@@ -113,7 +125,7 @@ public sealed class ModernCodecPackTests
                     type.Patterns?.Contains("*." + id) == true);
             }
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [AvaloniaFact]
@@ -124,7 +136,7 @@ public sealed class ModernCodecPackTests
         string folder = Directory.CreateTempSubdirectory("gmpdt-modern-codec-").FullName;
         try
         {
-            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            using var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             registry.Install(pkg);
             foreach (string id in Formats)
             {
@@ -162,7 +174,7 @@ public sealed class ModernCodecPackTests
                 Assert.Throws<InvalidOperationException>(() => DocumentIo.Export(imported, flat, path, registry));
             }
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [Theory]
@@ -173,7 +185,7 @@ public sealed class ModernCodecPackTests
     public void ImportsIndependentlyEncodedRgbSamples(string id)
     {
         if (PackagePath() is not { } pkg) return;
-        var registry = new CodecPluginRegistry(Directory.CreateTempSubdirectory("gmpdt-modern-ref-").FullName);
+        using var registry = new CodecPluginRegistry(Directory.CreateTempSubdirectory("gmpdt-modern-ref-").FullName);
         registry.Install(pkg);
         var frame = registry.Decode(id, File.ReadAllBytes(Fixture("reference." + id)));
         Assert.Equal((16, 12), (frame.Width, frame.Height));
@@ -191,7 +203,7 @@ public sealed class ModernCodecPackTests
     public void QuiteOkReadersRejectAChunkOverrunOrAnOversizeHeader()
     {
         if (PackagePath() is not { } pkg) return;
-        var registry = new CodecPluginRegistry(Directory.CreateTempSubdirectory("gmpdt-modern-qok-").FullName);
+        using var registry = new CodecPluginRegistry(Directory.CreateTempSubdirectory("gmpdt-modern-qok-").FullName);
         registry.Install(pkg);
         byte[] qoi = [.. "qoif"u8, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0xc1, 0, 0, 0, 0, 0, 0, 0, 1];
         Assert.Throws<InvalidDataException>(() => registry.Decode("qoi", qoi));
