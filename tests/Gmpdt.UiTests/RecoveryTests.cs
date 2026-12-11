@@ -231,6 +231,7 @@ public sealed class RecoveryTests
             Assert.Equal("Recovery Copies", dialog.Title);
             var open = Assert.Single(dialog.GetVisualDescendants().OfType<Button>()
                 .Where(button => Equals(button.Content, "Open Recovered Copy")));
+            await WaitForRecoveryListAsync(() => open.IsEnabled);
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await browse;
 
@@ -251,6 +252,47 @@ public sealed class RecoveryTests
             temp.Delete(recursive: true);
         }
     }
+    [AvaloniaFact]
+    public async Task Empty_Recovery_Browser_Keeps_Actions_Disabled_And_Can_Close()
+    {
+        var temp = Directory.CreateTempSubdirectory("gmpdt-recovery-empty-");
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            window.ConfigureRecoveryStore(new RecoveryStore(Path.Combine(temp.FullName, "copies")));
+            var browse = window.ShowRecoveryCopiesAsync();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(window.OwnedWindows);
+            var buttons = dialog.GetVisualDescendants().OfType<Button>().ToArray();
+
+            Assert.False(Assert.Single(buttons.Where(b => Equals(b.Content, "Open Recovered Copy"))).IsEnabled);
+            Assert.False(Assert.Single(buttons.Where(b => Equals(b.Content, "Delete Copy…"))).IsEnabled);
+            await WaitForRecoveryListAsync(() => dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.Text?.StartsWith("There are no recovery copies.", StringComparison.Ordinal) == true));
+
+            var close = Assert.Single(buttons.Where(b => Equals(b.Content, "Close")));
+            Assert.True(close.IsEnabled);
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await browse;
+            Assert.Empty(window.OwnedWindows);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
+    private static async Task WaitForRecoveryListAsync(Func<bool> ready)
+    {
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        while (!ready() && deadline.Elapsed < TimeSpan.FromSeconds(5))
+            await Task.Delay(20);
+        Assert.True(ready(), "The recovery list did not finish loading.");
+    }
+
     [AvaloniaFact]
     public async Task A_Recovery_Tick_Refreshes_Other_Dirty_Tabs_When_One_Tab_Fails()
     {
