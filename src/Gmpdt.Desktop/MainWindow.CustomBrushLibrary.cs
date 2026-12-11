@@ -388,7 +388,10 @@ namespace PaintClone
         }
 
         /// <summary>Writes one preset as JSON to an explicitly chosen local path.</summary>
-        public bool TryExportBrushFile(BrushPreset preset, string path, out string error)
+        public bool TryExportBrushFile(BrushPreset preset, string path, out string error) =>
+            TryExportBrushFile(preset, path, overwrite: true, out error);
+
+        private bool TryExportBrushFile(BrushPreset preset, string path, bool overwrite, out string error)
         {
             error = null;
             if (!CustomBrushLibrary.TryValidate(preset, out var normalized, out error)) return false;
@@ -404,13 +407,13 @@ namespace PaintClone
                 error = "Choose an existing folder.";
                 return false;
             }
-            if (!Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)) path += ".json";
+            path = CompleteBrushExportPath(path);
 
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 normalized.Save(temp);
-                File.Move(temp, path, overwrite: true);
+                File.Move(temp, path, overwrite);
                 return true;
             }
             catch (Exception exception) when (CustomBrushLibrary.IsBrushFileError(exception))
@@ -423,6 +426,9 @@ namespace PaintClone
                 if (File.Exists(temp)) File.Delete(temp);
             }
         }
+
+        private static string CompleteBrushExportPath(string path) =>
+            Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) ? path : path + ".json";
 
         /// <summary>Native picker wrapper for importing one brush preset or tip image.</summary>
         public async Task ImportBrushPresetAsync()
@@ -463,9 +469,10 @@ namespace PaintClone
         {
             var brush = preset ?? brushPreset;
             if (brush == null) return;
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Export brush preset",
+                ShowOverwritePrompt = false,
                 SuggestedFileName = SafeFileName(brush.Name),
                 DefaultExtension = "json",
                 FileTypeChoices = new[]
@@ -474,14 +481,24 @@ namespace PaintClone
                 },
             });
             if (file == null || windowClosed) return;
+            await ExportPickedBrushPresetAsync(brush, file.TryGetLocalPath());
+        }
 
-            string path = file.TryGetLocalPath();
+        internal async Task ExportPickedBrushPresetAsync(BrushPreset brush, string path)
+        {
+            if (windowClosed) return;
             if (string.IsNullOrEmpty(path))
             {
                 await Dialogs.Info(this, "Could not save brush", "Choose a location on this computer.");
                 return;
             }
-            if (!windowClosed && !TryExportBrushFile(brush, path, out string error))
+            // The filename approved in the picker may not include the .json suffix yet.
+            path = CompleteBrushExportPath(path);
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(this, "Replace existing brush preset?",
+                $"Replace {Path.GetFileName(path)} with the exported brush preset?")) return;
+
+            if (!windowClosed && !TryExportBrushFile(brush, path, overwrite, out string error))
                 await Dialogs.Info(this, "Could not save brush", error);
         }
 
