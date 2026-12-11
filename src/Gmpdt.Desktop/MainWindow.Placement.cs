@@ -89,8 +89,12 @@ namespace PaintClone
             bool expand = false;
             if (bitmap.Width > document.W || bitmap.Height > document.H)
             {
+                var targetLayer = document.Active;
+                var targetSnapshot = document.Hist[document.HI];
                 var decision = await AskPlacementSizeAsync(bitmap.Width, bitmap.Height, document.W, document.H);
-                if (decision == PlacementSizeDecision.Cancel || windowClosed || doc != document)
+                // A confirmation applies only to the layer and editing state that opened it.
+                if (decision == PlacementSizeDecision.Cancel || windowClosed || doc != document ||
+                    document.Active != targetLayer || document.Hist[document.HI] != targetSnapshot)
                 {
                     bitmap.Dispose();
                     return false;

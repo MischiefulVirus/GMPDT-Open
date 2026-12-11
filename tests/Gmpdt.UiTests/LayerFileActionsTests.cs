@@ -135,6 +135,47 @@ public class LayerFileActionsTests
         finally { File.Delete(path); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Oversized_Import_Does_Not_Stage_If_Its_Target_Changes_During_Confirmation(bool editSameLayer)
+    {
+        using var session = new Session();
+        var doc = session.Document;
+        doc.AddLayer();
+        var originalLayer = doc.Active;
+        int width = doc.W, height = doc.H;
+        string path = TempPath(".png");
+        try
+        {
+            WriteRaster(path, width + 4, height + 3);
+            var import = session.Window.ImportLayerFromFileAsync(path);
+            var prompt = Assert.Single(session.Window.OwnedWindows);
+            Assert.Equal("Image is larger than the canvas", prompt.Title);
+
+            // Another command can update the document while the modal is awaiting its answer.
+            session.Window.ExecuteAutomation(editSameLayer ? "set_layer" : "select_layer",
+                editSameLayer ? JsonSerializer.SerializeToElement(new { name = "Edited during confirmation" }) :
+                    JsonSerializer.SerializeToElement(new { index = 0 }));
+            if (editSameLayer) Assert.Same(originalLayer, doc.Active);
+            else Assert.NotSame(originalLayer, doc.Active);
+            int history = doc.HI;
+
+            var panel = Assert.IsType<StackPanel>(prompt.Content);
+            var buttons = Assert.IsType<StackPanel>(panel.Children[1]);
+            var resize = Assert.IsType<Button>(buttons.Children[0]);
+            Assert.Equal("Resize canvas", resize.Content);
+            resize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.False(await import);
+            Assert.False(session.Window.HasPlacement);
+            Assert.Equal((width, height), (doc.W, doc.H));
+            Assert.Equal(2, doc.Layers.Count);
+            Assert.Equal(history, doc.HI);
+        }
+        finally { File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public void An_OpenRaster_Project_Is_Not_Implicitly_Flattened_By_Import_From_File()
     {
