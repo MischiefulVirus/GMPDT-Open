@@ -72,6 +72,90 @@ public sealed class LayerOutputParityTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(0)] // Cancel.
+    [InlineData(1)] // Replace.
+    [InlineData(2)] // The source layer changes before confirmation.
+    public async Task ActiveLayerExportConfirmsTheFinalPngPath(int response)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gmpdt-active-layer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var document = window.FindControl<DocumentView>("View").Document;
+            var layer = document.Active;
+            layer.Bmp.SetPixel(1, 1, SD.Color.Red);
+            string stem = Path.Combine(directory, "layer");
+            string path = stem + ".png";
+            byte[] previous = { 1, 2, 3 };
+            File.WriteAllBytes(path, previous);
+
+            var export = window.ExportPickedActiveLayerAsync(document, layer, stem);
+            try
+            {
+                var prompt = Assert.Single(window.OwnedWindows);
+                Assert.Equal("Replace existing layer PNG?", prompt.Title);
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("layer.png", StringComparison.Ordinal) == true);
+                Assert.Equal(previous, File.ReadAllBytes(path));
+                if (response == 2)
+                {
+                    document.Layers.Add(new Layer(document.W, document.H, "Other layer"));
+                    document.Cur = document.Layers.Count - 1;
+                }
+                var choice = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(button.Content, response == 0 ? "Cancel" : "OK"));
+                choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally
+            {
+                foreach (var prompt in window.OwnedWindows.ToArray()) prompt.Close();
+                await export;
+            }
+
+            Assert.False(File.Exists(stem));
+            if (response == 1)
+            {
+                using var saved = new SD.Bitmap(path);
+                Assert.Equal(SD.Color.Red.ToArgb(), saved.GetPixel(1, 1).ToArgb());
+            }
+            else Assert.Equal(previous, File.ReadAllBytes(path));
+            Assert.Single(Directory.GetFileSystemEntries(directory));
+        }
+        finally
+        {
+            window.Close();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ActiveLayerExportCreatesANewPngWithoutAReplacePrompt()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gmpdt-new-layer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var document = window.FindControl<DocumentView>("View").Document;
+            string stem = Path.Combine(directory, "new-layer");
+            var export = window.ExportPickedActiveLayerAsync(document, document.Active, stem);
+            Assert.Empty(window.OwnedWindows);
+            await export;
+            using var saved = new SD.Bitmap(stem + ".png");
+            Assert.Equal((document.W, document.H), (saved.Width, saved.Height));
+            Assert.Equal(stem + ".png", Assert.Single(Directory.GetFileSystemEntries(directory)));
+        }
+        finally
+        {
+            window.Close();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public void ScreentoneRendersStaggeredDotsWithSelectionAndOnlyOneUndo()
     {
