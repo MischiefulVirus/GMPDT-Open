@@ -1,20 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: Release
 
-# Permanent dual-track publishing:
-#  - a semantic-version release (vX.Y.Z) with versioned asset names, and
-#  - an updater-compatible alias release (unified-<short7>) with the
-#    canonical asset names the in-app updater discovers.
-# Trigger by pushing a v*.*.* tag (both releases are published) or a
-# unified-* tag (alias release only), or manually via workflow_dispatch
-# (version is read from src/Gmpdt.Desktop/Gmpdt.Desktop.csproj).
-# Every archive is validated against the updater's discovery/staging
-# rules (scripts/validate-updater-package.py) before anything is uploaded.
+# One public release per commit: unified-<short7> for updater discovery.
+# Dispatch manually or push that exact lightweight tag. The project Version
+# supplies the release title and notes; no separate semantic-version release.
 
 on:
   push:
-    tags: ['v*.*.*', 'unified-*']
+    tags: ['unified-*']
   workflow_dispatch:
+
+concurrency:
+  group: gmpdt-release-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -122,7 +120,7 @@ jobs:
           compression-level: 0
 
   publish:
-    name: Publish dual-track releases
+    name: Publish one updater-compatible release
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -140,22 +138,17 @@ jobs:
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4
         with:
           path: dl
-      - name: Publish semver and updater-alias releases
+      - name: Publish the release
         shell: bash
         run: |
           set -euo pipefail
-          VERSION=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            VERSION=$(grep -oPm1 '(?<=<Version>)[^<]+' src/Gmpdt.Desktop/Gmpdt.Desktop.csproj)
-          fi
-          ARGS=(--commit "$GITHUB_SHA"
+          VERSION=$(grep -oPm1 '(?<=<Version>)[^<]+' src/Gmpdt.Desktop/Gmpdt.Desktop.csproj)
+          ARGS=(--commit "$GITHUB_SHA" --version "$VERSION"
                 --win-dir dl/gmpdt-release-win-x64/candidate
-                --linux-dir dl/gmpdt-release-linux-x64/candidate)
-          if [[ -n "$VERSION" ]]; then ARGS+=(--version "$VERSION"); fi
-          WIN_OFFLINE=$(find dl -name 'GMPDT-win-x64-with-runtime.zip' -printf '%h\n' | head -n1)
-          LIN_OFFLINE=$(find dl -name 'GMPDT-linux-x64-with-runtime.tar.gz' -printf '%h\n' | head -n1)
-          if [[ -n "$WIN_OFFLINE" ]]; then ARGS+=(--win-offline-dir "$WIN_OFFLINE"); fi
-          if [[ -n "$LIN_OFFLINE" ]]; then ARGS+=(--linux-offline-dir "$LIN_OFFLINE"); fi
+                --linux-dir dl/gmpdt-release-linux-x64/candidate
+                --win-offline-dir dl/gmpdt-release-win-x64/offline
+                --linux-offline-dir dl/gmpdt-release-linux-x64/offline)
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            ARGS+=(--trigger-tag "$GITHUB_REF_NAME")
+          fi
           python scripts/publish-github-release.py "${ARGS[@]}"

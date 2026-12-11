@@ -110,7 +110,10 @@ Add `GMPDT_BACKEND=wayland` to the same command if you want native Wayland.
 
 See [packaging and formats](docs/AVALONIA-PACKAGING.md) and the
 [runtime-included layout and MCP setup](docs/OFFLINE-DISTRIBUTION.md).
-For newer versions or older builds, see [all releases](https://github.com/lowonopsec/GMPDT-Open/releases).
+For a newer build, open the [latest release](https://github.com/lowonopsec/GMPDT-Open/releases/latest)
+and use its Windows Setup or Linux download with .NET included when available.
+The links above remain available for 2.1.1. Future builds have one release
+with the version in its title and both manual downloads and updater packages.
 
 ### Updates
 
@@ -123,6 +126,12 @@ official portable package for your platform and checks its SHA-256 checksum.
 For a runtime-included install, this updates the editor but not its private
 .NET runtime. To refresh that runtime, use a newly released runtime-included
 package. [Runtime update details](docs/OFFLINE-DISTRIBUTION.md#runtime-included-downloads)
+
+**Updating from 2.1.1:** If the app does not offer the first newer release,
+download it from the latest release page and install it manually into a fresh
+location. The updater deliberately does not install builds whose Git history
+does not descend from the installed build. Normal updates can resume from the
+new manual install.
 
 If your build does not have the updater yet, or its installation folder is
 protected or contains extra files, download the package you prefer above and

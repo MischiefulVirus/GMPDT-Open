@@ -91,9 +91,9 @@ pwsh ./scripts/test-focused.ps1 -Class LayerVisibilityEyeTests
 - Merging is not permission to publish. Publish only when the maintainer
   explicitly asks, from the exact verified commit, via
   [Release](.github/workflows/release.yml). Keep Windows Setup, the
-  runtime-included Linux download and checksums usable. The versioned
-  release and the updater alias intentionally point to the same build;
-  do not publish an extra build to replace the alias. See
+  runtime-included Linux download and checksums on one release. Use
+  the updater-compatible tag; put the version in its title and notes.
+  Do not publish a second release for the same build. See
   [packaging](docs/AVALONIA-PACKAGING.md) and [update behavior](docs/LAUNCH-AND-UPDATES.md).
 
 ## Plugins, codecs and security
