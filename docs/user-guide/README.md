@@ -6,10 +6,10 @@ A visual quick start for the unified Windows and Linux app.
 
 ## Get started
 
-1. Install **.NET 10 Runtime (10.0.15+)** and download the Windows or Linux
-   archive from the [latest public release](https://github.com/lowonopsec/GMPDT-Open/releases/latest).
-   Extract it and run `GMPDT.exe` on Windows or `./GMPDT` on Linux. See the
-   [launch options](../../README.md#downloads) if Linux cannot find .NET.
+1. Get GMPDT from [Downloads](../../README.md#downloads). On **Windows**, run the
+   installer, then open **GMPDT** from Start. On **Linux**, get the archive labeled
+   **with .NET included**, extract it into a fresh folder, and run the top-level
+   `./GMPDT` launcher. Neither option needs a separate .NET installation.
 2. Download [Afterimage, the layered practice file](examples/afterimage-starter.ora),
    then choose **File → Open**. Use **File → Save As** to make an editable copy.
    Use **File → Export** when you want a rendered image instead.
