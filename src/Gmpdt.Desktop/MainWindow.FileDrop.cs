@@ -909,13 +909,20 @@ namespace PaintClone
                     continue;
                 }
 
+                // Active-layer placement must not silently retarget while the picker or
+                // decoder is waiting. Keep the source available in its own tab instead.
+                var targetLayer = target.Active;
+                var targetSnapshot = target.Hist[target.HI];
                 string destination = await ChooseDropDestinationAsync(path);
                 // A cancel (null) stops the whole batch, matching the WinForms dialog loop.
                 if (destination == null || windowClosed) return;
 
-                if (destination == FileDropNewImageTab || doc != target)
+                bool TargetsChangedLayer() => destination == FileDropActiveLayer && (doc != target ||
+                    target.Active != targetLayer || target.Hist[target.HI] != targetSnapshot);
+                bool changedLayer = TargetsChangedLayer();
+                if (destination == FileDropNewImageTab || doc != target || changedLayer)
                 {
-                    openRemainingInTabs |= doc == null;
+                    openRemainingInTabs |= doc == null || changedLayer;
                     await OpenDroppedFilesAsync(new[] { path });
                     continue;
                 }
@@ -932,16 +939,24 @@ namespace PaintClone
                         bitmap.Dispose();
                         return;
                     }
-                    if (doc != target)
+                    changedLayer = TargetsChangedLayer();
+                    if (doc != target || changedLayer)
                     {
                         bitmap.Dispose();
-                        openRemainingInTabs |= doc == null;
+                        openRemainingInTabs |= doc == null || changedLayer;
                         await OpenDroppedFilesAsync(new[] { path });
                         continue;
                     }
 
                     // WinForms finished an in-progress canvas edit before placing the next image.
                     if (HasCanvasDraft) FinishCanvasDraft();
+                    if (!newLayer && target.Active != targetLayer)
+                    {
+                        bitmap.Dispose();
+                        openRemainingInTabs = true;
+                        await OpenDroppedFilesAsync(new[] { path });
+                        continue;
+                    }
 
                     // The staging seam owns the bitmap from this point on and exposes the movable
                     // pending draft the user can position before committing.
