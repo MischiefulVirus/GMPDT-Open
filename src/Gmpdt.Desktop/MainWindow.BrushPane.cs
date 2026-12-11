@@ -254,17 +254,32 @@ namespace PaintClone
             UpdateBrushDetails();
         }
 
-        // A remote selection can stay in the same collection, so no collection change
-        // will rebuild the list for us. Moving only its highlight must not reload defaults.
-        private void SyncVisibleBrushRow(BrushPreset preset)
+        // Prefer the current view (including Favorites and search results) if it
+        // already contains the new brush. Otherwise reveal its home collection.
+        private void RevealSelectedBrush(BrushPreset preset)
         {
-            if (syncingBrushList || this.FindControl<ListBox>("BrushPaneList") is not { } list ||
-                list.SelectedItem is ListBoxItem current && ReferenceEquals(current.Tag, preset)) return;
+            if (syncingBrushList || brushCollectionBox == null ||
+                this.FindControl<ListBox>("BrushPaneList") is not { } list) return;
+
             var target = list.Items.OfType<ListBoxItem>().FirstOrDefault(row => ReferenceEquals(row.Tag, preset));
-            if (target == null) return;
             syncingBrushList = true;
-            try { list.SelectedItem = target; }
+            try
+            {
+                if (target != null)
+                {
+                    // Mirror the active preset without applying its defaults a second time.
+                    list.SelectedItem = target;
+                    return;
+                }
+
+                ClearBrushSearch();
+                brushCollectionBox.SelectedItem = AnimeBrushPresets.CollectionFor(preset) is { } family
+                    ? AnimeBrushPresets.Collections.Single(collection => collection.Name == family)
+                    : DigitalIllustrationPresets.Contains(preset) ? "Digital illustration"
+                    : OtherBrushPresets.Contains(preset) ? "Other brushes" : "Custom";
+            }
             finally { syncingBrushList = false; }
+            RebuildBrushList(list);
         }
 
         private ListBoxItem CreateBrushRow(BrushPreset preset, bool deferPreview)
