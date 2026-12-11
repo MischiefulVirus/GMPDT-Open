@@ -128,23 +128,11 @@ def main():
         linux_runtime = linux_runtime if linux_runtime and linux_runtime.exists() else None
         win_setup_src = win_setup_src if win_setup_src and win_setup_src.exists() else None
 
-        # 3. Updater alias release (canonical asset names).
-        alias_notes = tmp / "alias-notes.md"
-        alias_notes.write_text(
-            f"## GMPDT {unified_tag} (updater-compatible)\n\n"
-            f"Updater-discovery release for commit `{args.commit}`. "
-            "Contains the canonical portable archives the in-app updater "
-            "installs. See the matching semantic-version release for details.\n")
-        alias_url = ensure_release(args.repo, unified_tag,
-                                   f"GMPDT {unified_tag}", alias_notes)
-        alias_sums = write_sums(canonical_sums_pairs, tmp / "SHA256SUMS.txt")
-        alias_assets = [win_zip, linux_tar, source_zip, alias_sums]
-        if win_setup_src:
-            alias_assets.append(win_setup_src)
-        upload(args.repo, unified_tag, alias_assets)
-        print("alias release:", alias_url)
-
-        # 4. Semantic-version release (versioned asset names), when a version is given.
+        # The alias is published LAST: GitHub's /releases/latest follows the most
+        # recently created release, and installed updaters require that latest
+        # release to be the unified-* alias. Creating the semver release after
+        # it would hide the update from earlier builds.
+        # 3. Semantic-version release (versioned asset names), when a version is given.
         if args.version:
             version = args.version.lstrip("v")
             if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -178,6 +166,22 @@ def main():
             upload(args.repo, semver_tag, semver_assets + [semver_sums])
             print("semver release:", semver_url)
 
+
+        # 4. Updater alias release (canonical asset names).
+        alias_notes = tmp / "alias-notes.md"
+        alias_notes.write_text(
+            f"## GMPDT {unified_tag} (updater-compatible)\n\n"
+            f"Updater-discovery release for commit `{args.commit}`. "
+            "Contains the canonical portable archives the in-app updater "
+            "installs. See the matching semantic-version release for details.\n")
+        alias_url = ensure_release(args.repo, unified_tag,
+                                   f"GMPDT {unified_tag}", alias_notes)
+        alias_sums = write_sums(canonical_sums_pairs, tmp / "SHA256SUMS.txt")
+        alias_assets = [win_zip, linux_tar, source_zip, alias_sums]
+        if win_setup_src:
+            alias_assets.append(win_setup_src)
+        upload(args.repo, unified_tag, alias_assets)
+        print("alias release:", alias_url)
 
 if __name__ == "__main__":
     main()
