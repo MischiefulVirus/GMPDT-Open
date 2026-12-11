@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using SD = System.Drawing;
@@ -22,12 +23,8 @@ namespace PaintClone
             };
         }
 
-        private async void OnImportLayer(object sender, RoutedEventArgs e)
-        {
-            var document = doc;
-            if (document == null || windowClosed) return;
-
-            try
+        private async void OnImportLayer(object sender, RoutedEventArgs e) =>
+            await ImportLayerWithPickerAsync(async () =>
             {
                 var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
@@ -35,19 +32,37 @@ namespace PaintClone
                     AllowMultiple = false,
                     FileTypeFilter = RasterImportTypes(),
                 });
-                if (files.Count == 0) return;
+                if (files.Count == 0) return null;
 
                 using var file = files[0];
-                if (windowClosed || doc != document) return;
-                var path = file.TryGetLocalPath();
+                return file.TryGetLocalPath() ?? string.Empty;
+            });
+
+        internal async Task<bool> ImportLayerWithPickerAsync(Func<Task<string>> pickPath)
+        {
+            var document = doc;
+            if (document == null || windowClosed) return false;
+            var targetLayer = document.Active;
+
+            try
+            {
+                string path = await pickPath();
+                if (path == null || windowClosed || doc != document) return false;
+                if (document.Active != targetLayer)
+                {
+                    this.FindControl<TextBlock>("StatusLeft").Text =
+                        "Import canceled: the active layer changed. Import again on the intended layer.";
+                    return false;
+                }
                 if (string.IsNullOrEmpty(path))
                     throw new InvalidOperationException("Choose a local image file.");
-                await ImportLayerFromFileAsync(path);
+                return await ImportLayerFromFileAsync(path);
             }
             catch (Exception error)
             {
                 if (!windowClosed && doc == document)
                     await Dialogs.Info(this, "Could not import layer", error.Message);
+                return false;
             }
         }
 
