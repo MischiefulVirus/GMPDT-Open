@@ -85,7 +85,7 @@ public sealed partial class MainWindow
     private void OnRemappedEditorKeyDown(object sender, KeyEventArgs e)
     {
         // With no overrides the editor's legacy routing is wholly unchanged.
-        if (shortcutOverrides.Count == 0 || e.Handled || ShortcutFocusIsTextInput(e.Source)) return;
+        if (shortcutOverrides.Count == 0 || e.Handled || IsFontPickerLetterKey(e) || ShortcutFocusIsTextInput(e.Source)) return;
         var chord = new EditorChord(e.Key, e.KeyModifiers);
         if (remappedChords.TryGetValue(chord, out string id))
         {

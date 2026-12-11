@@ -55,6 +55,42 @@ public sealed class TextToolParityTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FontPickerLetterJumpDoesNotInvokeTheBrushShortcut(bool open)
+    {
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            Render(window);
+            var view = window.FindControl<DocumentView>("View")!;
+            view.Focus();
+            window.KeyPressQwerty(PhysicalKey.T, RawInputModifiers.None);
+            var picker = Assert.Single(window.GetLogicalDescendants().OfType<ComboBox>(),
+                combo => AutomationProperties.GetName(combo) == "Font family");
+            picker.ItemsSource = new[] { "Arial", "Brush Test Sans", "Monospace" };
+            picker.SelectedIndex = 0;
+            Assert.True(picker.Focus());
+            picker.IsDropDownOpen = open;
+            Render(window);
+
+            // Backends deliver a key-down followed by the typed character.
+            window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+            window.KeyTextInput("b");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Brush Test Sans", picker.SelectedItem);
+            Assert.Equal("Text", window.FindControl<TextBlock>("CurrentTool")!.Text);
+
+            picker.IsDropDownOpen = false;
+            view.Focus();
+            window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+            Assert.Equal("Paintbrush", window.FindControl<TextBlock>("CurrentTool")!.Text);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void EditableText_PreviewsWithoutMutation_ReopensAndCommitsOnce()
     {

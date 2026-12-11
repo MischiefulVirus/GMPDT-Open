@@ -142,6 +142,11 @@ namespace PaintClone
             InitializeCompactInkLayers();
             view.PointerCaptureLost += (_, capture) =>
             {
+                if (ReferenceEquals(brushSizeDragPointer, capture.Pointer))
+                {
+                    brushSizeDragPointer = null;
+                    return;
+                }
                 if (penStrokePointer != null && capture.Pointer != penStrokePointer ||
                     allLayerErasePointer != null && capture.Pointer != allLayerErasePointer) return;
                 CancelVectorInk(capture.Pointer);
@@ -234,6 +239,7 @@ namespace PaintClone
 
         private void SetDocument(Document document)
         {
+            EndBrushSizeDrag();
             CancelVectorInk();
             if (allLayerErase != null) FinishStroke();
             EndMaskStroke(false);
@@ -357,6 +363,7 @@ namespace PaintClone
         {
             if (tool != ToolValues[index])
             {
+                EndBrushSizeDrag();
                 CancelVectorInk();
                 if (allLayerErase != null) FinishStroke();
                 CancelAreaPainting();
@@ -500,7 +507,7 @@ namespace PaintClone
         // ------------------------------------------------------------ pointer input
         private void OnViewPointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (doc == null || penStrokePointer != null || allLayerErasePointer != null || vectorInkDraft != null) return;
+            if (doc == null || penStrokePointer != null || allLayerErasePointer != null || vectorInkDraft != null || brushSizeDragPointer != null) return;
             var point = e.GetPosition(view);
             var properties = e.GetCurrentPoint(view).Properties;
             if (properties.IsMiddleButtonPressed || (spaceDown && properties.IsLeftButtonPressed) || tool == PaintTool.Pan)
@@ -530,6 +537,11 @@ namespace PaintClone
                 }
             }
             if (HasTextDraft && HandleTextPointerPressed(e))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (TryBeginBrushModifier(e, point, properties.PointerUpdateKind))
             {
                 e.Handled = true;
                 return;
@@ -653,6 +665,13 @@ namespace PaintClone
             view.TrackPointer(point, view.ImageRect.Contains(point));
             UpdateCursorStatus(point);
             if (doc == null) return;
+            if (brushSizeDragPointer != null)
+            {
+                if (ReferenceEquals(brushSizeDragPointer, e.Pointer))
+                    MoveBrushSizeDrag(point);
+                e.Handled = true;
+                return;
+            }
             if (MoveVectorInk(e.Pointer, point) || MoveTextPointer(e) || MoveAreaPainting(e) || MoveRetouch(e, view.ToImageUnclamped(point)) || MoveRecolor(e, view.ToImageUnclamped(point)))
             {
                 e.Handled = true;
@@ -735,6 +754,17 @@ namespace PaintClone
 
         private void OnViewPointerReleased(object sender, PointerReleasedEventArgs e)
         {
+            if (brushSizeDragPointer != null)
+            {
+                if (ReferenceEquals(brushSizeDragPointer, e.Pointer) &&
+                    e.Properties.PointerUpdateKind == PointerUpdateKind.RightButtonReleased)
+                {
+                    MoveBrushSizeDrag(e.GetPosition(view));
+                    EndBrushSizeDrag();
+                }
+                e.Handled = true;
+                return;
+            }
             if (FinishVectorInk(e)) { e.Handled = true; return; }
             var strokePointer = penStrokePointer ?? allLayerErasePointer;
             if (strokePointer != null &&
@@ -1828,6 +1858,16 @@ namespace PaintClone
         private async void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
             if (ActivePrecisionPane != null && !IsPrecisionSharedShortcut(e)) return;
+            // Let Avalonia's font ComboBox see the subsequent text-input event before
+            // a tool shortcut can hide it or move focus away.
+            if (IsFontPickerLetterKey(e)) return;
+            if (brushSizeDragPointer != null && e.Key == Key.Escape)
+            {
+                SetBrushSizeDragValue(brushSizeDragStartValue);
+                EndBrushSizeDrag();
+                e.Handled = true;
+                return;
+            }
             if (allLayerErase != null) FinishStroke();
             if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F1 or Key.F6)
             {
