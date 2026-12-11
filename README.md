@@ -7,7 +7,8 @@ A desktop raster editor for Windows and Linux.</p>
   <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe">Download for Windows</a> ·
   <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64-with-runtime.tar.gz">Download for Linux</a> ·
   <a href="#downloads">Setup</a> ·
-  <a href="docs/user-guide/README.md">Illustrated guide</a>
+  <a href="docs/user-guide/README.md">Illustrated guide</a> ·
+  <a href="https://gmpdt-exchange.mhwebremaster.workers.dev/">Plugin &amp; Codec Exchange</a>
 </p>
 
 <p align="center">
@@ -57,6 +58,10 @@ A desktop raster editor for Windows and Linux.</p>
 Eligible effects can use Vulkan on both Windows and Linux and fall back to
 the CPU when unavailable. That is separate from how the app draws its
 interface. See [graphics setup and diagnostics](docs/UI-RENDERER.md).
+
+## Plugins and codecs
+
+Browse [GMPDT Exchange](https://gmpdt-exchange.mhwebremaster.workers.dev/) for open-source add-ons, including the official **Legacy Codec Pack** and **Modern Codec Pack**. Codec packs add image formats for opening and exporting; see each pack’s listing for supported formats and installation instructions.
 
 ## Downloads
 
