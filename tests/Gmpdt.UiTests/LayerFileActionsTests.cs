@@ -97,6 +97,42 @@ public class LayerFileActionsTests
         finally { File.Delete(path); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Import_File_Picker_Does_Not_Retarget_To_A_Different_Layer(bool switchLayer)
+    {
+        using var session = new Session();
+        var doc = session.Document;
+        doc.AddLayer();
+        var target = doc.Active;
+        int history = doc.HI;
+        string path = TempPath(".png");
+        try
+        {
+            WriteRaster(path, 4, 3);
+            var picked = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var import = session.Window.ImportLayerWithPickerAsync(() => picked.Task);
+            Assert.False(import.IsCompleted);
+            if (switchLayer)
+            {
+                session.Window.ExecuteAutomation("select_layer", JsonSerializer.SerializeToElement(new { index = 0 }));
+                Assert.NotSame(target, doc.Active);
+            }
+            picked.SetResult(path);
+
+            Assert.Equal(!switchLayer, await import);
+            Assert.Equal(!switchLayer, session.Window.HasPlacement);
+            Assert.Equal(history, doc.HI);
+            Assert.Equal(2, doc.Layers.Count);
+            if (switchLayer)
+                Assert.Contains("active layer changed", session.Window.FindControl<TextBlock>("StatusLeft").Text);
+            else
+                session.Key(PhysicalKey.Escape);
+        }
+        finally { File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public async Task An_Oversized_Layer_Resizes_Only_On_Finish_And_Undoes_Together()
     {
