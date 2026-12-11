@@ -130,6 +130,53 @@ public sealed class AnimationVideoExportTests : IDisposable
         finally { model.MarkSaved(); window.Close(); Dispatcher.UIThread.RunJobs(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DestinationPickerKeepsTheChosenFormatAndDoesNotExportAfterClose(bool close)
+    {
+        var ffprobe = AnimationVideoExporter.FindTool("ffprobe");
+        Assert.SkipWhen(ffprobe == null || AnimationVideoExporter.FindTool("ffmpeg") == null,
+            "Optional local FFmpeg and ffprobe are not installed.");
+        using var timeline = new AnimationTimeline();
+        using var frame = Px.Make(16, 16);
+        frame.SetPixel(3, 3, SD.Color.Red);
+        timeline.Add(frame, 100);
+        frame.SetPixel(3, 3, SD.Color.Blue);
+        timeline.Add(frame, 120);
+        var dialog = new AnimationVideoExportWindow(() => AnimationVideoExporter.Capture(timeline));
+        dialog.Show();
+        try
+        {
+            string dest = FileAt("scene.mp4");
+            var picked = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string extension = null;
+            var export = dialog.ChooseDestinationAsync(options =>
+            {
+                extension = options.DefaultExtension;
+                return picked.Task;
+            });
+            Assert.Equal("mp4", extension);
+            Assert.False(export.IsCompleted);
+            if (!close) dialog.Format.SelectedIndex = 1; // Change format while the picker is outstanding.
+            if (close) dialog.Close();
+            picked.SetResult(dest);
+            await export;
+
+            if (close)
+            {
+                Assert.False(File.Exists(dest));
+                return;
+            }
+
+            Assert.True(File.Exists(dest), dialog.ExportStatus);
+            using var report = await ProbeAsync(ffprobe, dest, "-select_streams", "v:0", "-show_streams");
+            var stream = Assert.Single(report.RootElement.GetProperty("streams").EnumerateArray());
+            Assert.Equal("h264", stream.GetProperty("codec_name").GetString());
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    }
+
     private static double Seconds(JsonElement node, string key) =>
         double.Parse(node.GetProperty(key).GetString()!, CultureInfo.InvariantCulture);
 
