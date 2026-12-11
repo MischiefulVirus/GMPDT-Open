@@ -194,6 +194,52 @@ public sealed class CustomBrushLibraryParityTests
     }
 
     [AvaloniaFact]
+    public async Task Brush_Export_Confirms_The_Final_Json_Name_Before_Replacing_It()
+    {
+        using var temp = new TempFolder();
+        using var session = new Session();
+        var window = session.Window;
+        var brush = BrushPreset.Builtins.First();
+        string stem = temp.At("ink"), path = stem + ".json";
+        byte[] previous = "existing brush file"u8.ToArray();
+        File.WriteAllBytes(path, previous);
+
+        foreach (var (chosen, accept) in new[] { (stem, false), (path, false), (stem, true) })
+        {
+            var export = window.ExportPickedBrushPresetAsync(brush, chosen);
+            Dispatcher.UIThread.RunJobs();
+            var prompt = Assert.Single(window.OwnedWindows);
+            Assert.Equal("Replace existing brush preset?", prompt.Title);
+            Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("ink.json", StringComparison.Ordinal) == true);
+            Assert.Equal(previous, File.ReadAllBytes(path));
+
+            Click(prompt, accept ? "OK" : "Cancel");
+            await export;
+            Assert.Empty(window.OwnedWindows);
+            if (!accept) Assert.Equal(previous, File.ReadAllBytes(path));
+        }
+
+        Assert.False(File.Exists(stem));
+        Assert.True(CustomBrushLibrary.BrushesEquivalent(brush, BrushPreset.Load(path)));
+    }
+
+    [AvaloniaFact]
+    public async Task Brush_Export_Creates_A_New_Preset_Without_A_Replace_Prompt()
+    {
+        using var temp = new TempFolder();
+        using var session = new Session();
+        var brush = BrushPreset.Builtins.First();
+        string stem = temp.At("new-ink");
+
+        var export = session.Window.ExportPickedBrushPresetAsync(brush, stem);
+        Assert.Empty(session.Window.OwnedWindows);
+        await export;
+        Assert.False(File.Exists(stem));
+        Assert.True(CustomBrushLibrary.BrushesEquivalent(brush, BrushPreset.Load(stem + ".json")));
+    }
+
+    [AvaloniaFact]
     public void Cancelling_The_Dynamics_Dialog_Leaves_The_Brush_And_History_Unchanged()
     {
         using var temp = new TempFolder();
