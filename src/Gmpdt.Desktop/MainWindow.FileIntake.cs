@@ -117,8 +117,10 @@ namespace PaintClone
                     if (windowClosed) return;
                     if (initialTab != null)
                     {
-                        // A user can edit or save the blank tab while decoding runs.
+                        // Replace only an untouched tab. A selection or an edit undone
+                        // back to the savepoint can leave useful history without setting Dirty.
                         if (documents.Contains(initialTab) && !initialTab.Document.Dirty
+                            && initialTab.Document.Hist.Count == 1
                             && string.IsNullOrEmpty(initialTab.Document.FilePath))
                             RemoveDocument(initialTab);
                         initialTab = null;
