@@ -2,7 +2,7 @@
 
 A visual quick start for the unified Windows and Linux app.
 
-[Layers and effects](layers-and-effects.md) · [Photo retouching](photo-retouch.md) · [Brushes and inking](brushes-and-inking.md) · [Animation, comics, and print](animation-comics-print.md) · [Workspace, recovery, and automation](workspace-and-automation.md)
+[Layers and effects](layers-and-effects.md) · [Photo retouching](photo-retouch.md) · [Brushes and inking](brushes-and-inking.md) · [Text and lettering](text-and-lettering.md) · [Animation, comics, and print](animation-comics-print.md) · [Workspace, recovery, and automation](workspace-and-automation.md)
 
 ## Get started
 
