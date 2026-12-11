@@ -151,8 +151,8 @@ jobs:
             VERSION=$(grep -oPm1 '(?<=<Version>)[^<]+' src/Gmpdt.Desktop/Gmpdt.Desktop.csproj)
           fi
           ARGS=(--commit "$GITHUB_SHA"
-                --win-dir dl/gmpdt-release-win-x64
-                --linux-dir dl/gmpdt-release-linux-x64)
+                --win-dir dl/gmpdt-release-win-x64/candidate
+                --linux-dir dl/gmpdt-release-linux-x64/candidate)
           if [[ -n "$VERSION" ]]; then ARGS+=(--version "$VERSION"); fi
           WIN_OFFLINE=$(find dl -name 'GMPDT-win-x64-with-runtime.zip' -printf '%h\n' | head -n1)
           LIN_OFFLINE=$(find dl -name 'GMPDT-linux-x64-with-runtime.tar.gz' -printf '%h\n' | head -n1)
