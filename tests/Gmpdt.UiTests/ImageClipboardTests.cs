@@ -521,6 +521,36 @@ public class ImageClipboardTests
         Assert.Equal(unchecked((int)0xFF123456), s.View.Document.Active.Bmp.GetPixel(0, 0).ToArgb());
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Paste_Does_Not_Retarget_When_The_Active_Layer_Changes_During_Clipboard_Read(bool newLayer)
+    {
+        using var s = new Session();
+        var window = s.Window;
+        var document = s.View.Document;
+        Execute(window, "add_layer", new { name = "Original target" });
+        var original = document.Active;
+        var history = document.Hist[document.HI];
+        var pending = new TaskCompletionSource<ClipboardImage>();
+        window.ClipboardOverride = new FakeImageClipboard { Pending = pending };
+
+        var modifiers = RawInputModifiers.Control | (newLayer ? RawInputModifiers.Shift : RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.V, modifiers);
+        Dispatcher.UIThread.RunJobs();
+
+        Execute(window, "select_layer", new { index = 0 });
+        Assert.NotSame(original, document.Active);
+        Assert.Same(history, document.Hist[document.HI]);
+        pending.SetResult(SolidImage(4, 4, unchecked((int)0xFF123456)));
+        PumpFor(250);
+
+        Assert.False(window.HasPlacement);
+        Assert.Contains("the active layer changed", window.FindControl<TextBlock>("StatusLeft").Text);
+        Assert.Equal(2, document.Layers.Count);
+        Assert.Same(history, document.Hist[document.HI]);
+    }
+
     [AvaloniaFact]
     public void Paste_Rejects_A_Result_For_A_Document_That_Is_No_Longer_Active()
     {
