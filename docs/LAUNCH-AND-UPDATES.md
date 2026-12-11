@@ -37,8 +37,9 @@ or use the [public releases page](https://github.com/lowonopsec/GMPDT-Open/relea
 ## Switch to a newer portable package
 
 1. Save open work and close the editor. Download the archive for your platform
-   from the [latest public release](https://github.com/lowonopsec/GMPDT-Open/releases/latest),
-   not a GitHub-generated source archive.
+   from the [README download links](../README.md#downloads), not a
+   GitHub-generated source archive. Pick a download with **.NET included**
+   if you do not already have the matching runtime.
 2. Extract the whole archive into a **new folder**. Do not run it from inside
    the ZIP, copy just the executable, or extract over an older build. Keep
    projects, notes, and your own files outside the app folder.
@@ -52,9 +53,21 @@ outside the application folder.
 
 ## Linux: the launcher can't find .NET
 
-The app needs the x64 **.NET 10 Runtime, 10.0.15 or newer**. A runtime installed
-under your home directory, for example on CachyOS, may not be visible to the
-launcher:
+### Easiest fix: use the download with .NET included
+
+Get the **Linux (x86_64)** download from the [README](../README.md#linux-x86_64).
+Its filename ends in `-linux-x64-with-runtime.tar.gz`. Extract the whole archive
+into a new folder and run the **top-level** `./GMPDT` inside the extracted
+`GMPDT` directory. Do not run the executable inside `app/` directly: the
+top-level launcher uses the private `runtime/` folder. No system .NET or SDK
+installation is needed. The bundle still needs a glibc-based x86_64 Linux
+desktop with its usual graphics and font libraries.
+
+### If you want to keep the smaller download
+
+The archive without `-with-runtime` needs the x64 **.NET 10 Runtime,
+10.0.15 or newer**. A runtime installed under your home directory, for
+example on CachyOS, may not be visible to the launcher:
 
 ~~~sh
 "$HOME/.dotnet/dotnet" --list-runtimes
