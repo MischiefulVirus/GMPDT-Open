@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Never add yourself as ``Co-Authored-By``
+
 ## What to preserve
 
 - GMPDT is one Avalonia editor for Windows and Linux. Work in
