@@ -91,6 +91,12 @@ run it, then open **GMPDT** from Start. No admin rights or separate .NET setup
 are required. To skip the installer, [download the portable ZIP with .NET
 included](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64-with-runtime.zip),
 extract all files to a new folder, and run the top-level `GMPDT.exe`.
+The installer adds GMPDT to **Open with** for its built-in image formats
+and GMPDT projects. To make it your default, select the optional default-app
+checkbox on the last setup screen and choose the formats in Windows Settings.
+Skipping this leaves your existing defaults alone. Formats that require a
+separately installed codec pack are not registered by Setup.
+
 See the [Windows code signing policy](docs/WINDOWS-SIGNING.md).
 
 ### Smaller downloads if .NET is already installed

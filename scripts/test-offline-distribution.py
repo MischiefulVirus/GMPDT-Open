@@ -7,6 +7,7 @@ import io
 import os
 from pathlib import Path
 import runpy
+import re
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,24 @@ class OfflineDistributionTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 P["checked_download"](io.BytesIO(b"other"), path, "")
             self.assertEqual(expected, path.read_bytes())
+
+    def test_windows_installer_registers_exact_built_in_documents_without_setting_defaults(self):
+        source = (BOOT.parents[1] / "src/Gmpdt.Core/DocumentIo.cs").read_text(encoding="utf-8")
+        portable = source.split("#if PORTABLE_AVALONIA_CODECS", 1)[1].split("#else", 1)[0]
+        patterns = re.search(r'OpenPatterns = "([^"]+)"', portable).group(1)
+        supported = {pattern[1:] for pattern in patterns.split(";")} | {".gmp16"}
+        associations = (BOOT / "WindowsImageAssociations.iss").read_text(encoding="utf-8")
+        open_with = re.findall(r'Software\\Classes\\(\.[a-z0-9]+)\\OpenWithProgids"', associations)
+        capabilities = re.findall(r'\\FileAssociations"; ValueType: string; ValueName: "(\.[a-z0-9]+)"', associations)
+        self.assertCountEqual(supported, open_with)
+        self.assertCountEqual(supported, capabilities)
+        self.assertNotIn("UserChoice", associations)
+        self.assertEqual(len(supported), associations.count("Flags: uninsdeletevalue"))
+        setup = (BOOT / "OfflineSetup.iss").read_text(encoding="utf-8")
+        self.assertIn("ChangesAssociations=yes", setup)
+        self.assertIn('#include "WindowsImageAssociations.iss"', setup)
+        self.assertIn('Flags: shellexec nowait postinstall skipifsilent unchecked', setup)
+        self.assertIn('registeredAppUser=GMPDT-{#Edition}', setup)
 
     def test_actual_outer_launcher_forwards_arguments_and_private_runtime(self):
         with tempfile.TemporaryDirectory(prefix="gmpdt offline launcher ") as scratch:
