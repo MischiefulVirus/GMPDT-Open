@@ -50,6 +50,34 @@ pwsh ./scripts/test-focused.ps1 -Class LayerVisibilityEyeTests
 
 ## Git, CI and releases
 
+### Commit identity
+
+- Use local Git in the maintainer-authorized GMPDT checkout. For project
+  work the maintainer authorizes you to commit on their behalf, set the
+  repository-local identity below. Do not modify global Git settings.
+
+  ```sh
+  git config --local user.name "MischiefulVirus"
+  git config --local user.email "70608115+MischiefulVirus@users.noreply.github.com"
+  ```
+
+- Commit with local `git commit`, and push through the maintainer's existing
+  GitHub session for `lowonopsec` (account ID `70608115`). An author email
+  sets credit; it does not authenticate a push. Check the effective author
+  and committer with `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`
+  before committing. Before pushing, inspect all outgoing commits for both
+  identities and any trailers. After pushing, verify GitHub associates the
+  new commit with the maintainer account.
+- Do not use a service or agent account to create or push commits. Do not
+  add agent names, attribution banners, or agent `Co-authored-by` trailers
+  to commit messages. Don't use hosted commit paths that add them
+  automatically. Preserve existing human and third-party credit and licenses.
+- If the authorized checkout or sign-in is unavailable, leave the work as
+  a patch or uncommitted changes and report the blocker. Don't switch to
+  a bot identity. Don't rewrite or force-push published history to fix credit.
+
+### Integration and releases
+
 - Keep changes scoped. Use a separate `candidate/<topic>` branch for
   integration work. Before updating `main`, verify that the exact candidate
   is based on the current `main` and contains only the intended changes.
