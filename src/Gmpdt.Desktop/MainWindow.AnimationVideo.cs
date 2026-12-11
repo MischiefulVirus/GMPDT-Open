@@ -48,6 +48,8 @@ internal sealed class AnimationVideoExportWindow : Window
     private bool encoderChosen;
     private CancellationTokenSource job;
     private bool closeWhenReady;
+    private bool choosingDestination;
+    private bool dialogClosed;
 
     public AnimationVideoExportWindow(Func<AnimationTimeline> capture)
     {
@@ -73,6 +75,7 @@ internal sealed class AnimationVideoExportWindow : Window
         locate.Click += async (_, _) => await ChooseInputAsync(audio: false);
         export.Click += async (_, _) => await ChooseDestinationAsync();
         cancel.Click += (_, _) => { if (job == null) Close(); else job.Cancel(); };
+        Closed += (_, _) => dialogClosed = true;
         Closing += (_, e) =>
         {
             if (job == null) return;
@@ -85,7 +88,7 @@ internal sealed class AnimationVideoExportWindow : Window
         encoderStatus.Text = executable == null
             ? "FFmpeg wasn't found. Install FFmpeg and restart GMPDT, or locate its executable. Nothing is downloaded by the app."
             : "Local encoder: " + executable;
-        export.IsEnabled = executable != null && job == null;
+        export.IsEnabled = !dialogClosed && !choosingDestination && executable != null && job == null;
     }
 
     private AnimationVideoFormat SelectedFormat => Format.SelectedIndex == 1 ? AnimationVideoFormat.WebM : AnimationVideoFormat.Mp4;
@@ -115,27 +118,43 @@ internal sealed class AnimationVideoExportWindow : Window
         catch (Exception error) { status.Text = error.Message; }
     }
 
-    private async Task ChooseDestinationAsync()
+    private Task ChooseDestinationAsync() =>
+        ChooseDestinationAsync(async options =>
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(options);
+            return file == null ? null : file.TryGetLocalPath() ?? throw new IOException("Choose a local destination.");
+        });
+
+    internal async Task ChooseDestinationAsync(Func<FilePickerSaveOptions, Task<string>> pickDestination)
     {
-        if (job != null) return;
+        if (dialogClosed || choosingDestination || job != null) return;
+        var format = SelectedFormat;
+        choosingDestination = true;
+        options.IsEnabled = export.IsEnabled = false;
         try
         {
-            var ext = AnimationVideoExporter.Extension(SelectedFormat);
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var ext = AnimationVideoExporter.Extension(format);
+            var path = await pickDestination(new FilePickerSaveOptions
             {
                 Title = "Export animation video", SuggestedFileName = "Animation." + ext, DefaultExtension = ext,
                 FileTypeChoices = new[] { new FilePickerFileType(ext.ToUpperInvariant() + " video") { Patterns = new[] { "*." + ext } } }
             });
-            if (file != null) await ExportToAsync(file.TryGetLocalPath() ?? throw new IOException("Choose a local destination."));
+            if (!dialogClosed && path != null) await ExportToAsync(path, format);
         }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { if (!dialogClosed) status.Text = error.Message; }
+        finally
+        {
+            choosingDestination = false;
+            if (!dialogClosed) { options.IsEnabled = true; UpdateEncoderStatus(); }
+        }
     }
 
     internal string ExportStatus => status.Text;
-    internal async Task<bool> ExportToAsync(string path)
+    internal Task<bool> ExportToAsync(string path) => ExportToAsync(path, SelectedFormat);
+
+    private async Task<bool> ExportToAsync(string path, AnimationVideoFormat format)
     {
-        if (job != null) return false;
-        var format = SelectedFormat;
+        if (dialogClosed || job != null) return false;
         string audio = string.IsNullOrWhiteSpace(Audio.Text) ? null : Audio.Text.Trim();
         using var current = new CancellationTokenSource();
         job = current;
@@ -163,7 +182,7 @@ internal sealed class AnimationVideoExportWindow : Window
         finally
         {
             job = null;
-            options.IsEnabled = true; cancel.Content = "Close"; UpdateEncoderStatus();
+            options.IsEnabled = !choosingDestination; cancel.Content = "Close"; UpdateEncoderStatus();
             if (closeWhenReady) Close();
         }
         return false;
