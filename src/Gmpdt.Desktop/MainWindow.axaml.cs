@@ -1688,27 +1688,46 @@ namespace PaintClone
             if (document == null) return false;
             if (ReferenceEquals(document, doc)) CommitLayerOpacity();
             string path = document.FilePath;
-            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
-            bool hasNativeCreativeMetadata = document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata);
-            bool requireOra = document.PrintProfile != null || hasNativeCreativeMetadata;
+            var (layeredOnly, requireOra, _) = GetSaveFormatRequirements(document);
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
                 || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
             {
-                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = AnimatedSourceProtection.Applies(document) ? "Save a copy (animation frames are not edited here)"
                         : JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                     DefaultExtension = "ora",
+                    // Confirm replacement after completing the final filename.
+                    ShowOverwritePrompt = false,
                     FileTypeChoices = requireOra ? SaveTypes().Take(1).ToArray() : layeredOnly ? SaveTypes().Take(2).ToArray() : SaveTypes(),
                 });
-                if (file == null) return false;
-                path = file.TryGetLocalPath();
-                if (string.IsNullOrEmpty(path)) return false;
-                if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".ora";
+                return await SavePickedDocumentAsync(document, file?.TryGetLocalPath());
             }
+            return await SaveDocumentToPathAsync(document, path, picked: false);
+        }
+
+        internal Task<bool> SavePickedDocumentAsync(Document document, string path)
+        {
+            if (string.IsNullOrEmpty(path)) return Task.FromResult(false);
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".ora";
+            return SaveDocumentToPathAsync(document, path, picked: true);
+        }
+
+        private static (bool LayeredOnly, bool RequireOra, bool HasNativeCreativeMetadata)
+            GetSaveFormatRequirements(Document document)
+        {
+            bool layeredOnly = document.Layers.Count > 1 || document.Layers.Any(layer => layer.RasterMask != null || layer.Settings.Draft);
+            bool hasNativeCreativeMetadata = document.Layers.Any(layer => layer.Settings.HasNativeCreativeMetadata);
+            bool requireOra = document.PrintProfile != null || hasNativeCreativeMetadata;
+            return (layeredOnly, requireOra, hasNativeCreativeMetadata);
+        }
+
+        private async Task<bool> SaveDocumentToPathAsync(Document document, string path, bool picked)
+        {
             var tab = documents.Find(item => item.Document == document);
-            if (tab == null) return false;
+            if (tab == null || windowClosed) return false;
+            var (layeredOnly, requireOra, hasNativeCreativeMetadata) = GetSaveFormatRequirements(document);
             if (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase))
             {
                 if (hasNativeCreativeMetadata)
@@ -1727,9 +1746,26 @@ namespace PaintClone
                 await Dialogs.Info(this, "Unsupported Format", "Choose OpenRaster or one of the listed image formats.");
                 return false;
             }
+            // A normal Save can replace its own file. A picked path can replace
+            // only after confirmation; a late-arriving file must be left alone.
+            bool overwrite = !picked || File.Exists(path);
+            if (picked && overwrite)
+            {
+                var snapshot = document.Hist[document.HI];
+                string originalPath = document.FilePath;
+                if (!await Dialogs.Confirm(this, "Replace existing image?",
+                    $"Replace {Path.GetFileName(path)} with this document?")) return false;
+                if (windowClosed || !documents.Contains(tab)) return false;
+                if (document.Hist[document.HI] != snapshot || document.FilePath != originalPath)
+                {
+                    if (tab == activeTab)
+                        this.FindControl<TextBlock>("StatusLeft").Text = "Save canceled: the document changed. Save again to confirm.";
+                    return false;
+                }
+            }
             try
             {
-                DocumentIo.Save(document, path);
+                DocumentIo.Save(document, path, overwrite);
                 if (tab == activeTab)
                 {
                     UpdateTitle();
