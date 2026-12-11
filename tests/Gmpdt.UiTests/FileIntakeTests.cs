@@ -5,6 +5,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using PaintClone;
@@ -93,6 +96,44 @@ public class FileIntakeTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Startup_Intake_Preserves_The_Blank_Tab_With_Selection_Or_Redo_History(bool undo)
+    {
+        using var session = new Session();
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt-startup-history-" + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var bitmap = Px.Make(16, 12)) DocumentIo.Export(bitmap, image);
+
+            session.Window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            if (undo) session.Window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+            var initial = State(session.Window);
+            Assert.Equal(undo ? 0 : 1, initial.GetProperty("historyIndex").GetInt32());
+            Assert.Equal("Select All", initial.GetProperty("history")[1].GetString());
+            Assert.False(initial.GetProperty("tabs")[0].GetProperty("dirty").GetBoolean());
+
+            await session.Window.IntakeStartupFilesAsync(new[] { image });
+
+            var tabs = State(session.Window).GetProperty("tabs");
+            Assert.Equal(2, tabs.GetArrayLength());
+            Assert.Equal("Untitled", tabs[0].GetProperty("name").GetString());
+            Assert.Equal(image, tabs[1].GetProperty("path").GetString());
+
+            session.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Control);
+            if (undo) session.Window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.Control);
+            var restored = State(session.Window);
+            Assert.True(restored.GetProperty("tabs")[0].GetProperty("active").GetBoolean());
+            Assert.Equal(1, restored.GetProperty("historyIndex").GetInt32());
+            Assert.Equal("Select All", restored.GetProperty("history")[1].GetString());
+        }
+        finally
+        {
+            File.Delete(image);
         }
     }
 
