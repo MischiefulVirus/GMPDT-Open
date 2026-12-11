@@ -28,7 +28,7 @@ namespace PaintClone
     {
         internal const string PluginManagerTitle = "GMPDT Plugins";
         internal const string PluginDetectHint =
-            "Detect scans the plugins folder. Apply enables checked packages immediately.";
+            "Detect refreshes the list. Apply saves your changes and runs newly enabled plugins.";
         internal const string PluginEnableConsent =
             "Trust and run this version of the plugin? Its code runs inside GMPDT with your account permissions. " +
             "Any changed package needs new approval. Disabling it prevents future loads; restart to end this session.";
@@ -58,7 +58,7 @@ namespace PaintClone
             public Func<string> CatalogError;
             public Func<HashSet<string>> ReadEnabled;
             public Action RefreshCatalog;
-            public Action<IEnumerable<string>, IEnumerable<string>> SaveEnabled;
+            public Action<IReadOnlyDictionary<string, string>> SaveEdits;
         }
 
         private PluginManagerContext DefaultPluginManagerContext() => new()
@@ -69,7 +69,7 @@ namespace PaintClone
             CatalogError = () => PluginHost.CatalogError,
             ReadEnabled = () => PluginHost.ReadEnabled(),
             RefreshCatalog = RefreshPlugins,
-            SaveEnabled = (displayed, enabled) => PluginHost.SaveEnabled(displayed, enabled),
+            SaveEdits = PluginHost.SaveApprovalEdits,
         };
 
         // ------------------------------------------------------------ policy helpers
@@ -321,16 +321,16 @@ namespace PaintClone
             window.Content = body;
 
             var packages = Array.Empty<PluginHost.Package>();
-            var rows = new List<CheckBox>();
             var previous = new List<bool>();
+            var baseline = new List<bool>();
+            var edits = new Dictionary<string, string>(StringComparer.Ordinal);
             bool populating = false;
 
             bool CanToggle(int index) => CanTogglePackage(packages[index], usePreferences);
 
             void UpdateApplyState()
             {
-                apply.IsEnabled = usePreferences &&
-                    Enumerable.Range(0, packages.Length).Any(CanToggle);
+                apply.IsEnabled = usePreferences && edits.Count != 0;
             }
 
             void ShowDetails(int index)
@@ -339,8 +339,9 @@ namespace PaintClone
                 details.Text = DescribePluginPackage(packages[index]);
             }
 
-            void Populate(Dictionary<string, bool> staged = null)
+            void Populate()
             {
+                var keptEdits = new Dictionary<string, string>(StringComparer.Ordinal);
                 packages = context.Packages().ToArray();
                 var enabled = packages
                     .Where(package => package.Enabled && package.Manifest != null)
@@ -361,21 +362,23 @@ namespace PaintClone
 
                 populating = true;
                 rowsHost.Children.Clear();
-                rows.Clear();
                 previous.Clear();
+                baseline.Clear();
                 for (int i = 0; i < packages.Length; i++)
                 {
                     var package = packages[i];
                     int index = i;
                     bool canToggle = CanToggle(i);
                     string id = package.Manifest?.Id;
-                    bool isChecked;
-                    if (canToggle && id != null)
-                        isChecked = staged != null && staged.TryGetValue(id, out bool pending)
-                            ? pending && package.ReviewDigest != null
-                            : enabled.Contains(id);
-                    else
-                        isChecked = package.Enabled;
+                    bool original = canToggle && id != null ? enabled.Contains(id) : package.Enabled;
+                    baseline.Add(original);
+                    bool isChecked = original;
+                    if (canToggle && id != null && edits.TryGetValue(id, out string approved) &&
+                        (approved != null) != original && (approved == null || approved == package.ReviewDigest))
+                    {
+                        isChecked = approved != null;
+                        keptEdits[id] = approved;
+                    }
 
                     var box = new CheckBox
                     {
@@ -385,10 +388,10 @@ namespace PaintClone
                     };
                     AutomationProperties.SetName(box, PluginPackageLabel(package));
                     box.Click += (_, _) => OnRowClicked(box, index);
-                    rows.Add(box);
                     previous.Add(isChecked);
                     rowsHost.Children.Add(box);
                 }
+                edits = keptEdits;
                 populating = false;
 
                 if (packages.Length > 0) ShowDetails(0);
@@ -403,6 +406,7 @@ namespace PaintClone
             {
                 if (populating) return;
                 ShowDetails(index);
+                var displayedPackages = packages;
                 bool newValue = box.IsChecked == true;
                 bool oldValue = previous[index];
 
@@ -420,47 +424,44 @@ namespace PaintClone
                     Revert();
                     return;
                 }
-                if (newValue && !oldValue)
+                if (newValue == oldValue) return;
+                string approved = null;
+                if (newValue)
                 {
                     var reviewed = packages[index];
                     try
                     {
                         string digest = PluginHost.Review(reviewed);
-                        if (!await Dialogs.Confirm(window, "Enable plugin", PluginEnableConsent +
-                            Environment.NewLine + reviewed.Manifest.Name + " " + reviewed.Manifest.Version + " (" + reviewed.Manifest.Id + ")"))
+                        bool confirmed = await Dialogs.Confirm(window, "Enable plugin", PluginEnableConsent +
+                            Environment.NewLine + reviewed.Manifest.Name + " " + reviewed.Manifest.Version + " (" + reviewed.Manifest.Id + ")");
+                        if (windowClosed || !ReferenceEquals(packages, displayedPackages)) return;
+                        if (!confirmed)
                         {
                             Revert();
                             return;
                         }
                         reviewed.ReviewDigest = digest;
+                        approved = digest;
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
                     {
+                        if (windowClosed || !ReferenceEquals(packages, displayedPackages)) return;
                         Revert();
                         await Dialogs.Info(window, "Could not review plugin", error.Message);
                         return;
                     }
                 }
+                string id = packages[index].Manifest.Id;
+                if (newValue == baseline[index]) edits.Remove(id);
+                else edits[id] = approved;
                 previous[index] = newValue;
                 UpdateApplyState();
             }
 
-            Dictionary<string, bool> CollectStaged()
-            {
-                var staged = new Dictionary<string, bool>(StringComparer.Ordinal);
-                for (int i = 0; i < packages.Length; i++)
-                {
-                    string id = packages[i].Manifest?.Id;
-                    if (id != null && CanToggle(i)) staged[id] = rows[i].IsChecked == true;
-                }
-                return staged;
-            }
-
             detect.Click += (_, _) =>
             {
-                var staged = CollectStaged();
                 context.RefreshCatalog();
-                Populate(staged);
+                Populate();
             };
 
             open.Click += async (_, _) =>
@@ -502,7 +503,8 @@ namespace PaintClone
             {
                 try
                 {
-                    context.SaveEnabled(DisplayedIds(), CheckedIds());
+                    if (!usePreferences || edits.Count == 0) return;
+                    context.SaveEdits(edits);
                     context.RefreshCatalog();
                     window.Close();
                 }
@@ -510,18 +512,9 @@ namespace PaintClone
                 {
                     await Dialogs.Info(window, "Could not save plugin settings", error.Message);
                 }
-
-                IEnumerable<string> DisplayedIds() => Enumerable.Range(0, packages.Length)
-                    .Where(CanToggle).Where(i => packages[i].Manifest != null)
-                    .Select(i => packages[i].Manifest.Id);
-                IEnumerable<string> CheckedIds() => Enumerable.Range(0, packages.Length)
-                    .Where(CanToggle).Where(i => packages[i].Manifest != null && previous[i] && rows[i].IsChecked == true)
-                    .Select(i => packages[i].Manifest.Id);
             };
 
-            populating = true;
             Populate();
-            populating = false;
             DragDrop.SetAllowDrop(window, true);
             window.AddHandler(DragDrop.DragEnterEvent, (_, e) =>
             {
@@ -546,7 +539,8 @@ namespace PaintClone
                 foreach (string folder in folders)
                 {
                     await InstallPluginFolderAsync(folder, window);
-                    Populate(CollectStaged());
+                    if (windowClosed) return;
+                    Populate();
                 }
             });
             await window.ShowDialog(owner ?? this);
