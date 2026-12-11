@@ -54,21 +54,35 @@ namespace PaintClone
                     SuggestedFileName = LayerOutputFileStem(layer.Name),
                     DefaultExtension = "png",
                     FileTypeChoices = new[] { LayerPngFileType },
-                    ShowOverwritePrompt = true,
+                    // Confirm the actual filename after any extension is added.
+                    ShowOverwritePrompt = false,
                 });
                 if (file == null || windowClosed || doc != document || document.Active != layer) return;
 
-                var path = file.TryGetLocalPath();
-                if (string.IsNullOrEmpty(path))
-                    throw new IOException("Choose a local file for the layer PNG.");
-                if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
-                using var bitmap = Px.Clone(layer.Bmp);
-                await Task.Run(() => bitmap.Save(path, SDI.ImageFormat.Png));
+                await ExportPickedActiveLayerAsync(document, layer, file.TryGetLocalPath());
             }
             catch (Exception error)
             {
                 if (!windowClosed) await Dialogs.Info(this, "Could not export layer", error.Message);
             }
+        }
+
+        internal async Task ExportPickedActiveLayerAsync(Document document, Layer layer, string path)
+        {
+            if (windowClosed || doc != document || document.Active != layer) return;
+            if (string.IsNullOrEmpty(path))
+                throw new IOException("Choose a local file for the layer PNG.");
+            if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(this, "Replace existing layer PNG?",
+                $"Replace {Path.GetFileName(path)} with the exported layer?")) return;
+            if (windowClosed || doc != document || document.Active != layer
+                || layer.Settings.Draft || layer.Settings.Adjustment != null) return;
+
+            using var bitmap = Px.Clone(layer.Bmp);
+            // Commit only after encoding succeeds, and don't overwrite a late-arriving file.
+            await Task.Run(() => AtomicDocumentWrite.Write(path,
+                staging => bitmap.Save(staging, SDI.ImageFormat.Png), overwrite));
         }
 
         private async void OnExportAllLayers(object sender, RoutedEventArgs e)
