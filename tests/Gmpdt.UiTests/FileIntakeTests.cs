@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using PaintClone;
@@ -88,6 +89,36 @@ public class FileIntakeTests
             Assert.True(tabs[1].GetProperty("active").GetBoolean());
             Assert.Equal(16, tabs[0].GetProperty("width").GetInt32());
             Assert.Equal(20, tabs[1].GetProperty("width").GetInt32());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Startup_Intake_Reports_Failures_Without_Blocking_A_Valid_Image()
+    {
+        using var session = new Session();
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-intake-report-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string missing = Path.Combine(root, "missing image.png");
+        string corrupt = Path.Combine(root, "unreadable.png");
+        string valid = Path.Combine(root, "good image.png");
+        try
+        {
+            File.WriteAllText(corrupt, "not an image");
+            using (var bitmap = Px.Make(16, 12)) DocumentIo.Export(bitmap, valid);
+
+            await session.Window.IntakeStartupFilesAsync(new[] { missing, corrupt, valid });
+
+            var tabs = State(session.Window).GetProperty("tabs");
+            Assert.Equal(1, tabs.GetArrayLength());
+            Assert.Equal(valid, tabs[0].GetProperty("path").GetString());
+            string status = session.Window.FindControl<TextBlock>("StatusLeft").Text;
+            Assert.Equal("Could not open at startup: missing image.png (file not found), plus 1 other file.", status);
+            Assert.DoesNotContain(root, status);
+            Assert.Empty(session.Window.OwnedWindows);
         }
         finally
         {
