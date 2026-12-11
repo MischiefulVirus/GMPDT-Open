@@ -213,7 +213,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(list, "Recovery copies list");
             var note = new TextBlock
             {
-                Text = "Recovery copies open as unsaved tabs. Nothing here replaces the original image.",
+                Text = "Loading recovery copies…",
                 TextWrapping = TextWrapping.Wrap,
             };
             var restore = new Button { Content = "Open Recovered Copy", IsDefault = true };
@@ -225,10 +225,16 @@ public sealed partial class MainWindow
                 restore.IsEnabled = delete.IsEnabled = !busy && list.SelectedItem is RecoveryStore.Entry;
                 close.IsEnabled = !busy;
             }
-            void LoadEntries()
+            async Task LoadEntriesAsync(Window dialog)
             {
-                list.ItemsSource = store.List();
-                if (list.Items.Count > 0) list.SelectedIndex = 0;
+                var entries = await Task.Run(store.List);
+                if (windowClosed || !dialog.IsVisible) return;
+                list.ItemsSource = entries;
+                if (list.Items.Count > 0)
+                {
+                    note.Text = "Recovery copies open as unsaved tabs. Nothing here replaces the original image.";
+                    list.SelectedIndex = 0;
+                }
                 else note.Text = "There are no recovery copies. Use File → Recovery → Save Recovery Copy Now on a regular raster tab, " +
                     "or enable auto-save under Settings → Recovery. " + PrecisionRecoveryNotice;
                 Sync();
@@ -278,7 +284,7 @@ public sealed partial class MainWindow
                         $"Delete the local recovery copy of “{selected.Name}”? The original image is not affected."))
                     {
                         await Task.Run(() => store.Delete(selected.FileName));
-                        LoadEntries();
+                        await LoadEntriesAsync(dialog);
                     }
                 }
                 catch (Exception error) when (RecoveryFailure(error))
@@ -287,9 +293,21 @@ public sealed partial class MainWindow
                 }
                 finally { busy = false; Sync(); }
             };
-            LoadEntries();
-            await dialog.ShowDialog(this);
+            Sync();
+            var dialogLifetime = dialog.ShowDialog(this);
+            _ = LoadInitialEntriesAsync();
+            await dialogLifetime;
             if (!windowClosed) view.Focus();
+
+            async Task LoadInitialEntriesAsync()
+            {
+                try { await LoadEntriesAsync(dialog); }
+                catch (Exception error) when (RecoveryFailure(error))
+                {
+                    if (!windowClosed && dialog.IsVisible)
+                        note.Text = "Could not list recovery copies. Close this window and try again. " + error.Message;
+                }
+            }
         }
         catch (Exception error) when (RecoveryFailure(error))
         {
