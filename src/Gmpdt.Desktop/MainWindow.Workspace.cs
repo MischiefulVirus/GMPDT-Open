@@ -14,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.LogicalTree;
 using SkiaSharp;
 using SD = System.Drawing;
@@ -31,17 +32,12 @@ namespace PaintClone
             "Add New Layer", "Delete Layer", "Duplicate Layer", "Move Layer Up", "Move Layer Down", "Merge Layer Down",
             "Best Fit", "Zoom Out", "Zoom In", "Swap", "History", "Visible", "Palette", "Gradient", "Finish", "Cancel", "Line", "Rectangle", "Ellipse", "Rounded Rectangle"
         };
-        private static readonly Lazy<Dictionary<string, IImage>> SharedWorkspaceIcons = new(LoadWorkspaceIcons);
+        // Avalonia drawing images, cropped bitmaps and pens belong to their UI dispatcher.
+        // Share the atlas and artwork across windows within a dispatcher, not across sessions.
+        private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, IImage>> WorkspaceIcons = new();
         private static readonly Lazy<Bitmap> SharedColorWheel = new(BuildColorWheel);
-        private static readonly IPen ToolIconPen = new Pen(new SolidColorBrush(Color.Parse("#F2F2F2")), 1.35)
-        {
-            LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
-        };
-        private static readonly IPen ToolIconAccent = new Pen(new SolidColorBrush(Color.Parse("#C2B1FF")), 1.6)
-        {
-            LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
-        };
-        private readonly Dictionary<string, IImage> workspaceIcons = SharedWorkspaceIcons.Value;
+        private readonly Dictionary<string, IImage> workspaceIcons =
+            WorkspaceIcons.GetValue(Dispatcher.UIThread, static _ => LoadWorkspaceIcons());
         private readonly ConditionalWeakTable<SD.Bitmap, Bitmap> layerThumbnails = new();
         private readonly ConditionalWeakTable<CompactInkRaster, Bitmap> inkThumbnails = new();
         private bool syncingZoom;
@@ -60,10 +56,18 @@ namespace PaintClone
                 });
             // Lasso and Magic Wand are drawn as vectors from the EditorIcons geometry instead of
             // adding entries to the rasterized atlas.
-            icons.Add("Lasso Select", BuildLassoIcon());
-            icons.Add("Magic Wand", BuildMagicWandIcon());
-            icons.Add("Zoom", BuildZoomIcon());
-            icons.Add("Pan", BuildPanIcon());
+            var pen = new Pen(new SolidColorBrush(Color.Parse("#F2F2F2")), 1.35)
+            {
+                LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
+            };
+            var accent = new Pen(new SolidColorBrush(Color.Parse("#C2B1FF")), 1.6)
+            {
+                LineJoin = PenLineJoin.Round, LineCap = PenLineCap.Round,
+            };
+            icons.Add("Lasso Select", BuildLassoIcon(pen, accent));
+            icons.Add("Magic Wand", BuildMagicWandIcon(pen, accent));
+            icons.Add("Zoom", BuildZoomIcon(pen, accent));
+            icons.Add("Pan", BuildPanIcon(pen));
             icons.Add("Move Selected Pixels", LoadEditorIcon("Move Selected Pixels"));
             icons.Add("Move Selection", LoadEditorIcon("Move Selection"));
             icons.Add("Pick Layer", LoadEditorIcon("Pick Layer"));
@@ -117,7 +121,7 @@ namespace PaintClone
             return geometry;
         }
 
-        private static IImage BuildLassoIcon()
+        private static IImage BuildLassoIcon(IPen pen, IPen accent)
         {
             var body = SmoothClosedGeometry(new[]
             {
@@ -126,12 +130,12 @@ namespace PaintClone
             });
             var tail = Polyline(new[] { new Point(7, 14), new Point(8, 17), new Point(12, 17) }, closed: false);
             var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing { Geometry = body, Pen = ToolIconPen });
-            group.Children.Add(new GeometryDrawing { Geometry = tail, Pen = ToolIconAccent });
+            group.Children.Add(new GeometryDrawing { Geometry = body, Pen = pen });
+            group.Children.Add(new GeometryDrawing { Geometry = tail, Pen = accent });
             return new DrawingImage { Drawing = group };
         }
 
-        private static IImage BuildMagicWandIcon()
+        private static IImage BuildMagicWandIcon(IPen pen, IPen accent)
         {
             var shaft = Polyline(new[] { new Point(4, 16), new Point(11, 9) }, closed: false);
             var star = Polyline(new[]
@@ -140,26 +144,26 @@ namespace PaintClone
                 new Point(19, 6), new Point(16, 7), new Point(15, 11), new Point(14, 7),
             }, closed: true);
             var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing { Geometry = shaft, Pen = ToolIconPen });
-            group.Children.Add(new GeometryDrawing { Geometry = star, Pen = ToolIconAccent });
+            group.Children.Add(new GeometryDrawing { Geometry = shaft, Pen = pen });
+            group.Children.Add(new GeometryDrawing { Geometry = star, Pen = accent });
             return new DrawingImage { Drawing = group };
         }
 
-        private static IImage BuildZoomIcon()
+        private static IImage BuildZoomIcon(IPen pen, IPen accent)
         {
             var lens = new EllipseGeometry(new Rect(3, 3, 10, 10));
             var handle = Polyline(new[] { new Point(12, 12), new Point(17, 17) }, closed: false);
             var horizontal = Polyline(new[] { new Point(5, 8), new Point(11, 8) }, closed: false);
             var vertical = Polyline(new[] { new Point(8, 5), new Point(8, 11) }, closed: false);
             var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing { Geometry = lens, Pen = ToolIconPen });
-            group.Children.Add(new GeometryDrawing { Geometry = handle, Pen = ToolIconPen });
-            group.Children.Add(new GeometryDrawing { Geometry = horizontal, Pen = ToolIconAccent });
-            group.Children.Add(new GeometryDrawing { Geometry = vertical, Pen = ToolIconAccent });
+            group.Children.Add(new GeometryDrawing { Geometry = lens, Pen = pen });
+            group.Children.Add(new GeometryDrawing { Geometry = handle, Pen = pen });
+            group.Children.Add(new GeometryDrawing { Geometry = horizontal, Pen = accent });
+            group.Children.Add(new GeometryDrawing { Geometry = vertical, Pen = accent });
             return new DrawingImage { Drawing = group };
         }
 
-        private static IImage BuildPanIcon()
+        private static IImage BuildPanIcon(IPen pen)
         {
             var hand = Polyline(new[]
             {
@@ -171,7 +175,7 @@ namespace PaintClone
             }, closed: false);
             return new DrawingImage
             {
-                Drawing = new GeometryDrawing { Geometry = hand, Pen = ToolIconPen },
+                Drawing = new GeometryDrawing { Geometry = hand, Pen = pen },
             };
         }
 
