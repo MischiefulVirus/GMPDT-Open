@@ -65,6 +65,12 @@ namespace PaintClone
             return label;
         }
 
+        private bool IsFontPickerLetterKey(KeyEventArgs e) =>
+            textFamily != null &&
+            (textFamily.IsDropDownOpen || textFamily.IsKeyboardFocusWithin || ReferenceEquals(e.Source, textFamily)) &&
+            e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+            (int)e.Key >= (int)Key.A && (int)e.Key <= (int)Key.Z;
+
         private void InitializeTextTool()
         {
             textOptionsHost = this.FindControl<ContentControl>("TextOptionsHost");
@@ -77,7 +83,7 @@ namespace PaintClone
                 .ToArray();
             textFamily = new ComboBox
             {
-                Width = 139, ItemsSource = fonts, SelectedItem = "Arial",
+                Width = 139, ItemsSource = fonts, SelectedItem = "Arial", IsTextSearchEnabled = true,
                 ItemTemplate = new FuncDataTemplate<string>((family, _) =>
                 {
                     var row = new Grid { ColumnDefinitions = new ColumnDefinitions("165,8,*"), MinHeight = 24 };

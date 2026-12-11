@@ -4,6 +4,13 @@ This guide uses the unified Windows/Linux desktop editor. Start with a plain
 pen and separate ink and color layers, then build specialty brushes in
 **Brush Lab**. The recipes give starting values, not required settings.
 
+
+**Canvas shortcuts for the regular raster brush:** Hold **Alt** and left-click
+to sample a color without switching tools. This also works with Pencil.
+With Brush, hold **Alt** and right-drag horizontally to change the diameter;
+**Esc** cancels the size change. The brackets still work. These mouse shortcuts
+leave pen input, layer-mask editing, and editable vector-ink gestures alone.
+
 ## Ink and color a shape
 
 1. Open the [Afterimage starter project](examples/afterimage-starter.ora), or
