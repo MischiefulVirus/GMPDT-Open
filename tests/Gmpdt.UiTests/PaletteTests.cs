@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -13,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintClone;
 using Xunit;
 
@@ -311,6 +313,50 @@ public class PaletteTests : IDisposable
         window.MouseUp(point.Value, MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0x80FF0000u, window.SecondaryArgb);
+    }
+
+    [AvaloniaFact]
+    public async Task Export_Confirms_The_Actual_Palette_Name_Before_Replacing_It()
+    {
+        using var s = new Session(root);
+        var window = s.Window;
+        string stem = Path.Combine(root, "swatches");
+        string path = stem + ".json";
+        byte[] previous = "original user file"u8.ToArray();
+        File.WriteAllBytes(path, previous);
+
+        foreach (var (chosen, accept) in new[] { (stem, false), (path, false), (stem, true) })
+        {
+            var export = window.ExportPickedPaletteAsync(chosen);
+            Dispatcher.UIThread.RunJobs();
+            var prompt = Assert.Single(window.OwnedWindows);
+            Assert.Equal("Replace existing palette?", prompt.Title);
+            Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("swatches.json", StringComparison.Ordinal) == true);
+            Assert.Equal(previous, File.ReadAllBytes(path));
+
+            var response = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, accept ? "OK" : "Cancel"));
+            Click(response);
+            await export;
+            Assert.Empty(window.OwnedWindows);
+            if (!accept) Assert.Equal(previous, File.ReadAllBytes(path));
+        }
+
+        Assert.False(File.Exists(stem));
+        Assert.Equal(window.PaletteSwatches.Count, PaletteFiles.Load(path).Colors.Length);
+    }
+
+    [AvaloniaFact]
+    public async Task Export_Creates_A_New_Palette_Without_A_Replace_Prompt()
+    {
+        using var s = new Session(root);
+        string stem = Path.Combine(root, "new-swatches");
+        var export = s.Window.ExportPickedPaletteAsync(stem);
+        Assert.Empty(s.Window.OwnedWindows);
+        await export;
+        Assert.Equal(s.Window.PaletteSwatches.Count, PaletteFiles.Load(stem + ".json").Colors.Length);
+        Assert.False(File.Exists(stem));
     }
 
     [AvaloniaFact]

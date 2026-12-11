@@ -510,30 +510,45 @@ namespace PaintClone
 
         private async System.Threading.Tasks.Task ExportPaletteAsync()
         {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Export Palette",
+                // The app may add .json after the picker closes. Ask about the final path.
+                ShowOverwritePrompt = false,
                 SuggestedFileName = string.IsNullOrWhiteSpace(paletteName) ? "Palette" : paletteName,
                 DefaultExtension = "json",
                 FileTypeChoices = PalettePickerTypes(PaletteFiles.ExportFilter),
             });
             if (file == null) return;
+            await ExportPickedPaletteAsync(file.TryGetLocalPath());
+        }
 
-            string path = file.TryGetLocalPath();
+        internal async System.Threading.Tasks.Task ExportPickedPaletteAsync(string path)
+        {
+            if (windowClosed) return;
             if (string.IsNullOrEmpty(path))
             {
                 await Dialogs.Info(this, "Could not export palette", "Choose a location on this computer.");
                 return;
             }
             if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".json";
-            if (!TryExportPalette(path, out string error))
+            // A target that appears only after this check was never approved for replacement.
+            bool overwrite = File.Exists(path);
+            if (overwrite && !await Dialogs.Confirm(this, "Replace existing palette?",
+                $"Replace {Path.GetFileName(path)} with the exported palette?")) return;
+            if (windowClosed) return;
+
+            if (!TryExportPalette(path, overwrite, out string error))
                 await Dialogs.Info(this, "Could not export palette", error);
             else
                 this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
         }
 
         /// <summary>Writes the active palette to a local path using the shared encoders.</summary>
-        public bool TryExportPalette(string path, out string error)
+        public bool TryExportPalette(string path, out string error) =>
+            TryExportPalette(path, overwrite: true, out error);
+
+        private bool TryExportPalette(string path, bool overwrite, out string error)
         {
             error = null;
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
@@ -544,7 +559,7 @@ namespace PaintClone
 
             try
             {
-                PaletteFiles.Save(path, paletteName, paletteColors, overwrite: true);
+                PaletteFiles.Save(path, paletteName, paletteColors, overwrite);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
