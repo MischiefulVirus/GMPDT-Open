@@ -70,16 +70,32 @@ internal static partial class PluginHost
 
     internal static void SaveEnabled(IEnumerable<string> displayedIds, IEnumerable<string> checkedIds)
     {
+        var edits = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in displayedIds) edits[id] = null;
+        foreach (var id in checkedIds)
+        {
+            var package = Packages.SingleOrDefault(p => p.Manifest?.Id == id);
+            edits[id] = package?.ReviewDigest ?? throw new InvalidDataException(Changed);
+        }
+        SaveApprovalEdits(edits);
+    }
+
+    // Null revokes one ID. An enable carries the exact digest from its consent
+    // prompt, not a later catalog refresh. Leave all other saved choices alone.
+    internal static void SaveApprovalEdits(IReadOnlyDictionary<string, string> edits)
+    {
+        if (edits.Count == 0) return;
         Dictionary<string, string> pins;
         try { pins = ReadPins(out _); }
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         { pins = new(StringComparer.Ordinal); } // Malformed and legacy approvals never authorize bytes.
-        foreach (var id in displayedIds) pins.Remove(id);
-        foreach (var id in checkedIds)
+        foreach (var (id, approved) in edits)
         {
+            if (approved == null) { pins.Remove(id); continue; }
             var package = Packages.SingleOrDefault(p => p.Manifest?.Id == id);
-            if (package?.ReviewDigest == null || package.ReviewDigest != Review(package)) throw new InvalidDataException(Changed);
-            pins[id] = package.ReviewDigest;
+            if (package?.ReviewDigest != approved || Review(package) != approved)
+                throw new InvalidDataException(Changed);
+            pins[id] = approved;
         }
         if (pins.Count > MaxApprovals) throw new InvalidDataException("Too many approved plugins.");
         Directory.CreateDirectory(Root);

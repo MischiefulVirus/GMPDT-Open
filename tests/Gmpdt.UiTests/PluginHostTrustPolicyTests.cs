@@ -81,6 +81,23 @@ public sealed class PluginHostTrustPolicyTests
     }
 
     [Fact]
+    public void ApplyingANewerCatalogStillUsesTheDigestFromTheOriginalConsent()
+    {
+        using var setup = new Catalog();
+        var first = Assert.Single(PluginHost.Packages);
+        string initial = PluginHost.Review(first);
+
+        File.WriteAllText(Path.Combine(setup.Package, "resources", "curve.txt"), "new default curve");
+        PluginHost.Refresh(); // Nothing is enabled. Read the updated metadata only.
+        var updated = Assert.Single(PluginHost.Packages);
+        updated.ReviewDigest = PluginHost.Review(updated);
+        Assert.NotEqual(initial, updated.ReviewDigest);
+        var requested = new System.Collections.Generic.Dictionary<string, string> { [Catalog.Id] = initial };
+        Assert.Throws<InvalidDataException>(() => PluginHost.SaveApprovalEdits(requested));
+        Assert.False(File.Exists(Path.Combine(setup.Root, "enabled.json")));
+    }
+
+    [Fact]
     public void CannotApplyConsentForStaleOrUnreviewedBytes()
     {
         using var setup = new Catalog();

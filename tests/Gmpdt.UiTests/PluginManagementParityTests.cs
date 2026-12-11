@@ -117,6 +117,81 @@ public class PluginManagementParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void DetectDropsAStagedEnableWhenItsReviewedFilesChange()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            WriteManifest(root, "one", "demo.one", name: "One");
+            LoadRoot(root);
+            var context = Context(usePreferences: true, refresh: () =>
+            {
+                PluginHost.Refresh();
+                var current = Assert.Single(PluginHost.Packages);
+                current.ReviewDigest = PluginHost.Review(current); // Another review, not a saved enable.
+            });
+            using var session = new Session();
+            var task = session.Window.ShowManagePluginsAsync(context);
+            var dialog = PumpForDialog(session.Window, MainWindow.PluginManagerTitle);
+            var first = CheckBoxByName(dialog, "One");
+            first.IsChecked = true;
+            ClickRow(first);
+            Click(PumpForDialog(dialog, "Enable plugin"), "OK");
+            PumpUntil(() => ButtonByContent(dialog, "Apply").IsEnabled, "consent should stage an edit");
+
+            File.WriteAllText(Path.Combine(root, "one", "readme.txt"), "updated documentation");
+            Click(dialog, "Detect Plugins");
+            Assert.False(CheckBoxByName(dialog, "One").IsChecked);
+            Assert.False(ButtonByContent(dialog, "Apply").IsEnabled);
+            Assert.False(File.Exists(Path.Combine(root, "enabled.json")));
+            Click(dialog, "Cancel");
+            PumpUntil(() => task.IsCompleted, "cancel should close the manager");
+        }
+        finally { ResetCatalog(); Cleanup(root); }
+    }
+
+    [AvaloniaFact]
+    public void DetectRereadsUntouchedRowsAndApplyOnlySavesExplicitChanges()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            WriteManifest(root, "one", "demo.one", name: "One");
+            WriteManifest(root, "two", "demo.two", name: "Two");
+            WriteManifest(root, "three", "demo.three", name: "Three");
+            LoadRoot(root);
+
+            // Model two normal editor windows, without granting or running any code.
+            var enabled = new HashSet<string>(StringComparer.Ordinal) { "demo.one", "demo.two" };
+            var context = Context(usePreferences: true, refresh: () => { });
+            context.ReadEnabled = () => new HashSet<string>(enabled, StringComparer.Ordinal);
+            IReadOnlyDictionary<string, string> saved = null;
+            context.SaveEdits = edits => saved = new Dictionary<string, string>(edits);
+            using var session = new Session();
+            var task = session.Window.ShowManagePluginsAsync(context);
+            var dialog = PumpForDialog(session.Window, MainWindow.PluginManagerTitle);
+            Assert.False(ButtonByContent(dialog, "Apply").IsEnabled);
+
+            var first = CheckBoxByName(dialog, "One");
+            first.IsChecked = false;
+            ClickRow(first);
+            enabled.Remove("demo.two");
+            enabled.Add("demo.three");
+            Click(dialog, "Detect Plugins");
+
+            Assert.False(CheckBoxByName(dialog, "One").IsChecked);
+            Assert.False(CheckBoxByName(dialog, "Two").IsChecked);
+            Assert.True(CheckBoxByName(dialog, "Three").IsChecked);
+            Click(dialog, "Apply");
+            PumpUntil(() => task.IsCompleted, "apply should save the explicit edit");
+            var change = Assert.Single(saved);
+            Assert.Equal("demo.one", change.Key);
+            Assert.Null(change.Value);
+        }
+        finally { ResetCatalog(); Cleanup(root); }
+    }
+
     // ------------------------------------------------------------------ policy
 
     [AvaloniaFact]
@@ -389,7 +464,7 @@ public class PluginManagementParityTests
         CatalogError = () => PluginHost.CatalogError,
         ReadEnabled = () => PluginHost.ReadEnabled(),
         RefreshCatalog = refresh,
-        SaveEnabled = (displayed, enabled) => PluginHost.SaveEnabled(displayed, enabled),
+        SaveEdits = PluginHost.SaveApprovalEdits,
     };
 
     private static void RefreshCatalog() => PluginHost.Refresh();
