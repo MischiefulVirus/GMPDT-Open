@@ -2,6 +2,7 @@
 """Smoke the real user-facing launcher/installer on a dedicated GitHub-hosted runner."""
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -73,6 +74,57 @@ def smoke_start(folder, version, scratch):
         started.wait(timeout=15)
 
 
+def windows_association_probe(extracted, installed, version):
+    """Inspect only this edition's shell registration in the ephemeral Windows runner."""
+    import winreg
+
+    marker = (extracted / "app/BUILD-INFO.txt").read_text(encoding="utf-8").splitlines()[0]
+    sha = marker.split()[1]
+    edition = f"{sha[:7]}-dotnet-{version}"
+    progid = f"GMPDT.Image.{edition}"
+    registered = f"GMPDT-{edition}"
+    capability = rf"Software\GMPDT\Editions\{edition}\Capabilities"
+    definition = Path(__file__).resolve().parents[1] / "packaging/bootstrap/WindowsImageAssociations.iss"
+    extensions = re.findall(r'Software\\Classes\\(\.[a-z0-9]+)\\OpenWithProgids"', definition.read_text(encoding="utf-8"))
+    if not extensions:
+        raise RuntimeError("Missing Windows association expectations")
+
+    def read(key, name=""):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+                return winreg.QueryValueEx(handle, name)
+        except FileNotFoundError:
+            return None
+
+    def defaults():
+        return {
+            ext: (
+                read(rf"Software\Classes\{ext}"),
+                read(rf"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice", "ProgId"),
+            ) for ext in extensions
+        }
+
+    original = defaults()
+
+    def check(is_installed):
+        if defaults() != original:
+            raise RuntimeError("Installer changed an existing Windows default image app")
+        expected = [
+            (r"Software\RegisteredApplications", registered, capability),
+            (capability, "ApplicationName", f"GMPDT ({edition})"),
+            (rf"Software\Classes\{progid}\shell\open\command", "", f'"{installed / "GMPDT.exe"}" "%1"'),
+        ]
+        for ext in extensions:
+            expected.extend([
+                (rf"Software\Classes\{ext}\OpenWithProgids", progid, ""),
+                (capability + r"\FileAssociations", ext, progid),
+            ])
+        for key, name, value in expected:
+            if read(key, name) != ((value, winreg.REG_SZ) if is_installed else None):
+                raise RuntimeError(f"Unexpected GMPDT association after {'install' if is_installed else 'uninstall'}: {key} ({name})")
+    return check
+
+
 def smoke_archive_and_installer(archive, setup, version, tmp, unpack):
     extracted = tmp / "extracted offline download"
     unpack(archive, extracted)
@@ -91,7 +143,10 @@ def smoke_archive_and_installer(archive, setup, version, tmp, unpack):
         raise RuntimeError("Setup unexpectedly accepted a nonempty destination")
     if keep.read_bytes() != b"mine" or list(occupied.iterdir()) != [keep]:
         raise RuntimeError("Setup touched files in a nonempty destination")
+    check_associations = windows_association_probe(extracted / "GMPDT", installed, version)
+    check_associations(False)
     subprocess.run([setup, *flags, "/DIR=" + str(installed)], check=True, timeout=180)
+    check_associations(True)
     installed_scratch = tmp / "installer-smoke"
     installed_scratch.mkdir()
     smoke_start(installed, version, installed_scratch)
@@ -106,3 +161,4 @@ def smoke_archive_and_installer(archive, setup, version, tmp, unpack):
         time.sleep(.25)
     if note.read_bytes() != b"keep this" or (installed / "GMPDT.exe").exists():
         raise RuntimeError("Per-user uninstall failed or removed a user-owned file")
+    check_associations(False)
