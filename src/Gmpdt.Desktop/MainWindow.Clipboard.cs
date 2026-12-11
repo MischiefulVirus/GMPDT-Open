@@ -113,6 +113,7 @@ namespace PaintClone
         {
             var document = doc;
             var tab = document == null ? null : documents.Find(item => item.Document == document);
+            var targetLayer = document?.Active;
             var history = document?.Hist[document.HI];
 
             // The current system clipboard wins, even if GMPDT copied something earlier.
@@ -139,6 +140,14 @@ namespace PaintClone
             // clipboard was being read; never paste into a stale editor surface.
             if (doc != document || tab == null || !documents.Contains(tab) ||
                 document.Hist[document.HI] != history || painting) return;
+            // Selecting a different layer does not create a history entry. Paste as
+            // New Layer also uses this anchor to choose the new layer's folder and position.
+            if (document.Active != targetLayer)
+            {
+                this.FindControl<TextBlock>("StatusLeft").Text = "Paste canceled: the active layer changed. Paste again on the intended layer.";
+                return;
+            }
+
 
             var topLeft = view.ToImageUnclamped(new Point(0, 0));
             var position = new SD.PointF(
