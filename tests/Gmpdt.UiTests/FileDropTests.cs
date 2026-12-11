@@ -435,6 +435,58 @@ public class FileDropTests
         finally { File.Delete(image); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Active_Layer_Drop_Opens_A_Separate_Tab_If_The_Target_Changes(bool editSameLayer)
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        var choice = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool chooserOpened = false;
+        window.DropDestinationOverride = _ => { chooserOpened = true; return choice.Task; };
+        string image = Path.Combine(Path.GetTempPath(), "gmpdt-drop-stale-" + Guid.NewGuid().ToString("N") + ".png");
+
+        try
+        {
+            var original = session.View.Document;
+            Execute(window, "add_layer", new { name = "Original target" });
+            using (var bitmap = Px.Make(12, 9)) DocumentIo.Export(bitmap, image);
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(image);
+            var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            item.Set(DataFormat.File, file);
+            transfer.Add(item);
+
+            var point = CanvasCenter(window, session.View);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+            PumpUntil(() => chooserOpened, "the file drop did not reach its destination chooser");
+            if (editSameLayer)
+                Execute(window, "set_layer", new { name = "Edited during drop" });
+            else
+                Execute(window, "select_layer", new { index = 0 });
+            int historyIndex = original.HI;
+            int activeLayer = original.Cur;
+            choice.SetResult(MainWindow.FileDropActiveLayer);
+
+            PumpUntil(() => TabCount(window) == 2 || window.HasPlacement, "the drop did not resolve");
+            Assert.False(window.HasPlacement);
+            Assert.Equal(image, session.View.Document.FilePath);
+            Assert.Equal(historyIndex, original.HI);
+            Assert.Equal(activeLayer, original.Cur);
+            Assert.Equal(2, original.Layers.Count);
+            original.MarkSaved();
+        }
+        finally
+        {
+            choice.TrySetResult(null);
+            session.View.Document?.MarkSaved();
+            File.Delete(image);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Default_Destination_Stages_A_Movable_Pending_Placement()
     {
