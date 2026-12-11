@@ -41,6 +41,9 @@ original arrangement.
 - Under **Studio → Arrange Panels**, swap Tools and Inspector, reorder **History**,
   **Layers**, and **Colors**, or float a panel into its own window. Closing a
   floating panel docks the actual panel again, without changing the document.
+- Use **Studio → Restore Default Layout → Save Layout** to save a named setup.
+  Apply it from the same submenu, or choose **Manage Layouts** to rename or
+  delete it. **Restore Defaults** returns to the original arrangement.
 - For a Layers-only sidebar, choose **Studio → Arrange Panels → History →
   Show Panel** to uncheck it; do the same for Colors. Hidden panes don't leave
   gaps. If you hide all three, the sidebar and its divider disappear. A hidden

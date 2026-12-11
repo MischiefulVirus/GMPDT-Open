@@ -138,26 +138,31 @@ public sealed partial class MainWindow
 
     internal async Task OnRecoveryTickAsync()
     {
-        if (windowClosed || recoveryWriting || recoveryStore?.Enabled != true || recoveryBrowsing) return;
-        var candidate = documents.Select(tab => tab.Document)
-            .Where(d => d.Dirty && d.HI >= 0)
-            .Select(d => (Document: d, Slot: GetRecoverySlot(d)))
-            .Where(item => item.Document.Hist[item.Document.HI].Revision != item.Slot.Revision)
+        var store = recoveryStore;
+        if (!CanContinue()) return;
+        var candidates = documents.Where(tab => tab.Document.Dirty && tab.Document.HI >= 0)
+            .Select(tab => (Tab: tab, Slot: GetRecoverySlot(tab.Document)))
+            .Where(item => item.Tab.Document.Hist[item.Tab.Document.HI].Revision != item.Slot.Revision)
             .OrderBy(item => item.Slot.LastCheck)
-            .FirstOrDefault();
-        if (candidate.Document == null) return;
+            .Take(RecoveryStore.MaxCopies)
+            .ToArray();
+        if (candidates.Length == 0) return;
 
-        try
+        bool failed = false;
+        foreach (var candidate in candidates)
         {
-            await TakeRecoveryCopyAsync(candidate.Document, skipUnchanged: true);
-            recoveryReportedFailure = false;
+            if (!CanContinue()) break;
+            if (!documents.Contains(candidate.Tab) || !candidate.Tab.Document.Dirty) continue;
+            try { await TakeRecoveryCopyAsync(candidate.Tab.Document, skipUnchanged: true); }
+            catch (Exception error) when (RecoveryFailure(error)) { failed = true; }
         }
-        catch (Exception error) when (RecoveryFailure(error))
-        {
-            if (!windowClosed && !recoveryReportedFailure)
-                this.FindControl<TextBlock>("StatusLeft").Text = "Recovery copy not refreshed. Use File > Save to keep your latest edits.";
-            recoveryReportedFailure = true;
-        }
+
+        if (failed && !windowClosed && !recoveryReportedFailure)
+            this.FindControl<TextBlock>("StatusLeft").Text = "Recovery copy not refreshed. Use File > Save to keep your latest edits.";
+        recoveryReportedFailure = failed;
+
+        bool CanContinue() => !windowClosed && !recoveryWriting && !recoveryBrowsing &&
+            ReferenceEquals(store, recoveryStore) && store?.Enabled == true;
     }
 
     private RecoverySlot GetRecoverySlot(Document document) =>

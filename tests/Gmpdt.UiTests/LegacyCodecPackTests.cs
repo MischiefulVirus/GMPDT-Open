@@ -37,6 +37,18 @@ public sealed class LegacyCodecPackTests
         return true;
     }
 
+    // Worker processes release plugin file locks asynchronously on exit;
+    // retry briefly instead of failing cleanup on a teardown race.
+    private static void DeleteFolderRobust(string folder)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(folder, recursive: true); return; }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(200); }
+            catch (UnauthorizedAccessException) when (attempt < 50) { Thread.Sleep(200); }
+        }
+    }
+
     [Fact]
     public void EnablingIsExplicitPersistentAndReversible()
     {
@@ -44,7 +56,7 @@ public sealed class LegacyCodecPackTests
         string folder = NewFolder();
         try
         {
-            var registry = new CodecPluginRegistry(folder);
+            using var registry = new CodecPluginRegistry(folder);
             Assert.False(DocumentIo.CanOpen("image.sgi", registry));
             Assert.True(DocumentIo.CanOpen("image.png", registry));
             registry.Install(path);
@@ -52,7 +64,7 @@ public sealed class LegacyCodecPackTests
             Assert.True(DocumentIo.CanOpen("image.RGB", registry));
             Assert.True(DocumentIo.CanOpen("image.SUN", registry));
             Assert.Contains("*.BW", registry.Patterns());
-            var fresh = new CodecPluginRegistry(folder);
+            using var fresh = new CodecPluginRegistry(folder);
             Assert.True(DocumentIo.CanOpen("image.ras", fresh));
             fresh.Remove("gmpdt-legacy-image-formats");
             Assert.False(DocumentIo.CanOpen("image.ras", fresh));
@@ -63,7 +75,7 @@ public sealed class LegacyCodecPackTests
             // Web drops have their own stricter trust boundary, even for ordinary-looking image links.
             Assert.False(WebImageImport.TryGetFileName(new Uri("https://example.org/image.sgi"), out _));
         }
-        finally { Directory.Delete(folder, true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [Fact]
@@ -74,11 +86,11 @@ public sealed class LegacyCodecPackTests
         {
             var path = Path.Combine(folder, "old.gmpdtcodecs");
             File.WriteAllText(path, "{\"schemaVersion\":1,\"name\":\"Demo\",\"codecs\":[\"sgi\"]}");
-            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            using var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             Assert.ThrowsAny<Exception>(() => registry.Install(path));
             Assert.Empty(registry.List());
         }
-        finally { Directory.Delete(folder, true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [Fact]
@@ -87,7 +99,7 @@ public sealed class LegacyCodecPackTests
         Assert.Throws<InvalidDataException>(() => CodecLimits.Default.PixelCount(100_000, 1));
         Assert.Throws<InvalidDataException>(() => CodecLimits.Default.PixelCount(8_000, 8_000));
         if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
-        var registry = new CodecPluginRegistry(NewFolder());
+        using var registry = new CodecPluginRegistry(NewFolder());
         registry.Install(path);
         var fake = new byte[8];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(fake, uint.MaxValue);
@@ -108,7 +120,7 @@ public sealed class LegacyCodecPackTests
     public void EntireFirstFrameMatchesIndependentPixelExpectations(string ext)
     {
         if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
-        var registry = new CodecPluginRegistry(NewFolder());
+        using var registry = new CodecPluginRegistry(NewFolder());
         registry.Install(path);
         string name = "quadrants." + ext;
         using var goldens = JsonDocument.Parse(File.ReadAllBytes(Fixture("expected.json")));
@@ -134,7 +146,7 @@ public sealed class LegacyCodecPackTests
         string folder = NewFolder();
         try
         {
-            var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
+            using var registry = new CodecPluginRegistry(Path.Combine(folder, "settings"));
             registry.Install(path);
             foreach (string ext in new[] { "sgi", "ras", "xwd", "wbmp", "dcx", "avs", "mtv", "hrz" })
             {
@@ -153,7 +165,7 @@ public sealed class LegacyCodecPackTests
             registry.Remove("gmpdt-legacy-image-formats");
             Assert.ThrowsAny<Exception>(() => DocumentIo.Open(Fixture("quadrants.sgi"), registry));
         }
-        finally { Directory.Delete(folder, true); }
+        finally { DeleteFolderRobust(folder); }
     }
 
     [AvaloniaFact]
@@ -166,7 +178,7 @@ public sealed class LegacyCodecPackTests
         Dispatcher.UIThread.RunJobs();
         try
         {
-            var registry = new CodecPluginRegistry(folder);
+            using var registry = new CodecPluginRegistry(folder);
             var declined = MainWindow.ReviewImageCodecPackAsync(owner, registry, path);
             if (declined.IsFaulted) declined.GetAwaiter().GetResult();
             Click(Owned(owner, "Install codec package"), "Cancel");
@@ -182,7 +194,7 @@ public sealed class LegacyCodecPackTests
             var manager = Owned(owner, "Image Codec Packs");
             Assert.Contains(manager.GetVisualDescendants().OfType<TextBlock>(), t => t.Text != null && t.Text.StartsWith(pack.Manifest.Name, StringComparison.Ordinal));
             Click(manager, "Remove");
-            Click(Owned(manager, "Remove codec pack"), "OK");
+            Click(Owned(manager, "Remove codec package"), "OK");
             Pump(() => registry.List().Length == 0);
             Click(manager, "Close");
             Pump(() => showing.IsCompletedSuccessfully);
@@ -191,12 +203,13 @@ public sealed class LegacyCodecPackTests
         {
             foreach (var child in owner.OwnedWindows.ToArray()) child.Close();
             owner.Close();
-            Directory.Delete(folder, true);
+            DeleteFolderRobust(folder);
         }
 
         static Window Owned(Window owner, string title)
         {
-            Pump(() => owner.OwnedWindows.Any(w => w.Title == title));
+            Pump(() => owner.OwnedWindows.Any(w => w.Title == title),
+                () => "wanted '" + title + "' owned=[" + string.Join(", ", owner.OwnedWindows.Select(w => w.Title)) + "]");
             var dialog = owner.OwnedWindows.Single(w => w.Title == title);
             Dispatcher.UIThread.RunJobs();
             return dialog;
@@ -207,7 +220,7 @@ public sealed class LegacyCodecPackTests
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
         }
-        static void Pump(Func<bool> condition)
+        static void Pump(Func<bool> condition, Func<string>? detail = null)
         {
             var deadline = System.Diagnostics.Stopwatch.StartNew();
             while (!condition() && deadline.Elapsed < TimeSpan.FromSeconds(3))
@@ -215,7 +228,7 @@ public sealed class LegacyCodecPackTests
                 Dispatcher.UIThread.RunJobs();
                 Thread.Sleep(5);
             }
-            Assert.True(condition(), "The expected codec manager action did not finish.");
+            Assert.True(condition(), "The expected codec manager action did not finish. " + (detail?.Invoke() ?? ""));
         }
     }
 
@@ -223,7 +236,7 @@ public sealed class LegacyCodecPackTests
     public void BasicAvsPreservesAlphaAndMtvStopsAfterFirstFrame()
     {
         if (PackagePath("gmpdt-legacy-image-formats.gmpdtcodecs") is not { } path) return;
-        var registry = new CodecPluginRegistry(NewFolder());
+        using var registry = new CodecPluginRegistry(NewFolder());
         registry.Install(path);
         var avs = new byte[] { 0, 0, 0, 1, 0, 0, 0, 1, 63, 0xaa, 0xbb, 0xcc };
         var avsImg = registry.Decode("avs", avs);

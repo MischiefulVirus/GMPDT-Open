@@ -39,8 +39,15 @@ internal sealed record InstalledUpdateBuild(string Commit, string Runtime)
             string? line = reader.ReadLine();
             if (line is null || !line.StartsWith(commitPrefix, StringComparison.Ordinal) ||
                 !UpdateFeed.IsLowerHex(line.AsSpan(commitPrefix.Length), 40) ||
-                reader.ReadLine() != "Runtime: " + expectedRuntime ||
-                reader.ReadLine() != "Configuration: framework-dependent unified distribution" ||
+                reader.ReadLine() != "Runtime: " + expectedRuntime)
+                return null;
+            // Tolerate the optional "Version: " line emitted by the first
+            // 2.0.0 manual archives so those installs can still update.
+            // New packages remain strict (3 lines) via UpdateStaging.
+            string? third = reader.ReadLine();
+            if (third is not null && third.StartsWith("Version: ", StringComparison.Ordinal))
+                third = reader.ReadLine();
+            if (third != "Configuration: framework-dependent unified distribution" ||
                 reader.ReadLine() is not null)
                 return null;
             return new InstalledUpdateBuild(line[commitPrefix.Length..], expectedRuntime);

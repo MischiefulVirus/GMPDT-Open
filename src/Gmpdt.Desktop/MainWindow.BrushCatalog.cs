@@ -15,6 +15,7 @@ namespace PaintClone
     {
         private sealed record BrushGroupChoice(string Name) { public override string ToString() => "Group: " + Name; }
         private BrushCatalogSettings brushCatalog;
+        private BrushFavorite[] brushFavorites;
 
         private BrushCatalogSettings ReadBrushCatalog()
         {
@@ -32,6 +33,48 @@ namespace PaintClone
 
         internal IReadOnlyList<string> BrushGroupNames => ReadBrushCatalog().Groups;
         internal IReadOnlyList<decimal> FavoriteBrushSizes => ReadBrushCatalog().Sizes;
+
+        private BrushFavorite[] ReadBrushFavorites()
+        {
+            if (brushFavorites != null) return brushFavorites;
+            if (EnsureCustomBrushStore() is not { } store) return [];
+            try { return brushFavorites = BrushCatalog.ReadFavorites(store); }
+            catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+            {
+                System.Diagnostics.Trace.WriteLine(error);
+                return brushFavorites = [];
+            }
+        }
+
+        private static bool IsBuiltInBrush(BrushPreset preset) =>
+            BrushPreset.Builtins.Any(item => ReferenceEquals(item, preset)) ||
+            AnimeBrushPresets.All.Any(item => ReferenceEquals(item, preset));
+
+        private static BrushFavorite FavoriteFor(BrushPreset preset) => new(preset.Name, !IsBuiltInBrush(preset));
+
+        private BrushPreset[] FavoriteBrushPresets()
+        {
+            var custom = CustomBrushPresets;
+            var builtins = BrushPreset.Builtins.Concat(AnimeBrushPresets.All).ToArray();
+            return ReadBrushFavorites().Select(favorite => (favorite.Custom ? custom : builtins)
+                .FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(favorite.Name, item.Name)))
+                .OfType<BrushPreset>().ToArray();
+        }
+
+        private void ToggleCurrentBrushFavorite()
+        {
+            var store = RequireBrushLibrary();
+            var favorite = FavoriteFor(brushPreset);
+            var current = BrushCatalog.ReadFavorites(store);
+            var updated = current.Any(favorite.Matches)
+                ? current.Where(item => !favorite.Matches(item)).ToArray()
+                : current.Append(favorite).ToArray();
+            BrushCatalog.SaveFavorites(store, updated);
+            brushFavorites = updated;
+            if (brushCollectionBox?.SelectedItem is "Favorites")
+                RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
+            else UpdateBrushFavoriteButton();
+        }
 
         internal void CreateBrushGroup(string name)
         {
@@ -109,6 +152,21 @@ namespace PaintClone
             }
             catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
             { System.Diagnostics.Trace.WriteLine(error); }
+
+            try
+            {
+                var store = RequireBrushLibrary();
+                var favorite = new BrushFavorite(preset.Name, Custom: true);
+                var current = BrushCatalog.ReadFavorites(store);
+                if (current.Any(favorite.Matches))
+                {
+                    var updated = current.Where(item => !favorite.Matches(item)).ToArray();
+                    BrushCatalog.SaveFavorites(store, updated);
+                    brushFavorites = updated;
+                }
+            }
+            catch (Exception error) when (CustomBrushLibrary.IsBrushFileError(error))
+            { System.Diagnostics.Trace.WriteLine(error); }
         }
 
         internal void AddFavoriteBrushSize(decimal size)
@@ -160,12 +218,13 @@ namespace PaintClone
             syncingBrushList = true;
             try
             {
-                while (brushCollectionBox.Items.Count > 3) brushCollectionBox.Items.RemoveAt(3);
+                while (brushCollectionBox.Items.Count > 4) brushCollectionBox.Items.RemoveAt(4);
                 foreach (var collection in AnimeBrushPresets.Collections) brushCollectionBox.Items.Add(collection);
                 foreach (string name in BrushGroupNames) brushCollectionBox.Items.Add(new BrushGroupChoice(name));
                 object desired = group == null ? prior : new BrushGroupChoice(group);
                 int existing = desired == null ? -1 : brushCollectionBox.Items.IndexOf(desired);
                 brushCollectionBox.SelectedIndex = showCustom ? 2 : existing >= 0 ? existing : prior == null ? 0 : 2;
+                if (showCustom || group != null) ClearBrushSearch();
             }
             finally { syncingBrushList = false; }
             RebuildBrushList(this.FindControl<ListBox>("BrushPaneList"));
