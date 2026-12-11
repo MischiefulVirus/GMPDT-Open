@@ -299,6 +299,50 @@ public class StudioMotionParityTests : IDisposable
         session.Pump();
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async System.Threading.Tasks.Task Timelapse_Destination_Uses_Only_The_Original_Tab(bool closeOriginal)
+    {
+        using var session = new Session();
+        var window = session.Window;
+
+        void Record(string name, int width, string color)
+        {
+            Run(window, "new_image", new { width, height = 32, name });
+            Run(window, "paint_stroke", new
+            {
+                points = new[] { new { x = 6, y = 16 }, new { x = 26, y = 16 } },
+                size = 8,
+                color,
+            });
+            Assert.True(window.CanExportTimelapse);
+        }
+
+        Record("Original", 32, "#FF0000");
+        var original = window.FindControl<DocumentView>("View")!.Document;
+        int index = State(window).GetProperty("tabs").GetArrayLength() - 1;
+        Record("Other", 48, "#0000FF");
+        Assert.NotSame(original, window.FindControl<DocumentView>("View")!.Document);
+
+        string path = TempFile("original.gif");
+        if (closeOriginal)
+        {
+            Run(window, "close_tab", new { index, discard = true });
+            File.WriteAllText(path, "existing GIF");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                window.ExportPickedTimelapseAsync(original, 10, false, path));
+            Assert.Equal("existing GIF", File.ReadAllText(path));
+            return;
+        }
+
+        Assert.True(await window.ExportPickedTimelapseAsync(original, 10, false, path));
+        using var frames = new AnimationTimeline();
+        Assert.Equal(2, AnimationTimeline.ImportGif(path, frames));
+        Assert.Equal(32, frames[1].Image.Width);
+        Assert.Equal(SD.Color.Red.ToArgb(), Pixel(frames[1].Image, 16, 16));
+    }
+
     [AvaloniaFact]
     public void Studio_Motion_Menu_Opens_A_Single_Modeless_Timeline()
     {

@@ -44,10 +44,13 @@ namespace PaintClone
         /// the UI thread into a sibling temp file and only moves into place on success,
         /// so a cancelled or failed export never leaves a truncated GIF behind.
         /// </summary>
-        public async Task<bool> ExportTimelapseAsync(int framesPerSecond, bool includeProjectSummary,
-            string path, CancellationToken cancellationToken = default)
+        public Task<bool> ExportTimelapseAsync(int framesPerSecond, bool includeProjectSummary,
+            string path, CancellationToken cancellationToken = default) =>
+            ExportDocumentTimelapseAsync(doc, framesPerSecond, includeProjectSummary, path, cancellationToken);
+
+        private static async Task<bool> ExportDocumentTimelapseAsync(Document document, int framesPerSecond,
+            bool includeProjectSummary, string path, CancellationToken cancellationToken = default)
         {
-            var document = doc;
             if (document == null)
                 throw new InvalidOperationException("Open an image before exporting a timelapse.");
             if (document.Timelapse.Count < 2)
@@ -88,6 +91,17 @@ namespace PaintClone
             }
         }
 
+        internal Task<bool> ExportPickedTimelapseAsync(Document document, int framesPerSecond,
+            bool includeProjectSummary, string path)
+        {
+            if (windowClosed) return Task.FromResult(false);
+            if (!documents.Exists(tab => ReferenceEquals(tab.Document, document)))
+                return Task.FromException<bool>(new InvalidOperationException(
+                    "The document for this timelapse was closed. No GIF was saved."));
+
+            return ExportDocumentTimelapseAsync(document, framesPerSecond, includeProjectSummary, path);
+        }
+
         /// <summary>Shows the export options, picks a destination and writes the GIF.</summary>
         public async Task ExportTimelapseInteractiveAsync()
         {
@@ -104,7 +118,7 @@ namespace PaintClone
             }
 
             var options = await ShowTimelapseExportDialog(document);
-            if (options == null) return;
+            if (options == null || windowClosed) return;
             var settings = options.Value;
 
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -123,7 +137,7 @@ namespace PaintClone
 
             try
             {
-                bool saved = await ExportTimelapseAsync(settings.Fps, settings.IncludeCard, path);
+                bool saved = await ExportPickedTimelapseAsync(document, settings.Fps, settings.IncludeCard, path);
                 if (saved && !windowClosed) await Dialogs.Info(this, "Timelapse exported", path);
             }
             catch (Exception error) when (error is not OperationCanceledException)
