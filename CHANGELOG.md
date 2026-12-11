@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+- Codec pack install and migration dialogs can be resized. Long format lists scroll without hiding the OK and Cancel buttons or the executable-code warning.
+- Windows Setup registers built-in image and GMPDT project formats in **Open with**. The optional Default Apps step leaves the choice to Windows and never overwrites existing defaults.
+- Manage Plugins only applies approval changes you made. A package whose files changed after review needs fresh approval.
+
 ## 2.1.0 \u2014 Editor polish integration
 
 - Brush pane search is now the single brush-finding workflow across all collections (name, collection, custom group, usage notes), with favorites beside it; the duplicate modal brush finder was removed.
