@@ -45,26 +45,33 @@ def write_sums(pairs, dest):
     return dest
 
 
-def ensure_release(repo, tag, title, notes_path, expected_sha=None):
-    exists = subprocess.run(["gh", "release", "view", tag, "--repo", repo],
-                            capture_output=True, text=True).returncode == 0
-    if expected_sha:
-        # Never overwrite a tag/release that points at another commit
-        # (e.g. workflow_dispatch from a newer main re-publishing an old
-        # semantic version): refuse instead of clobbering its assets.
-        ref = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag}"],
-                             capture_output=True, text=True)
-        if ref.returncode == 0:
-            sha = json.loads(ref.stdout).get("object", {}).get("sha")
-            if sha != expected_sha:
-                raise SystemExit(
-                    f"tag {tag} already exists at {sha}, not {expected_sha}; "
-                    "refusing to overwrite it with newer binaries (bump the version instead)")
-    if not exists:
-        run(["gh", "release", "create", tag, "--repo", repo, "--title", title,
-             "--notes-file", str(notes_path), "--target", "main"])
-    return f"https://github.com/{repo}/releases/tag/{tag}"
+def verify_release_tag(repo, tag, expected_sha, *, allow_missing=False):
+    ref = run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag}"], check=False)
+    if ref.returncode != 0:
+        if allow_missing and re.search(r"\bHTTP 404\b", ref.stderr):
+            return
+        raise SystemExit(f"could not verify tag {tag}; refusing to publish")
+    obj = json.loads(ref.stdout).get("object", {})
+    # For manually pushed annotated semver tags, verify the tagged commit.
+    for _ in range(8):
+        if obj.get("type") != "tag":
+            break
+        obj = json.loads(run(["gh", "api",
+                              f"repos/{repo}/git/tags/{obj['sha']}"]).stdout).get("object", {})
+    if obj.get("type") != "commit" or obj.get("sha") != expected_sha:
+        raise SystemExit(
+            f"tag {tag} does not resolve to {expected_sha}; refusing to overwrite its assets")
 
+
+def ensure_release(repo, tag, title, notes_path, *, expected_sha):
+    exists = run(["gh", "release", "view", tag, "--repo", repo], check=False).returncode == 0
+    verify_release_tag(repo, tag, expected_sha, allow_missing=not exists)
+    if not exists:
+        # CI may outlive the main commit it started on. Never target a moving ref.
+        run(["gh", "release", "create", tag, "--repo", repo, "--title", title,
+             "--notes-file", str(notes_path), "--target", expected_sha])
+        verify_release_tag(repo, tag, expected_sha)
+    return f"https://github.com/{repo}/releases/tag/{tag}"
 
 def upload(repo, tag, files):
     for f in files:
@@ -175,7 +182,7 @@ def main():
             "Contains the canonical portable archives the in-app updater "
             "installs. See the matching semantic-version release for details.\n")
         alias_url = ensure_release(args.repo, unified_tag,
-                                   f"GMPDT {unified_tag}", alias_notes)
+                                   f"GMPDT {unified_tag}", alias_notes, expected_sha=args.commit)
         alias_sums = write_sums(canonical_sums_pairs, tmp / "SHA256SUMS.txt")
         alias_assets = [win_zip, linux_tar, source_zip, alias_sums]
         if win_setup_src:
