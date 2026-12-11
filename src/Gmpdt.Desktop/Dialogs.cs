@@ -62,14 +62,38 @@ namespace PaintClone
             await window.ShowDialog(owner);
         }
 
-        public static async Task<bool> Confirm(Window owner, string title, string message)
+        public static async Task<bool> Confirm(Window owner, string title, string message, bool resizable = false,
+            string warning = null)
         {
-            var window = Shell(title, 420, 200);
+            var window = Shell(title, resizable ? 520 : 420, resizable ? 340 : 200);
+            if (resizable)
+            {
+                window.CanResize = true;
+                window.MinWidth = 320;
+                window.MinHeight = 220;
+            }
             var ok = Button("OK", true);
             var cancel = Button("Cancel");
-            var panel = new StackPanel { Spacing = 14, Margin = new Thickness(18) };
-            panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
-            panel.Children.Add(Buttons(ok, cancel));
+            cancel.IsCancel = true;
+            var messageView = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            };
+            // Give the text the remaining space, not an unbounded StackPanel that
+            // can push the consent buttons below the window.
+            var panel = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(18) };
+            panel.Children.Add(messageView);
+            if (!string.IsNullOrEmpty(warning))
+            {
+                var note = new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+                Grid.SetRow(note, 1);
+                panel.Children.Add(note);
+            }
+            var buttons = Buttons(ok, cancel);
+            Grid.SetRow(buttons, 2);
+            panel.Children.Add(buttons);
             window.Content = panel;
             bool result = false;
             ok.Click += (_, _) => { result = true; window.Close(); };

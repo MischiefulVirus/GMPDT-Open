@@ -14,17 +14,19 @@ namespace PaintClone;
 
 public sealed partial class MainWindow
 {
+    private const string CodecInstallWarning =
+        "This package contains executable codec code. Only install packages from publishers you trust; the Exchange scan is not a guarantee.";
+
     private static string DescribePackage(CodecPackageManifest manifest) =>
         $"{manifest.Name} {manifest.Version}" +
         (string.IsNullOrEmpty(manifest.Publisher) ? "" : $" by {manifest.Publisher}") +
         $"\n\nLicense: {(string.IsNullOrEmpty(manifest.License) ? "not stated" : manifest.License)}" +
-        $"\nCodecs: {string.Join(", ", manifest.Codecs.Select(c => c.Id))}" +
-        "\n\nThis package contains executable codec code. Only install packages from publishers you trust; the Exchange scan is not a guarantee.";
+        $"\nCodecs: {string.Join(", ", manifest.Codecs.Select(c => c.Id))}";
 
     internal static async Task ReviewImageCodecPackAsync(Window owner, CodecPluginRegistry registry, string path)
     {
         var manifest = CodecPackageIO.ReadManifestPreview(path);
-        if (!await Dialogs.Confirm(owner, "Install codec package", $"Install this codec package for this user?\n\n{DescribePackage(manifest)}")) return;
+        if (!await Dialogs.Confirm(owner, "Install codec package", $"Install this codec package for this user?\n\n{DescribePackage(manifest)}", resizable: true, warning: CodecInstallWarning)) return;
         try { registry.Install(path); }
         catch (InvalidOperationException ex) when (ex.Message.Contains("already installed", StringComparison.OrdinalIgnoreCase))
         {
@@ -43,7 +45,7 @@ public sealed partial class MainWindow
         try
         {
             var manifest = CodecPackageIO.ReadManifestPreview(path);
-            if (!await Dialogs.Confirm(owner, "Install codec package", $"Install this codec package for this user?\n\n{DescribePackage(manifest)}"))
+            if (!await Dialogs.Confirm(owner, "Install codec package", $"Install this codec package for this user?\n\n{DescribePackage(manifest)}", resizable: true, warning: CodecInstallWarning))
                 return false;
             registry.Install(path);
             return true;
@@ -113,7 +115,7 @@ public sealed partial class MainWindow
                         using var item = files[0];
                         var path = item.TryGetLocalPath() ?? throw new IOException("Choose a file on this computer.");
                         var manifest = CodecPackageIO.ReadManifestPreview(path);
-                        if (!await Dialogs.Confirm(window, "Migrate codec pack", $"Install the replacement?\n\n{DescribePackage(manifest)}")) return;
+                        if (!await Dialogs.Confirm(window, "Migrate codec pack", $"Install the replacement?\n\n{DescribePackage(manifest)}", resizable: true, warning: CodecInstallWarning)) return;
                         registry.MigrateLegacyManifest(old, path);
                         await Dialogs.Info(window, "Migrated", $"{old.Name} was replaced by {manifest.Name} {manifest.Version}.");
                         Refresh();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -911,6 +912,95 @@ public class FileDropTests
         {
             if (installed != null) CodecPluginRegistry.Default.Remove(installed.Manifest.Id);
             PluginHost.Load(null, true, null);
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dropping_Codec_Pack_With_Long_Preview_Keeps_Consent_Buttons_In_View()
+    {
+        using var session = new Session();
+        var window = session.Window;
+        window.EnableLocalFileDrop();
+        string root = Path.Combine(Path.GetTempPath(), "gmpdt-long-codec-preview-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "long-preview.gmpdtcodecs");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            using (var stream = zip.CreateEntry("manifest.json").Open())
+            {
+                // Only a display fixture. It contains no payload or executable code.
+                JsonSerializer.Serialize(stream, new
+                {
+                    schemaVersion = 2,
+                    id = "codec-consent-layout-fixture",
+                    name = "Codec Consent Layout Fixture With a Deliberately Long Package Name",
+                    version = "2.0.0",
+                    publisher = "A Synthetic Publisher Name That Also Takes Up Multiple Lines",
+                    publisherId = "fixture",
+                    license = "GPL-3.0-or-later",
+                    codecApi = "1.0",
+                    entryAssembly = "Fixture.dll",
+                    codecs = Enumerable.Range(0, 64).Select(i => new
+                    {
+                        id = $"fixture.long_codec_name_for_test_{i:00}",
+                        displayName = $"Fixture codec {i:00}",
+                        extensions = new[] { $".f{i:00}" },
+                        canDecode = true,
+                        canEncode = false,
+                    }).ToArray(),
+                    files = new[] { new { path = "Fixture.dll", sha256 = new string('0', 64) } },
+                });
+            }
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            var transfer = new DataTransfer();
+            var item = new DataTransferItem();
+            item.Set(DataFormat.File, file);
+            transfer.Add(item);
+
+            var point = CanvasCenter(window, session.View);
+            window.DragDrop(point, RawDragEventType.DragEnter, transfer, DragDropEffects.Copy);
+            window.DragDrop(point, RawDragEventType.Drop, transfer, DragDropEffects.Copy);
+
+            PumpUntil(() => window.OwnedWindows.Any(w => w.Title == "Install codec package"),
+                "long codec preview did not open");
+            var confirm = window.OwnedWindows.Single(w => w.Title == "Install codec package");
+            Assert.True(confirm.CanResize);
+            confirm.Width = confirm.MinWidth;
+            confirm.Height = confirm.MinHeight;
+            Dispatcher.UIThread.RunJobs();
+            var scroll = confirm.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            Assert.True(scroll.Viewport.Height > 0);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            var warning = confirm.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => t.Text?.Contains("the Exchange scan is not a guarantee") == true);
+            Assert.DoesNotContain(warning.GetVisualAncestors(), v => ReferenceEquals(v, scroll));
+            var warningEnd = warning.TranslatePoint(new Point(warning.Bounds.Width, warning.Bounds.Height), confirm)!.Value;
+            Assert.True(warning.Bounds.Height > 0 && warningEnd.Y <= confirm.ClientSize.Height);
+
+            Button cancel = null;
+            foreach (string label in new[] { "OK", "Cancel" })
+            {
+                var button = confirm.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, label));
+                if (label == "Cancel") cancel = button;
+                Point topLeft = button.TranslatePoint(default, confirm)!.Value;
+                Point bottomRight = button.TranslatePoint(new Point(button.Bounds.Width, button.Bounds.Height), confirm)!.Value;
+                Assert.True(button.Bounds.Height > 0 && topLeft.X >= 0 && topLeft.Y >= 0);
+                Assert.True(bottomRight.X <= confirm.ClientSize.Width && bottomRight.Y <= confirm.ClientSize.Height,
+                    $"{label} lies outside the dialog: {bottomRight}, client: {confirm.ClientSize}");
+            }
+
+            var hit = cancel.TranslatePoint(new Point(cancel.Bounds.Width / 2, cancel.Bounds.Height / 2), confirm)!.Value;
+            confirm.MouseDown(hit, MouseButton.Left);
+            confirm.MouseUp(hit, MouseButton.Left);
+            PumpUntil(() => !confirm.IsVisible, "visible Cancel button did not dismiss codec consent");
+            Assert.DoesNotContain(CodecPluginRegistry.Default.List(), p => p.Manifest.Id == "codec-consent-layout-fixture");
+        }
+        finally
+        {
             foreach (var child in window.OwnedWindows.ToArray()) child.Close();
             Directory.Delete(root, recursive: true);
         }
