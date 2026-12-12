@@ -1694,6 +1694,12 @@ namespace PaintClone
             return precision.SaveProjectAsync(saveAs);
         }
 
+        internal async Task<IStorageFolder> GetLinuxImageSaveFolderAsync()
+        {
+            if (!OperatingSystem.IsLinux()) return null;
+            return await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
+        }
+
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
         {
             if (document == null) return false;
@@ -1703,11 +1709,14 @@ namespace PaintClone
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
                 || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
             {
+                using var pictures = await GetLinuxImageSaveFolderAsync();
+                if (windowClosed || !documents.Any(tab => tab.Document == document)) return false;
                 using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = AnimatedSourceProtection.Applies(document) ? "Save a copy (animation frames are not edited here)"
                         : JpegSourceProtection.Applies(document) ? "Save a copy (JPEG photo metadata is not copied)" : "Save Image",
                     SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
+                    SuggestedStartLocation = pictures,
                     DefaultExtension = "ora",
                     // Confirm replacement after completing the final filename.
                     ShowOverwritePrompt = false,
@@ -1802,11 +1811,14 @@ namespace PaintClone
             }
             var document = doc;
             if (document == null) return;
+            using var pictures = await GetLinuxImageSaveFolderAsync();
+            if (windowClosed || !documents.Any(tab => tab.Document == document)) return;
             var picked = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
             {
                 Title = JpegSourceProtection.CameraDetails(document) != null ? "Export a copy (JPEG camera details optional)"
                     : AnimatedSourceProtection.Applies(document) ? "Export a flattened copy (original animation is kept)"
                     : JpegSourceProtection.Applies(document) ? "Export a copy (JPEG photo metadata is not copied)" : "Export Flattened Image",
+                SuggestedStartLocation = pictures,
                 SuggestedFileName = Path.GetFileNameWithoutExtension(document.Name),
                 // The selected type may add an extension after this dialog closes. Confirm the
                 // actual destination ourselves, including for backends that return a bare stem.
@@ -1852,10 +1864,10 @@ namespace PaintClone
                 }
                 else if (overwrite && !await Dialogs.Confirm(this, "Replace existing export?",
                     $"Replace {Path.GetFileName(path)} with the exported image?")) return;
-                bool? includeCamera = await ChooseCameraDetailsAsync(document, path);
-                if (includeCamera == null || !documents.Any(tab => tab.Document == document)) return;
+                var options = await ChooseJpegExportOptionsAsync(document, path);
+                if (options is not { } jpeg || windowClosed || !documents.Any(tab => tab.Document == document)) return;
                 using var flat = document.CopyExportComposite();
-                await Task.Run(() => DocumentIo.Export(document, flat, path, includeCamera.Value, overwrite));
+                await Task.Run(() => DocumentIo.Export(document, flat, path, jpeg.IncludeCameraDetails, overwrite, jpeg.Quality));
                 if (doc == document) this.FindControl<TextBlock>("StatusLeft").Text = "Exported " + Path.GetFileName(path);
             }
             catch (Exception error)

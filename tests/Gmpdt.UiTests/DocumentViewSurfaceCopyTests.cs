@@ -17,6 +17,26 @@ namespace Gmpdt.UiTests;
 
 public sealed class DocumentViewSurfaceCopyTests
 {
+    [AvaloniaTheory]
+    [InlineData(256, 256, 47, 47)]
+    [InlineData(256, 128, 47, 24)]
+    [InlineData(128, 256, 24, 47)]
+    public void LayerThumbnailFitsArtworkWithoutPadding(int width, int height, int previewWidth, int previewHeight)
+    {
+        using var source = Px.Make(width, height);
+        using (var graphics = SD.Graphics.FromImage(source))
+            graphics.Clear(SD.Color.Red);
+        using var thumbnail = MainWindow.CreateLayerThumbnail(source);
+        using var encoded = new MemoryStream();
+        thumbnail.Save(encoded, PngBitmapEncoderOptions.Default);
+        using var pixels = SKBitmap.Decode(encoded.ToArray());
+
+        Assert.Equal(previewWidth, pixels.Width);
+        Assert.Equal(previewHeight, pixels.Height);
+        Assert.Equal(SKColors.Red, pixels.GetPixel(0, 0));
+        Assert.Equal(SKColors.Red, pixels.GetPixel(previewWidth - 1, previewHeight - 1));
+    }
+
     [AvaloniaFact]
     public void CopyPreservesUnpremultipliedBgraIncludingHiddenRgbAndEveryRow()
     {

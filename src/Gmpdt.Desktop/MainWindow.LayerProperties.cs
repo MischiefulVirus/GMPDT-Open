@@ -31,8 +31,8 @@ namespace PaintClone
         }
 
         /// <summary>
-        /// Layer Properties previews blend and opacity on the canvas and layer row.
-        /// Name and visibility are assigned only on OK. Preview changes never write history.
+        /// Layer Properties previews visibility, blend and opacity on the canvas and layer row.
+        /// The name is assigned only on OK. Preview changes never write history.
         /// </summary>
         private async Task ShowLayerPropertiesCore()
         {
@@ -44,6 +44,7 @@ namespace PaintClone
             int layerIndex = document.Cur;
             var snapshot = document.Hist[document.HI];
             var originalBlend = layer.Blend;
+            bool originalVisible = layer.Visible;
             float originalOpacity = layer.Opacity;
             decimal shownOpacity = Math.Round((decimal)originalOpacity * 100m, 2);
 
@@ -152,13 +153,16 @@ namespace PaintClone
                 if (syncing || closed || !StillValid()) return;
                 var nextBlend = blend.SelectedIndex >= 0 ? (BlendMode)blend.SelectedIndex : originalBlend;
                 float nextOpacity = ReadOpacity();
-                if (nextBlend == layer.Blend && nextOpacity == layer.Opacity) return;
+                bool nextVisible = visible.IsChecked == true;
+                if (nextBlend == layer.Blend && nextOpacity == layer.Opacity && nextVisible == layer.Visible) return;
+                layer.Visible = nextVisible;
                 layer.Blend = nextBlend;
                 layer.Opacity = nextOpacity;
                 document.InvalidateComposite();
                 view.Refresh();
                 RebuildLayerList();
             }
+            visible.IsCheckedChanged += (_, _) => RefreshPreview();
             blend.SelectionChanged += (_, _) => RefreshPreview();
             opacity.ValueChanged += (_, _) =>
             {
@@ -206,7 +210,7 @@ namespace PaintClone
                 float nextOpacity = ReadOpacity();
                 var nextBlend = blend.SelectedIndex >= 0 ? (BlendMode)blend.SelectedIndex : originalBlend;
                 // Compare previewed properties to their pre-dialog values.
-                if (nextName == layer.Name && nextVisible == layer.Visible &&
+                if (nextName == layer.Name && nextVisible == originalVisible &&
                     nextOpacity == originalOpacity && nextBlend == originalBlend) return;
 
                 layer.Name = nextName;
@@ -219,6 +223,7 @@ namespace PaintClone
 
             // Cancelled, or the document/layer/history changed while the dialog was open:
             // never leave the live preview behind.
+            layer.Visible = originalVisible;
             layer.Blend = originalBlend;
             layer.Opacity = originalOpacity;
             if (!windowClosed && documents.Contains(tab) && ReferenceEquals(tab.Document, document))

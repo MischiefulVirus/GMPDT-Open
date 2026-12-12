@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 #if MAGICK_CODECS
 using ImageMagick;
 #endif
@@ -114,7 +115,9 @@ namespace PaintClone
             catch { bitmap.Dispose(); throw; }
         }
 
-        internal static void Save(Bitmap image, string path, string extension)
+        internal const int DefaultJpegQuality = 90;
+
+        internal static void Save(Bitmap image, string path, string extension, int jpegQuality = DefaultJpegQuality)
         {
             extension = extension.ToLowerInvariant();
             if (!CanSave(extension)) throw new ArgumentException("Choose a supported export format.");
@@ -122,7 +125,15 @@ namespace PaintClone
             {
                 using var flat = Px.Make(image.Width, image.Height);
                 using (var g = Graphics.FromImage(flat)) { g.Clear(Color.White); g.DrawImageUnscaled(image, 0, 0); }
-                flat.Save(path, extension == ".bmp" ? ImageFormat.Bmp : ImageFormat.Jpeg);
+                if (extension == ".bmp") flat.Save(path, ImageFormat.Bmp);
+                else
+                {
+                    var encoder = ImageCodecInfo.GetImageEncoders().First(codec => codec.FormatID == ImageFormat.Jpeg.Guid);
+                    using var options = new EncoderParameters(1);
+                    options.Param[0] = new EncoderParameter(Encoder.Quality, (long)jpegQuality);
+                    using var jpegStream = File.Create(path);
+                    flat.Save(jpegStream, encoder, options);
+                }
                 return;
             }
             if (extension is ".png" or ".gif" or ".tif" or ".tiff")

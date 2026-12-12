@@ -555,15 +555,16 @@
                                 Click="OnLayerEyeClicked">
                     <Image Width="18" Height="18" Source="{Binding Eye}" Opacity="{Binding EyeOpacity}" IsHitTestVisible="False" />
                   </ToggleButton>
-                  <Border Grid.Column="1" Height="39" BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1" Background="#3C3C3C">
-                    <Grid>
-                      <Image Source="{Binding Preview}" Stretch="Uniform" />
-                      <Border Width="12" Height="12" Margin="1" CornerRadius="2" BorderThickness="1" BorderBrush="#202020"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                              Background="{Binding ColorLabel}" IsVisible="{Binding HasColorLabel}"
-                              ToolTip.Tip="{Binding ColorLabelText}" AutomationProperties.Name="{Binding ColorLabelText}" />
-                    </Grid>
-                  </Border>
+                  <Grid Grid.Column="1">
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                            BorderBrush="{DynamicResource GmpdtThemeBorder}" BorderThickness="1" Background="#3C3C3C">
+                      <Image Source="{Binding Preview}" Stretch="None" />
+                    </Border>
+                    <Border Width="12" Height="12" Margin="1" CornerRadius="2" BorderThickness="1" BorderBrush="#202020"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="{Binding ColorLabel}" IsVisible="{Binding HasColorLabel}"
+                            ToolTip.Tip="{Binding ColorLabelText}" AutomationProperties.Name="{Binding ColorLabelText}" />
+                  </Grid>
                   <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Properties}" Foreground="{DynamicResource GmpdtThemeMuted}" FontSize="11" />

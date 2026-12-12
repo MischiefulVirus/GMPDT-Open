@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.2
+
+- Linux image save and export dialogs start in the configured Pictures folder.
+- Layer thumbnails fit the canvas aspect ratio, and Layer Properties previews visibility as you toggle it.
+- JPEG export lets you choose the compression quality.
+
 ## 2.1.1
 
 - Type a letter in the font picker to jump to a family without switching tools.

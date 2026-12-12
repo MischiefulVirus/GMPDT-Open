@@ -48,6 +48,28 @@ public sealed class JpegCameraDetailsTests
         Assert.Null(JpegCameraDetails.Read(truncated));
     }
 
+    [Fact]
+    public void LowerQualityWritesASmallerJpegWithOrWithoutCameraDetails()
+    {
+        using var files = new Fixture();
+        using var doc = DocumentIo.Open(files.Source);
+        using var image = Px.Make(96, 96);
+        var random = new Random(42);
+        Px.Set(image, Enumerable.Range(0, 96 * 96)
+            .Select(_ => unchecked((int)0xff000000) | random.Next(0x1000000)).ToArray());
+
+        foreach (bool includeCamera in new[] { false, true })
+        {
+            DocumentIo.Export(doc, image, files.OptIn, includeCamera, jpegQuality: 95);
+            long highQualityBytes = new FileInfo(files.OptIn).Length;
+            DocumentIo.Export(doc, image, files.OptIn, includeCamera, jpegQuality: 20);
+            Assert.True(new FileInfo(files.OptIn).Length < highQualityBytes);
+            using var decoded = DocumentIo.Open(files.OptIn);
+            Assert.Equal(96, decoded.W);
+            Assert.Equal(96, decoded.H);
+        }
+    }
+
     [AvaloniaFact]
     public async Task ExportDialogStartsOffEachTimeCanCancelAndShowsOnlyApprovedValues()
     {
@@ -57,10 +79,10 @@ public sealed class JpegCameraDetailsTests
         main.Show();
         try
         {
-            Assert.Equal(false, await main.ChooseCameraDetailsAsync(doc, files.Png));
+            Assert.Equal((ImageCodecs.DefaultJpegQuality, false), await main.ChooseJpegExportOptionsAsync(doc, files.Png));
             foreach (bool? wanted in new bool?[] { false, true, null })
             {
-                var response = main.ChooseCameraDetailsAsync(doc, files.OptIn);
+                var response = main.ChooseJpegExportOptionsAsync(doc, files.OptIn);
                 Dispatcher.UIThread.RunJobs();
                 var dialog = Assert.Single(main.OwnedWindows);
                 var check = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>());
@@ -70,11 +92,12 @@ public sealed class JpegCameraDetailsTests
                 Assert.Contains("Camera model: Example Camera", labels);
                 Assert.Contains("Lens model: Unit Lens 35", labels);
                 Assert.DoesNotContain("PRIVATE-SENTINEL", labels);
+                Assert.Single(dialog.GetVisualDescendants().OfType<NumericUpDown>()).Value = 35;
                 if (wanted == true) check.IsChecked = true;
                 var button = dialog.GetVisualDescendants().OfType<Button>().Single(b =>
                     Equals(b.Content, wanted == null ? "Cancel" : "Export JPEG"));
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(wanted, await response);
+                Assert.Equal(wanted is { } include ? (35, include) : ((int, bool)?)null, await response);
             }
         }
         finally { main.Close(); }
@@ -93,7 +116,7 @@ public sealed class JpegCameraDetailsTests
             var export = main.ExportPickedImageAsync(doc, files.OptIn, null);
             Dispatcher.UIThread.RunJobs();
             var camera = Assert.Single(main.OwnedWindows);
-            Assert.Equal("JPEG camera details", camera.Title);
+            Assert.Equal("JPEG export options", camera.Title);
             Assert.False(File.Exists(files.OptIn));
             byte[] other = "another program's new image"u8.ToArray();
             File.WriteAllBytes(files.OptIn, other);

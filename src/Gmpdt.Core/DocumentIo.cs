@@ -142,23 +142,23 @@ namespace PaintClone
         internal static bool IsJpegExport(string path) =>
             Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg";
 
-        internal static void Export(Document document, Bitmap image, string path, bool includeCameraDetails = false, bool overwrite = true) =>
-            Export(document, image, path, CodecPluginRegistry.Default, includeCameraDetails, overwrite);
+        internal static void Export(Document document, Bitmap image, string path, bool includeCameraDetails = false, bool overwrite = true, int jpegQuality = ImageCodecs.DefaultJpegQuality) =>
+            Export(document, image, path, CodecPluginRegistry.Default, includeCameraDetails, overwrite, jpegQuality);
 
         internal static void Export(Document document, Bitmap image, string path, CodecPluginRegistry codecs,
-            bool includeCameraDetails = false, bool overwrite = true)
+            bool includeCameraDetails = false, bool overwrite = true, int jpegQuality = ImageCodecs.DefaultJpegQuality)
         {
             LegacySourceProtection.RequireDifferentPath(document, path);
             JpegSourceProtection.RequireDifferentPath(document, path);
             AnimatedSourceProtection.RequireDifferentPath(document, path);
-            if (!includeCameraDetails) { Export(image, path, overwrite, codecs); return; }
+            if (!includeCameraDetails) { Export(image, path, overwrite, codecs, jpegQuality); return; }
             if (!IsJpegExport(path)) throw new ArgumentException("Camera details can only be included in a JPEG copy.");
             var details = JpegSourceProtection.CameraDetails(document) ??
                 throw new InvalidOperationException("This document has no supported camera make, model or lens details.");
             string extension = Path.GetExtension(path);
             AtomicDocumentWrite.Write(path, temporary =>
             {
-                ImageCodecs.Save(image, temporary, extension);
+                ImageCodecs.Save(image, temporary, extension, jpegQuality);
                 details.AddToNewJpeg(temporary);
             }, overwrite);
         }
@@ -168,7 +168,8 @@ namespace PaintClone
         internal static void Export(Bitmap image, string path, bool overwrite) =>
             Export(image, path, overwrite, CodecPluginRegistry.Default);
 
-        private static void Export(Bitmap image, string path, bool overwrite, CodecPluginRegistry codecs)
+        private static void Export(Bitmap image, string path, bool overwrite, CodecPluginRegistry codecs,
+            int jpegQuality = ImageCodecs.DefaultJpegQuality)
         {
             var codecId = codecs.ReaderFor(path);
             if (codecId != null)
@@ -188,7 +189,7 @@ namespace PaintClone
                 return;
             }
             string extension = Path.GetExtension(path);
-            AtomicDocumentWrite.Write(path, temporary => ImageCodecs.Save(image, temporary, extension), overwrite);
+            AtomicDocumentWrite.Write(path, temporary => ImageCodecs.Save(image, temporary, extension, jpegQuality), overwrite);
         }
     }
 

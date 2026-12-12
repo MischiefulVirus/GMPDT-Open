@@ -37,6 +37,14 @@ reduce the canvas size or merge layers in a separate copy. Opening also checks
 the PNG inputs (96 million source pixels in total) and the archive sizes, so a
 valid project made in another editor can be too large for GMPDT to open.
 
+## Preview layer visibility and export a JPEG
+
+Toggle **Visible** in **Layer Properties** to preview the layer on the canvas.
+Choose **OK** to keep the change or **Cancel** to restore the previous visibility.
+
+When you choose JPEG in **File → Export**, set **JPEG quality** from 1 to 100.
+The default is 90. Lower values compress more and usually produce smaller files.
+
 ## Use the right kind of layer
 
 | Goal | Tool |

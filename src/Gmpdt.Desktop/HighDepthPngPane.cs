@@ -686,8 +686,11 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         SetBusy(true);
         try
         {
+            using var pictures = await owner.GetLinuxImageSaveFolderAsync();
+            if (!IsCurrentDocument(generation)) return;
             var options = new FilePickerSaveOptions
             {
+                SuggestedStartLocation = pictures,
                 Title = "Save 16-bit PNG copy", SuggestedFileName = Path.GetFileNameWithoutExtension(inputName) + "-16bit",
                 DefaultExtension = "png", FileTypeChoices = new[] { PngType }, ShowOverwritePrompt = false,
             };

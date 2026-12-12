@@ -277,13 +277,19 @@ namespace PaintClone
                 label, label != null, label != null ? layer.Settings.ColorLabel + " layer label" : null, layer.EditIdentity);
         }
 
-        private static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 49, 39);
+        internal static Bitmap CreateLayerThumbnail(SD.Bitmap source) => CreateThumbnail(source, 47, 47, fitBoundsToImage: true);
 
-        private static Bitmap CreateThumbnail(SD.Bitmap source, int previewWidth, int previewHeight, bool checkerboard = false)
+        private static Bitmap CreateThumbnail(SD.Bitmap source, int previewWidth, int previewHeight, bool checkerboard = false, bool fitBoundsToImage = false)
         {
+            double scale = Math.Min((double)previewWidth / source.Width, (double)previewHeight / source.Height);
+            int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, previewWidth);
+            int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, previewHeight);
+            if (fitBoundsToImage)
+            {
+                previewWidth = width;
+                previewHeight = height;
+            }
             using var thumbnail = Px.Make(previewWidth, previewHeight);
-            float scale = Math.Min((float)previewWidth / source.Width, (float)previewHeight / source.Height);
-            int width = Math.Max(1, (int)(source.Width * scale)), height = Math.Max(1, (int)(source.Height * scale));
             using (var graphics = SD.Graphics.FromImage(thumbnail))
             {
                 if (checkerboard)

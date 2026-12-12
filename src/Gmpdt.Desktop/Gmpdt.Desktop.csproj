@@ -4,7 +4,7 @@
     <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">WinExe</OutputType>
     <ApplicationIcon Condition="'$(OutputType)' == 'WinExe'">../../GMPDT.ico</ApplicationIcon>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>2.1.1</Version>
+    <Version>2.1.2</Version>
     <DefineConstants>$(DefineConstants);GMPDT_UNIFIED</DefineConstants>
     <AssemblyName>GMPDT.Linux</AssemblyName>
     <RootNamespace>PaintClone</RootNamespace>

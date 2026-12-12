@@ -105,7 +105,7 @@ public class LayerPropertiesTests
     }
 
     [AvaloniaFact]
-    public void Cancel_Restores_Previewed_Blend_And_Opacity_And_Drops_Pending_Name_And_Visibility()
+    public void Cancel_Restores_Previewed_Blend_And_Opacity_And_Visibility_And_Drops_Pending_Name()
     {
         using var session = new Session();
         var window = session.Window;
@@ -133,7 +133,7 @@ public class LayerPropertiesTests
         Assert.False(baseline.SequenceEqual(Px.Get(document.Composite())));
         Assert.Equal("Paint", layer.Name);
         Assert.Equal(0.3f, layer.Opacity);
-        Assert.True(layer.Visible);
+        Assert.False(layer.Visible);
         Assert.Equal(30d, dialog.GetVisualDescendants().OfType<Slider>().Single().Value);
         Assert.Equal(baselineHistory, document.HI);
         Assert.False(document.Dirty);
