@@ -334,7 +334,9 @@ namespace PaintClone
                 EnsureSurface(window);
                 var target = new Rect(PanX + window.X * Zoom, PanY + window.Y * Zoom,
                     window.Width * Zoom, window.Height * Zoom);
-                context.DrawImage(surface, target);
+                if (Zoom > 1.0 / Block || (long)window.Width * window.Height < OverviewThreshold ||
+                    !DrawOverview(context, imageRect))
+                    context.DrawImage(surface, target);
             }
             if (editSurface != null)
             {
@@ -555,10 +557,133 @@ namespace PaintClone
             return !window.IsEmpty;
         }
 
+        private const int Block = 4;
+        // The 744 x 670 DIP sweep still saved ~30 ms of image drawing near
+        // 10 MP visible. Keep smaller views on the ordinary surface.
+        private const long OverviewThreshold = 10_000_000;
+        private PixelSize overviewSourceSize;
+        private WriteableBitmap overview;
+        private SD.Rectangle pendingOverview;
+        private bool repairInStrips;
+
+        internal static bool UseOverview(Rect image, Size viewport, double zoom, double scaling)
+        {
+            // A complete block must still fit in one physical pixel. Count only
+            // the source pixels inside the viewport, independent of overscan.
+            if (zoom <= 0 || scaling <= 0 || zoom * scaling * Block > 1) return false;
+            var visible = image.Intersect(new Rect(viewport));
+            return visible.Width * visible.Height >= OverviewThreshold * zoom * zoom;
+        }
+
+        private bool DrawOverview(DrawingContext context, Rect image)
+        {
+            if (!UseOverview(image, Bounds.Size, Zoom, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1))
+                return false;
+
+            var size = surface.PixelSize;
+            if (overview == null)
+            {
+                overview = new WriteableBitmap(new PixelSize((size.Width + Block - 1) / Block,
+                    (size.Height + Block - 1) / Block), new Vector(96, 96),
+                    PixelFormat.Bgra8888, AlphaFormat.Premul);
+                overviewSourceSize = size;
+                pendingOverview = surfaceBounds;
+            }
+            if (!pendingOverview.IsEmpty)
+            {
+                // A broad invalidation while zoomed in must not turn the first
+                // wheel tick back into a synchronous full-image filter. Repair
+                // a strip per active draw and show the current main surface
+                // until every strip is valid. No timer or speculative redraw.
+                var area = pendingOverview;
+                if (repairInStrips && (long)area.Width * area.Height > OverviewThreshold)
+                {
+                    int rows = Math.Max(Block, (int)(OverviewThreshold / area.Width) / Block * Block);
+                    area.Height = rows;
+                    UpdateOverview(surface, overview, area);
+                    pendingOverview = SD.Rectangle.FromLTRB(area.Left, area.Bottom, area.Right, pendingOverview.Bottom);
+                    return false;
+                }
+                UpdateOverview(surface, overview, area);
+                pendingOverview = default;
+                repairInStrips = false;
+            }
+            context.DrawImage(overview, new Rect(0, 0, size.Width / (double)Block, size.Height / (double)Block), image);
+            return true;
+        }
+
+        internal static unsafe void UpdateOverview(WriteableBitmap source, WriteableBitmap target, SD.Rectangle area)
+        {
+            using var input = source.Lock();
+            using var output = target.Lock();
+            if (!new SD.Rectangle(0, 0, input.Size.Width, input.Size.Height).Contains(area) ||
+                output.Size.Width != (input.Size.Width + Block - 1) / Block ||
+                output.Size.Height != (input.Size.Height + Block - 1) / Block)
+                throw new ArgumentOutOfRangeException(nameof(area));
+
+            var size = input.Size;
+            var src = input.Address;
+            var dst = output.Address;
+            int stride = input.RowBytes, pitch = output.RowBytes;
+            int first = area.Top / Block, end = (area.Bottom + Block - 1) / Block;
+            if ((long)area.Width * area.Height >= 1_000_000)
+                System.Threading.Tasks.Parallel.For(first, end, FilterRow);
+            else
+                for (int y = first; y < end; y++) FilterRow(y);
+
+            void FilterRow(int y)
+            {
+                uint* row = (uint*)((byte*)dst + (long)y * pitch);
+                int height = Math.Min(Block, size.Height - y * Block);
+                for (int x = area.Left / Block; x * Block < area.Right; x++)
+                {
+                    int width = Math.Min(Block, size.Width - x * Block);
+                    int count = width * height;
+                    int b = 0, g = 0, r = 0, a = 0;
+                    for (int j = 0; j < height; j++)
+                    {
+                        byte* p = (byte*)src + (long)(y * Block + j) * stride + x * Block * 4;
+                        for (int i = 0; i < width; i++, p += 4)
+                        {
+                            int alpha = p[3];
+                            b += p[0] * alpha;
+                            g += p[1] * alpha;
+                            r += p[2] * alpha;
+                            a += alpha;
+                        }
+                    }
+                    int divisor = count * 255;
+                    row[x] = (uint)(((a + count / 2) / count << 24) |
+                        ((r + divisor / 2) / divisor << 16) | ((g + divisor / 2) / divisor << 8) |
+                        (b + divisor / 2) / divisor);
+                }
+            }
+        }
+
         private void EnsureSurface(SD.Rectangle window)
         {
+            bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
+            if (overview != null)
+            {
+                // Keep dirty coordinates before the main surface acknowledges them.
+                // No overview pixel work or bitmap locks while zoomed in.
+                if (!ReferenceEquals(Document, surfaceDocument) ||
+                    Document.W != overviewSourceSize.Width || Document.H != overviewSourceSize.Height)
+                    DisposeOverview();
+                else if (fullRefreshPending || solo != surfaceSolo || surfaceRevision != Document.DisplayRevision)
+                {
+                    var damage = !fullRefreshPending && !solo && !surfaceSolo
+                        ? Document.DisplayRegionSince(surfaceRevision) : null;
+                    var changed = damage ?? new SD.Rectangle(0, 0, Document.W, Document.H);
+                    pendingOverview = pendingOverview.IsEmpty ? changed : SD.Rectangle.Union(pendingOverview, changed);
+                    repairInStrips = true;
+                }
+            }
             if (surface != null && window != surfaceBounds)
-                DisposeSurface();
+            {
+                surface.Dispose();
+                surface = null;
+            }
             if (surface == null)
             {
                 surface = new WriteableBitmap(new PixelSize(window.Width, window.Height), new Vector(96, 96),
@@ -566,7 +691,6 @@ namespace PaintClone
                 surfaceBounds = window;
                 dirty = fullRefreshPending = true;
             }
-            bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
             bool reuse = !fullRefreshPending && ReferenceEquals(Document, surfaceDocument) && solo == surfaceSolo;
             long revision = Document.DisplayRevision;
             if (reuse && (!dirty || surfaceRevision == revision))
@@ -644,8 +768,17 @@ namespace PaintClone
             finally { source.UnlockBits(pixels); }
         }
 
+        private void DisposeOverview()
+        {
+            overview?.Dispose();
+            overview = null;
+            repairInStrips = false;
+            pendingOverview = default;
+        }
+
         public void DisposeSurface()
         {
+            DisposeOverview();
             surface?.Dispose();
             surface = null;
             surfaceBounds = default;

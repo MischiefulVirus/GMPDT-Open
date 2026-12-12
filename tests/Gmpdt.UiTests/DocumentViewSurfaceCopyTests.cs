@@ -18,6 +18,96 @@ namespace Gmpdt.UiTests;
 public sealed class DocumentViewSurfaceCopyTests
 {
     [AvaloniaFact]
+    public void OverviewWeightsAlphaAndUpdatesOnlyDamagedBlocksIncludingPartialEdges()
+    {
+        using var source = Px.Make(5, 5);
+        var pixels = Enumerable.Repeat(0x0000ff00, 25).ToArray();
+        pixels[0] = unchecked((int)0xffff0000);
+        pixels[24] = unchecked((int)0xff123456);
+        Px.Set(source, pixels);
+        using var full = new WriteableBitmap(new PixelSize(5, 5), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        using var overview = new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Premul);
+        DocumentView.CopyToSurface(full, source);
+        DocumentView.UpdateOverview(full, overview, new SD.Rectangle(0, 0, 5, 5));
+        Assert.Equal(new[] { 0x10100000, 0, 0, pixels[24] }, ReadRows(overview, 2, 2));
+        Assert.Equal(pixels, ReadRows(full, 5, 5));
+
+        pixels[0] = pixels[19] = unchecked((int)0xff0000ff);
+        Px.Set(source, pixels);
+        DocumentView.CopyToSurface(full, source);
+        DocumentView.UpdateOverview(full, overview, new SD.Rectangle(4, 3, 1, 1));
+        Assert.Equal(new[] { 0x10100000, 0x40000040, 0, pixels[24] }, ReadRows(overview, 2, 2));
+    }
+
+    [Fact]
+    public void OverviewRequiresVisibleSourceAreaAndPhysicalMinification()
+    {
+        var image = new Rect(-600, -600, 2400, 2400);
+        var viewport = new Size(744, 670);
+        Assert.True(DocumentView.UseOverview(image, viewport, .19, 1));
+        Assert.False(DocumentView.UseOverview(image, viewport, .228, 1));
+        Assert.False(DocumentView.UseOverview(image, viewport, .19, 1.5));
+        Assert.True(DocumentView.UseOverview(image, viewport, .125, 2));
+        Assert.False(DocumentView.UseOverview(new Rect(710, 0, 2400, 2400), viewport, .1, 1));
+        Assert.False(DocumentView.UseOverview(new Rect(0, 0, 204.8, 204.8), viewport, .1, 1));
+    }
+
+    [AvaloniaFact]
+    public void OverviewSleepsAcrossCropsAndCatchesUpBeforePresentation()
+    {
+        using var doc = new Document(3300, 3300, white: true);
+        var view = new DocumentView { Document = doc };
+        var field = typeof(DocumentView).GetField("overview",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        WriteableBitmap Cache() => (WriteableBitmap)field!.GetValue(view);
+        var window = new Window { Width = 400, Height = 400, Content = view };
+        view.RestoreViewport((.5, -625, -625));
+        window.Show();
+        try
+        {
+            using (Capture(window)) { }
+            Assert.Null(Cache());
+            var anchor = new Point(200, 200);
+            view.ZoomAt(anchor, .2);
+            using (Capture(window)) { }
+            var cached = Assert.IsType<WriteableBitmap>(Cache());
+            var initial = ReadRows(cached, 825, 825);
+            view.ZoomAt(anchor, 10);
+            using (Capture(window)) { }
+            var rect = new SD.Rectangle(1600, 1600, 100, 100);
+            using (var g = SD.Graphics.FromImage(doc.Active.Bmp))
+                g.FillRectangle(SD.Brushes.Red, rect);
+            doc.Touch(rect);
+            doc.Commit("Red", brushRegionsTracked: true);
+            view.RefreshFromDocument();
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Red, frame.GetPixel(200, 200));
+            Assert.Same(cached, Cache());
+            Assert.Equal(initial, ReadRows(cached, 825, 825));
+            view.ZoomAt(anchor, .1);
+            using (var frame = Capture(window)) Assert.Equal(SKColors.Red, frame.GetPixel(200, 200));
+            Assert.Same(cached, Cache());
+            Assert.Equal(new SD.PointF(1650, 1650), view.ToImageUnclamped(anchor));
+
+            view.ZoomAt(anchor, 5);
+            doc.Undo();
+            view.Refresh();
+            using (Capture(window)) { }
+            view.ZoomAt(anchor, .2);
+            using (var frame = Capture(window)) Assert.Equal(SKColors.White, frame.GetPixel(200, 200));
+            view.RefreshCursor();
+            using (var frame = Capture(window)) Assert.Equal(SKColors.White, frame.GetPixel(200, 200));
+            Assert.Equal(initial, ReadRows(cached, 825, 825));
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void CopyPreservesUnpremultipliedBgraIncludingHiddenRgbAndEveryRow()
     {
         const int width = 5, height = 3;
