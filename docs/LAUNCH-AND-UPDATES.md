@@ -34,6 +34,15 @@ does not download, install, or restart without your approval.
 If manual checking fails, retry when your connection to GitHub is available
 or use the [public releases page](https://github.com/lowonopsec/GMPDT-Open/releases/latest).
 
+## 2.1.1 reports “No newer update”
+
+If the dialog shows `unified-6d9cdbe`, install the latest release manually
+once. The updater requires the new build to descend from the installed
+commit, and that 2.1.1 build predates a repository history rewrite. Another
+check in 2.1.1 will not fix it. Follow the fresh-folder steps below; keep
+the old folder until the new build opens. Later releases on the current
+history can use the updater again.
+
 ## Switch to a newer portable package
 
 1. Save open work and close the editor. Download the archive for your platform

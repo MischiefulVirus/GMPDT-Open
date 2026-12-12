@@ -4,8 +4,8 @@
 A desktop raster editor for Windows and Linux.</p>
 
 <p align="center">
-  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-win-x64-setup.exe">Download for Windows</a> ·
-  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-linux-x64-with-runtime.tar.gz">Download for Linux</a> ·
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe">Download for Windows</a> ·
+  <a href="https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64-with-runtime.tar.gz">Download for Linux</a> ·
   <a href="#downloads">Setup</a> ·
   <a href="docs/user-guide/README.md">Illustrated guide</a> ·
   <a href="https://gmpdt-exchange.mhwebremaster.workers.dev/">Plugin &amp; Codec Exchange</a>
@@ -65,16 +65,16 @@ Browse [GMPDT Exchange](https://gmpdt-exchange.mhwebremaster.workers.dev/) for o
 
 ## Downloads
 
-[GMPDT 2.1.1 release](https://github.com/lowonopsec/GMPDT-Open/releases/tag/v2.1.1) ·
-[SHA-256 checksums](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/SHA256SUMS.txt)
+[Latest GMPDT release](https://github.com/lowonopsec/GMPDT-Open/releases/latest) ·
+[SHA-256 checksums](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/SHA256SUMS.txt)
 
 ### Linux (x86_64)
 
-Download [GMPDT for Linux with .NET included](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-linux-x64-with-runtime.tar.gz).
+Download [GMPDT for Linux with .NET included](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64-with-runtime.tar.gz).
 Extract it into a new folder and run the top-level launcher:
 
 ```sh
-tar -xzf GMPDT-v2.1.1-linux-x64-with-runtime.tar.gz
+tar -xzf GMPDT-linux-x64-with-runtime.tar.gz
 cd GMPDT
 ./GMPDT
 ```
@@ -86,10 +86,10 @@ To start with local MCP enabled, run `./GMPDT --enable-mcp`.
 
 ### Windows (x64)
 
-Download the [GMPDT installer for Windows](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-win-x64-setup.exe),
+Download the [GMPDT installer for Windows](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-setup-win-x64.exe),
 run it, then open **GMPDT** from Start. No admin rights or separate .NET setup
 are required. To skip the installer, [download the portable ZIP with .NET
-included](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-win-x64-with-runtime.zip),
+included](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64-with-runtime.zip),
 extract all files to a new folder, and run the top-level `GMPDT.exe`.
 The installer adds GMPDT to **Open with** for its built-in image formats
 and GMPDT projects. To make it your default, select the optional default-app
@@ -101,8 +101,8 @@ See the [Windows code signing policy](docs/WINDOWS-SIGNING.md).
 
 ### Smaller downloads if .NET is already installed
 
-Choose the [Windows ZIP](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-win-x64.zip)
-or [Linux tarball](https://github.com/lowonopsec/GMPDT-Open/releases/download/v2.1.1/GMPDT-v2.1.1-linux-x64.tar.gz).
+Choose the [Windows ZIP](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-win-x64.zip)
+or [Linux tarball](https://github.com/lowonopsec/GMPDT-Open/releases/latest/download/GMPDT-linux-x64.tar.gz).
 These require [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
 10.0.15 or newer, not the SDK. If you installed .NET in `~/.dotnet` on Linux,
 launch from the extracted folder with `env DOTNET_ROOT="$HOME/.dotnet" ./GMPDT`.
@@ -110,10 +110,6 @@ Add `GMPDT_BACKEND=wayland` to the same command if you want native Wayland.
 
 See [packaging and formats](docs/AVALONIA-PACKAGING.md) and the
 [runtime-included layout and MCP setup](docs/OFFLINE-DISTRIBUTION.md).
-For a newer build, open the [latest release](https://github.com/lowonopsec/GMPDT-Open/releases/latest)
-and use its Windows Setup or Linux download with .NET included when available.
-The links above remain available for 2.1.1. Future builds have one release
-with the version in its title and both manual downloads and updater packages.
 
 ### Updates
 
@@ -127,11 +123,11 @@ For a runtime-included install, this updates the editor but not its private
 .NET runtime. To refresh that runtime, use a newly released runtime-included
 package. [Runtime update details](docs/OFFLINE-DISTRIBUTION.md#runtime-included-downloads)
 
-**Updating from 2.1.1:** If the app does not offer the first newer release,
-download it from the latest release page and install it manually into a fresh
-location. The updater deliberately does not install builds whose Git history
-does not descend from the installed build. Normal updates can resume from the
-new manual install.
+**Updating from 2.1.1:** If GMPDT reports “No newer update” on build
+`unified-6d9cdbe`, download the current release above and install it once into
+a fresh folder. The old updater cannot cross a change in the repository’s
+history. Keep the old folder until the new build opens; later releases on the
+current history can use the updater again.
 
 If your build does not have the updater yet, or its installation folder is
 protected or contains extra files, download the package you prefer above and
