@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.3
+
+- Improve fit-to-window zoom and brush responsiveness on very large canvases with a reduced-resolution render cache. Smaller views keep the existing rendering path.
+
 ## 2.1.2
 
 - Linux image save and export dialogs start in the configured Pictures folder.
