@@ -13,6 +13,7 @@ A desktop raster editor for Windows and Linux.</p>
 
 <p align="center">
   <a href="https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml"><img src="https://github.com/lowonopsec/GMPDT-Open/actions/workflows/avalonia-cross-platform.yml/badge.svg" alt="Windows and Linux checks"></a>
+  <a href="https://sloc.xyz/github/lowonopsec/GMPDT-Open/?category=code"><img src="https://sloc.xyz/github/lowonopsec/GMPDT-Open/?category=code" alt="Lines of code"></a>
 </p>
 
 <p align="center">
