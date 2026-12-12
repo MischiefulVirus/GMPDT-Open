@@ -138,6 +138,18 @@ namespace PaintClone
             SyncFloodOptions();
         }
 
+        private System.Drawing.Color? SampleReferencePixel(Document document, int x, int y)
+        {
+            var reference = FindFloodReference(document);
+            if (reference == null) return null;
+            if (reference.Settings.FloodReferenceFolder && reference.Settings.FolderId is string folder)
+            {
+                using var composite = Document.Compose(document.Layers.Where(layer => layer.Settings.FolderId == folder), document.W, document.H);
+                return composite.GetPixel(x, y);
+            }
+            return reference.Bmp.GetPixel(x, y);
+        }
+
         private int[] GetReferencePixels(Document document, int[] knownActivePixels = null)
         {
             var reference = FindFloodReference(document);

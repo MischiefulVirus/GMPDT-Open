@@ -294,13 +294,52 @@ namespace PaintClone
                         for (int x = y % 16; x < previewWidth; x += 16)
                             graphics.FillRectangle(light, x, y, 8, 8);
                 }
+                var destination = new SD.Rectangle((previewWidth - width) / 2, (previewHeight - height) / 2, width, height);
                 graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                graphics.DrawImage(source, new SD.Rectangle((previewWidth - width) / 2, (previewHeight - height) / 2, width, height));
+                if ((long)source.Width * source.Height > 16_777_216 &&
+                    source.Width >= width * 4 && source.Height >= height * 4)
+                {
+                    using var sampled = SampleLargeThumbnail(source, width, height);
+                    graphics.DrawImageUnscaled(sampled, destination.Location);
+                }
+                else graphics.DrawImage(source, destination);
             }
             using var stream = new MemoryStream();
             thumbnail.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
             stream.Position = 0;
             return new Bitmap(stream);
+        }
+
+        // These small tab/layer indicators do not need a full-resolution draw or
+        // color conversion. Average a fixed grid in each output cell in premultiplied
+        // space so transparent RGB does not darken the edges.
+        internal static SD.Bitmap SampleLargeThumbnail(SD.Bitmap source, int width, int height)
+        {
+            const int grid = 4;
+            const int count = grid * grid;
+            var pixels = new int[checked(width * height)];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int a = 0, r = 0, g = 0, b = 0;
+                    for (int j = 0; j < grid; j++)
+                        for (int i = 0; i < grid; i++)
+                        {
+                            int sx = (int)(((2L * (x * grid + i) + 1) * source.Width) / (2L * width * grid));
+                            int sy = (int)(((2L * (y * grid + j) + 1) * source.Height) / (2L * height * grid));
+                            var c = source.GetPixel(sx, sy);
+                            a += c.A;
+                            r += c.R * c.A;
+                            g += c.G * c.A;
+                            b += c.B * c.A;
+                        }
+                    if (a != 0)
+                        pixels[y * width + x] = ((a + count / 2) / count << 24) |
+                            ((r + a / 2) / a << 16) | ((g + a / 2) / a << 8) | ((b + a / 2) / a);
+                }
+            var result = Px.Make(width, height);
+            try { Px.Set(result, pixels); return result; }
+            catch { result.Dispose(); throw; }
         }
 
         private void OnCropSelection(object sender, RoutedEventArgs e)

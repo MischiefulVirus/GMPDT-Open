@@ -48,6 +48,7 @@ namespace PaintClone
         private static readonly IPen CurveGuide = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0));
 
         private WriteableBitmap surface;
+        private SD.Rectangle surfaceBounds;
         private WriteableBitmap editSurface;
         private SD.Rectangle editBounds;
         private double editFrameOriginalFraction;
@@ -328,8 +329,13 @@ namespace PaintClone
             var imageRect = ImageRect;
             DrawCheckerboard(context, imageRect);
             RenderOnionBackground?.Invoke(context, imageRect);
-            EnsureSurface();
-            if (surface != null) context.DrawImage(surface, imageRect);
+            if (TryGetSurfaceBounds(imageRect, out var window))
+            {
+                EnsureSurface(window);
+                var target = new Rect(PanX + window.X * Zoom, PanY + window.Y * Zoom,
+                    window.Width * Zoom, window.Height * Zoom);
+                context.DrawImage(surface, target);
+            }
             if (editSurface != null)
             {
                 var bounds = editBounds;
@@ -519,15 +525,45 @@ namespace PaintClone
             }
         }
 
-        private void EnsureSurface()
+        private bool TryGetSurfaceBounds(Rect image, out SD.Rectangle window)
         {
-            if (Document == null || Document.W <= 0 || Document.H <= 0) return;
-            if (surface != null && (surface.PixelSize.Width != Document.W || surface.PixelSize.Height != Document.H))
+            window = new SD.Rectangle(0, 0, Document.W, Document.H);
+            if (window.IsEmpty) return false;
+            if (Zoom < 1 || ((long)Document.W * Document.H <= 16_777_216 &&
+                Document.W <= 8192 && Document.H <= 8192)) return true;
+
+            var visible = image.Intersect(new Rect(Bounds.Size));
+            if (visible.Width <= 0 || visible.Height <= 0) return false;
+
+            // At actual size and above, the display only needs the visible pixels. Keep
+            // a margin for panning and for interpolation at the boundary of the crop.
+            const int overscan = 128;
+            var needed = SD.Rectangle.FromLTRB(
+                Math.Max(0, (int)Math.Floor((visible.Left - PanX) / Zoom) - 2),
+                Math.Max(0, (int)Math.Floor((visible.Top - PanY) / Zoom) - 2),
+                Math.Min(Document.W, (int)Math.Ceiling((visible.Right - PanX) / Zoom) + 2),
+                Math.Min(Document.H, (int)Math.Ceiling((visible.Bottom - PanY) / Zoom) + 2));
+            if (surface != null && surfaceBounds != window &&
+                window.Contains(surfaceBounds) && surfaceBounds.Contains(needed))
+            {
+                window = surfaceBounds;
+                return true;
+            }
+
+            needed.Inflate(overscan, overscan);
+            window.Intersect(needed);
+            return !window.IsEmpty;
+        }
+
+        private void EnsureSurface(SD.Rectangle window)
+        {
+            if (surface != null && window != surfaceBounds)
                 DisposeSurface();
             if (surface == null)
             {
-                surface = new WriteableBitmap(new PixelSize(Document.W, Document.H), new Vector(96, 96),
+                surface = new WriteableBitmap(new PixelSize(window.Width, window.Height), new Vector(96, 96),
                     PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+                surfaceBounds = window;
                 dirty = fullRefreshPending = true;
             }
             bool solo = ShowOnlyActiveLayer?.Invoke(Document) == true;
@@ -542,12 +578,14 @@ namespace PaintClone
             if (solo)
             {
                 using var preview = CreateSoloLayerPreview(Document);
-                CopyToSurface(surface, preview);
+                CopyToSurfaceWindow(surface, preview, window, window);
             }
             else
             {
-                SD.Rectangle? region = reuse ? Document.DisplayRegionSince(surfaceRevision) : null;
-                CopyToSurface(surface, Document.Composite(), region);
+                SD.Rectangle area = reuse && Document.DisplayRegionSince(surfaceRevision) is { } region
+                    ? SD.Rectangle.Intersect(window, region) : window;
+                if (area.Width > 0 && area.Height > 0)
+                    CopyToSurfaceWindow(surface, Document.Composite(), window, area);
             }
             Document.AcknowledgeDisplayRevision(revision);
             surfaceDocument = Document;
@@ -564,27 +602,34 @@ namespace PaintClone
             return Document.Compose(new[] { layer }, document.W, document.H);
         }
 
-        internal static unsafe void CopyToSurface(WriteableBitmap target, SD.Bitmap source, SD.Rectangle? region = null)
+        internal static void CopyToSurface(WriteableBitmap target, SD.Bitmap source, SD.Rectangle? region = null)
+        {
+            var full = new SD.Rectangle(0, 0, source.Width, source.Height);
+            CopyToSurfaceWindow(target, source, full, region ?? full);
+        }
+
+        private static unsafe void CopyToSurfaceWindow(WriteableBitmap target, SD.Bitmap source,
+            SD.Rectangle window, SD.Rectangle area)
         {
             // Both surfaces carry straight BGRA bytes. A raw copy avoids an intermediate
             // int array without premultiplying or losing RGB in fully transparent pixels.
             var bounds = new SD.Rectangle(0, 0, source.Width, source.Height);
-            var area = region ?? bounds;
-            if (!bounds.Contains(area) || area.Width <= 0 || area.Height <= 0)
-                throw new ArgumentOutOfRangeException(nameof(region));
+            if (!bounds.Contains(window) || !window.Contains(area) || area.Width <= 0 || area.Height <= 0)
+                throw new ArgumentOutOfRangeException(nameof(area));
             int rowBytes = checked(area.Width * sizeof(int));
-            int canvasRowBytes = checked(source.Width * sizeof(int));
+            int canvasRowBytes = checked(window.Width * sizeof(int));
             var pixels = source.LockBits(area, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
             try
             {
                 using var frame = target.Lock();
-                if (frame.Size.Width != source.Width || frame.Size.Height != source.Height ||
+                if (frame.Size.Width != window.Width || frame.Size.Height != window.Height ||
                     pixels.Width != area.Width || pixels.Height != area.Height ||
                     pixels.Scan0 == IntPtr.Zero || frame.Address == IntPtr.Zero ||
                     Math.Abs((long)pixels.Stride) < rowBytes || frame.RowBytes < canvasRowBytes)
                     throw new InvalidOperationException("Invalid canvas bitmap layout.");
 
-                byte* destination = (byte*)frame.Address + (long)area.Y * frame.RowBytes + (long)area.X * sizeof(int);
+                byte* destination = (byte*)frame.Address + (long)(area.Y - window.Y) * frame.RowBytes +
+                    (long)(area.X - window.X) * sizeof(int);
                 if (pixels.Stride == rowBytes && frame.RowBytes == rowBytes)
                 {
                     long bytes = (long)rowBytes * area.Height;
@@ -603,6 +648,7 @@ namespace PaintClone
         {
             surface?.Dispose();
             surface = null;
+            surfaceBounds = default;
             surfaceDocument = null;
         }
     }

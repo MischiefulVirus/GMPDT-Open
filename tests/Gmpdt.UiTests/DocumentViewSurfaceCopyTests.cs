@@ -112,6 +112,65 @@ public sealed class DocumentViewSurfaceCopyTests
         }
     }
 
+    [AvaloniaFact]
+    public void LargeCanvasUsesAVisibleCropThatRefreshesAcrossEditsAndPanning()
+    {
+        using var document = new Document(9000, 256, white: true);
+        document.Active.Bmp.SetPixel(4080, 52, SD.Color.Red);
+        document.Active.Bmp.SetPixel(7080, 52, SD.Color.Blue);
+        var view = new DocumentView { Document = document };
+        RenderOptions.SetBitmapInterpolationMode(view, BitmapInterpolationMode.None);
+        var window = new Window { Width = 220, Height = 200, Content = view };
+        window.Show();
+        try
+        {
+            view.RestoreViewport((1, -4000, -12));
+            using (var first = Capture(window))
+                Assert.Equal(SKColors.Red, first.GetPixel(80, 40));
+            var surfaceField = typeof(DocumentView).GetField("surface",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var surface = Assert.IsType<WriteableBitmap>(surfaceField!.GetValue(view));
+            Assert.InRange(surface.PixelSize.Width, 220, 500);
+
+            document.Active.Bmp.SetPixel(4080, 52, SD.Color.Green);
+            document.Touch(new SD.Rectangle(4080, 52, 1, 1));
+            document.Active.Bmp.SetPixel(7081, 52, SD.Color.Blue);
+            document.Touch(new SD.Rectangle(7081, 52, 1, 1));
+            view.RefreshFromDocument();
+            using (var edited = Capture(window))
+                Assert.Equal(SKColors.Green, edited.GetPixel(80, 40));
+            Assert.Same(surface, surfaceField.GetValue(view));
+
+            view.RestoreViewport((1, -7000, -12));
+            using (var panned = Capture(window))
+            {
+                Assert.Equal(SKColors.Blue, panned.GetPixel(80, 40));
+                Assert.Equal(SKColors.Blue, panned.GetPixel(81, 40));
+                Assert.Equal(SKColors.White, panned.GetPixel(82, 40));
+            }
+            Assert.NotSame(surface, surfaceField.GetValue(view));
+        }
+        finally
+        {
+            view.DisposeSurface();
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void SampledThumbnailKeepsOpaqueColorsAndDoesNotBlendHiddenRgbIntoAlpha()
+    {
+        using var source = Px.Make(8, 4);
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 8; x++)
+                source.SetPixel(x, y, x < 4 ? SD.Color.Blue :
+                    y < 2 ? SD.Color.Red : SD.Color.FromArgb(0, 0, 255, 0));
+
+        using var thumbnail = MainWindow.SampleLargeThumbnail(source, 2, 1);
+        Assert.Equal(SD.Color.Blue.ToArgb(), thumbnail.GetPixel(0, 0).ToArgb());
+        Assert.Equal(SD.Color.FromArgb(128, 255, 0, 0).ToArgb(), thumbnail.GetPixel(1, 0).ToArgb());
+    }
+
     private static SKBitmap Capture(Window window)
     {
         Dispatcher.UIThread.RunJobs();

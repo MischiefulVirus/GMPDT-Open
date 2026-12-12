@@ -270,7 +270,8 @@ namespace PaintClone
             EndMaskStroke(false);
             CancelCanvasDraft();
             CancelSelectionGesture();
-            View.Refresh();
+            // Changes from Commit/Restore already invalidate the full canvas or register a region.
+            View.RefreshFromDocument();
             RebuildLayerList();
             SyncHistory();
             SyncLayerControls();
@@ -1147,6 +1148,7 @@ namespace PaintClone
             var throughPointer = allLayerErasePointer;
             allLayerErase = null;
             allLayerErasePointer = null;
+            bool trackedCommit = false;
             if (throughStroke != null)
             {
                 throughStroke.Finish();
@@ -1175,14 +1177,22 @@ namespace PaintClone
                 }
                 if (!isBrushStroke || changed)
                 {
-                    doc.Touch();
-                    doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush");
+                    // Ordinary dabs report their bounds. Selection reconciliation, alpha lock,
+                    // compact ink and editable metadata can still change pixels outside those bounds.
+                    var settings = layer.Settings;
+                    trackedCommit = strokeOriginal == null && layer.Ink == null && !layer.IsClipped && !settings.AlphaLock &&
+                        settings.Text == null && settings.Shape == null && settings.ComicPanels == null &&
+                        settings.VectorInk == null;
+                    if (!trackedCommit) doc.Touch();
+                    doc.Commit(tool == PaintTool.Eraser ? "Eraser" : tool == PaintTool.Pencil ? "Pencil" : "Brush",
+                        brushRegionsTracked: trackedCommit);
                 }
             }
             strokeOriginal = null;
             strokeSelection = null;
             if (pen?.Captured == view) pen.Capture(null);
-            view.Refresh();
+            if (trackedCommit) view.RefreshFromDocument();
+            else view.Refresh();
         }
 
         private void FloodFill(SD.PointF at)
@@ -1207,11 +1217,12 @@ namespace PaintClone
 
         private void SampleColor(SD.PointF at)
         {
-            var pixels = SamplesReference ? GetReferencePixels(doc) : Px.Get(SampleImage ? doc.Composite() : doc.Active.Bmp);
-            if (pixels == null) return;
-            int index = Math.Clamp((int)at.Y, 0, doc.H - 1) * doc.W + Math.Clamp((int)at.X, 0, doc.W - 1);
-            int pixel = pixels[index];
-            primary = SColor.FromArgb(255, (pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
+            int x = Math.Clamp((int)at.X, 0, doc.W - 1);
+            int y = Math.Clamp((int)at.Y, 0, doc.H - 1);
+            SColor? pixel = SamplesReference ? SampleReferencePixel(doc, x, y)
+                : (SampleImage ? doc.Composite() : doc.Active.Bmp).GetPixel(x, y);
+            if (pixel is not { } color) return;
+            primary = SColor.FromArgb(255, color.R, color.G, color.B);
             UpdateSwatches();
         }
 

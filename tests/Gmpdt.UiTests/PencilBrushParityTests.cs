@@ -152,6 +152,45 @@ public class PencilBrushParityTests
         Assert.Equal(restored, Px.Get(doc.Active.Bmp));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StrokeCommitKeepsTheDirtyRegionAndRemainsUndoable(bool pencil)
+    {
+        using var session = new Session();
+        var window = session.Window;
+        var doc = DocumentOf(window);
+        var view = window.FindControl<DocumentView>("View");
+        doc.AddLayer();
+        SetField(window, "tool", pencil ? PaintTool.Pencil : PaintTool.Brush);
+        SetField(window, "primary", SD.Color.Red);
+        view.RestoreViewport((1, 20, 20));
+        using (window.CaptureRenderedFrame()) { }
+        const int x = 150, y = 130;
+        var before = doc.Composite().GetPixel(x, y).ToArgb();
+        SD.Rectangle? dirty = null;
+
+        void CaptureDirty() => dirty = doc.DisplayRegionSince(doc.DisplayRevision - 1);
+        doc.Changed += CaptureDirty;
+        try
+        {
+            Invoke(window, "BeginStroke", new SD.PointF(x, y), false);
+            Invoke(window, "FinishStroke");
+        }
+        finally { doc.Changed -= CaptureDirty; }
+
+        Assert.NotNull(dirty);
+        Assert.True(dirty.Value.Contains(x, y));
+        Assert.InRange(dirty.Value.Width, 1, 64);
+        int after = doc.Composite().GetPixel(x, y).ToArgb();
+        Assert.NotEqual(before, after);
+        doc.Undo();
+        Assert.Equal(before, doc.Composite().GetPixel(x, y).ToArgb());
+        doc.Redo();
+        Assert.Equal(after, doc.Composite().GetPixel(x, y).ToArgb());
+        doc.MarkSaved();
+    }
+
     [Fact]
     public void Pencil_Right_Button_Selects_Secondary_Color()
     {
