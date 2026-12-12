@@ -1694,10 +1694,10 @@ namespace PaintClone
             return precision.SaveProjectAsync(saveAs);
         }
 
-        internal async Task<IStorageFolder> GetLinuxImageSaveFolderAsync()
+        internal static async Task<IStorageFolder> GetLinuxImageSaveFolderAsync(IStorageProvider storage)
         {
             if (!OperatingSystem.IsLinux()) return null;
-            return await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
+            return await storage.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
         }
 
         private async Task<bool> SaveDocumentAsync(Document document, bool saveAs)
@@ -1709,7 +1709,7 @@ namespace PaintClone
             if (saveAs || string.IsNullOrEmpty(path) || (layeredOnly && !DocumentIo.IsLayeredFormat(path))
                 || (requireOra && !Path.GetExtension(path).Equals(".ora", StringComparison.OrdinalIgnoreCase)))
             {
-                using var pictures = await GetLinuxImageSaveFolderAsync();
+                using var pictures = await GetLinuxImageSaveFolderAsync(StorageProvider);
                 if (windowClosed || !documents.Any(tab => tab.Document == document)) return false;
                 using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
@@ -1811,7 +1811,7 @@ namespace PaintClone
             }
             var document = doc;
             if (document == null) return;
-            using var pictures = await GetLinuxImageSaveFolderAsync();
+            using var pictures = await GetLinuxImageSaveFolderAsync(StorageProvider);
             if (windowClosed || !documents.Any(tab => tab.Document == document)) return;
             var picked = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
             {

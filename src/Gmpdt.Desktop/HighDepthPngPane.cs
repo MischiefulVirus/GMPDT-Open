@@ -686,7 +686,7 @@ internal sealed partial class HighDepthPngPane : UserControl, IDisposable
         SetBusy(true);
         try
         {
-            using var pictures = await owner.GetLinuxImageSaveFolderAsync();
+            using var pictures = await MainWindow.GetLinuxImageSaveFolderAsync(owner.StorageProvider);
             if (!IsCurrentDocument(generation)) return;
             var options = new FilePickerSaveOptions
             {
